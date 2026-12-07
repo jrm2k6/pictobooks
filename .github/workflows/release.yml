@@ -78,7 +78,17 @@ jobs:
       - name: Build web app
         env:
           VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.VITE_CLERK_PUBLISHABLE_KEY }}
-        run: pnpm --filter web build
+          VITE_API_BASE_URL: https://pictobook-pipeline-production.jeremy-dagorn.workers.dev
+        run: |
+          pnpm --filter web build
+          if grep -Rq "127\.0\.0\.1:8787" apps/web/dist/assets; then
+            echo "Refusing to deploy: apps/web/dist/assets references 127.0.0.1:8787" >&2
+            exit 1
+          fi
+          grep -Rq "https://pictobook-pipeline-production.jeremy-dagorn.workers.dev" apps/web/dist/assets || {
+            echo "Refusing to deploy: apps/web/dist/assets is missing production VITE_API_BASE_URL" >&2
+            exit 1
+          }
 
       - name: Deploy to Cloudflare Pages
         env:

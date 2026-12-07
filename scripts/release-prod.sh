@@ -146,6 +146,46 @@ for (const key of ["VITE_SITE_URL", "VITE_WAITLIST_API_URL"]) {
 NODE
 fi
 
+if [[ "$DEPLOY_APP" == true ]]; then
+  APP_ENV="$ROOT_DIR/apps/web/.env.production"
+  [[ -f "$APP_ENV" ]] ||
+    fail "missing apps/web/.env.production; copy its example and set production values"
+
+  node --input-type=module - "$APP_ENV" <<'NODE'
+import { readFileSync } from "node:fs";
+
+const file = process.argv[2];
+const required = [
+  "VITE_CLERK_PUBLISHABLE_KEY",
+  "VITE_API_BASE_URL",
+];
+const values = new Map();
+for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+  const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+  if (!match) continue;
+  let value = match[2].trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  values.set(match[1], value);
+}
+for (const key of required) {
+  if (!values.get(key)) {
+    console.error(`Missing or empty ${key} in apps/web/.env.production`);
+    process.exitCode = 1;
+  }
+}
+const apiBaseUrl = values.get("VITE_API_BASE_URL");
+if (apiBaseUrl && (!apiBaseUrl.startsWith("https://") || /127\.0\.0\.1|localhost/.test(apiBaseUrl))) {
+  console.error("VITE_API_BASE_URL must use a non-local HTTPS URL for a production release");
+  process.exitCode = 1;
+}
+NODE
+fi
+
 if [[ "$DEPLOY_PIPELINE" == true ]]; then
   [[ -f "$PIPELINE_CONFIG" ]] ||
     fail "missing production Worker config; follow docs/production-release.md to create wrangler.production.jsonc"
@@ -182,6 +222,9 @@ if [[ "$DEPLOY_APP" == true ]]; then
   pnpm --dir "$ROOT_DIR" --filter web build
   grep -Fq '<title>Sign in · Pictobook</title>' "$ROOT_DIR/apps/web/dist/index.html" ||
     fail "customer app build is not the login-only production app; merge the local-only prototype separation before deploying it"
+  if grep -Rq '127\.0\.0\.1:8787' "$ROOT_DIR/apps/web/dist/assets"; then
+    fail "customer app build references 127.0.0.1:8787; check apps/web/.env.production"
+  fi
 fi
 
 if [[ "$DEPLOY_PIPELINE" == true ]]; then
