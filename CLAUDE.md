@@ -19,6 +19,9 @@ instructions belong in that app's README.
   the project-local Wrangler configuration when present; otherwise use `cf`.
 - Preserve unrelated working-tree changes and inspect `git status --short`
   before staging files.
+- Before every commit, follow the `update-docs-before-commit` skill
+  (`.agents/skills/update-docs-before-commit/SKILL.md`) so OpenAPI, screen-API
+  maps, and READMEs stay in sync with public interface changes.
 
 ## Landing page design system
 
