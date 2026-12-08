@@ -10,6 +10,7 @@ import {
   type ExecutionProfile,
   type WorkflowSteps,
 } from "./book-run/bookRun.js";
+import { resolvePageConcurrency } from "./domain/generationPolicy.js";
 import { ContainerImageProcessor } from "./book-run/containerImageProcessor.js";
 import { LocalMockImageProcessor } from "./book-run/localMockImageProcessor.js";
 import {
@@ -297,6 +298,8 @@ export class ProductionBookRunWorkflow extends WorkflowEntrypoint<
     const runtimeConfig = this.env as Env & {
       LOCAL_CUSTOMER_API?: string;
       IMAGE_PROVIDER?: string;
+      GEMINI_API_KEY?: string;
+      PIPELINE_PAGE_CONCURRENCY?: string;
     };
     const pipeline = new ProductionBookRun(
       this.env.PIPELINE_DB,
@@ -306,7 +309,12 @@ export class ProductionBookRunWorkflow extends WorkflowEntrypoint<
         ? new LocalMockImageProcessor(this.env.PIPELINE_ARTIFACTS)
         : new ContainerImageProcessor(this.env.IMAGE_CONTAINER),
       undefined,
-      { apiKey: (this.env as Env & { GEMINI_API_KEY?: string }).GEMINI_API_KEY }
+      { apiKey: runtimeConfig.GEMINI_API_KEY },
+      {
+        pageConcurrency: resolvePageConcurrency(
+          runtimeConfig.PIPELINE_PAGE_CONCURRENCY
+        ),
+      }
     );
     const steps = new CloudflareWorkflowSteps(step);
     try {

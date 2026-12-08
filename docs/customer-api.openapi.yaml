@@ -41,6 +41,11 @@ tags:
       Checkout and follow-up: Choose an edition → Delivery details → Order
       received. Payment completion is confirmed through a verified provider
       webhook, then order state is read from the API.
+  - name: Admin
+    description: >-
+      Internal operator reporting endpoints under `/v1/admin/*`. Require Clerk
+      authentication plus an allowlisted `email` claim in `ADMIN_ALLOWED_EMAILS`
+      (fail-closed with `403 admin_access_required`).
 x-customer-journeys:
   source: apps/web/stateMachine.js
   screenIdsSource: apps/web/screenCatalog.js
@@ -930,6 +935,33 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/admin/books/costs:
+    get:
+      tags: [Admin]
+      operationId: getAdminBookCosts
+      summary: Get per-book and per-model estimated cost breakdown across all books
+      description: >-
+        Internal admin screen: `admin-costs` (`/admin`). Requires a verified
+        Clerk JWT whose `email` claim matches `ADMIN_ALLOWED_EMAILS`. Fails
+        closed with `403 admin_access_required` when `ADMIN_ALLOWED_EMAILS` is
+        unset/empty, the `email` claim is missing, or the email is not
+        allowlisted. Costs are aggregated from configured per-call provider
+        estimates (`costBasis: "configured_estimates"`).
+      responses:
+        "200":
+          description: Aggregated per-book, per-run, and per-model cost breakdown
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBookCostsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   securitySchemes:
     clerkBearer:
@@ -1427,3 +1459,131 @@ components:
         createdAt:
           type: string
           format: date-time
+    AdminModelCostSummary:
+      type: object
+      required: [model, attempts, costMicros]
+      properties:
+        model:
+          type: string
+        attempts:
+          type: integer
+          minimum: 0
+        costMicros:
+          type: integer
+          minimum: 0
+    AdminBookRunCostSummary:
+      type: object
+      required:
+        [
+          runId,
+          status,
+          regenerationKind,
+          costSpentMicros,
+          costCeilingMicros,
+          createdAt,
+          completedAt,
+          attemptsByModel,
+        ]
+      properties:
+        runId:
+          type: string
+        status:
+          type: string
+          enum:
+            [
+              created,
+              running,
+              partially_completed,
+              completed,
+              failed,
+              cancelled,
+            ]
+        regenerationKind:
+          type: string
+          enum: [primary, candidate_regeneration, photo_replacement]
+        costSpentMicros:
+          type: integer
+          minimum: 0
+        costCeilingMicros:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+        attemptsByModel:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminModelCostSummary"
+    AdminBookCostSummary:
+      type: object
+      required:
+        [
+          bookId,
+          title,
+          childName,
+          ownerId,
+          createdAt,
+          runCount,
+          pageCount,
+          totalCostMicros,
+          runs,
+        ]
+      properties:
+        bookId:
+          type: string
+        title:
+          type: [string, "null"]
+        childName:
+          type: [string, "null"]
+        ownerId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        runCount:
+          type: integer
+          minimum: 0
+        pageCount:
+          type: integer
+          minimum: 0
+        totalCostMicros:
+          type: integer
+          minimum: 0
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminBookRunCostSummary"
+    AdminBookCostsResponse:
+      type: object
+      required: [costBasis, summary, books]
+      properties:
+        costBasis:
+          const: configured_estimates
+        summary:
+          type: object
+          required:
+            [totalBooks, totalRuns, totalCostMicros, totalAttempts, byModel]
+          properties:
+            totalBooks:
+              type: integer
+              minimum: 0
+            totalRuns:
+              type: integer
+              minimum: 0
+            totalCostMicros:
+              type: integer
+              minimum: 0
+            totalAttempts:
+              type: integer
+              minimum: 0
+            byModel:
+              type: array
+              items:
+                $ref: "#/components/schemas/AdminModelCostSummary"
+        books:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminBookCostSummary"

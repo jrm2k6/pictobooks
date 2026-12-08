@@ -88,6 +88,11 @@ operationStatus:
   getOrder:
     worker: planned
     reactClient: disconnected
+  getAdminBookCosts:
+    worker: implemented
+    reactClient: connected
+    hook: useAdminBookCosts (apps/web/hooks/use-admin-book-costs.js)
+    details: Admin-gated (`ADMIN_ALLOWED_EMAILS`) per-book, per-run, and per-model estimated cost breakdown.
 integrationRules:
   networkOwner: Route-level integration hooks; do not issue fetch calls from presentational screen components.
   screenBoundary: Existing screen components receive data and callbacks as props; keep that contract while connecting API operations.
@@ -101,6 +106,7 @@ integrationRules:
     bookRun: [book-run, bookId, runId]
     editions: [editions]
     order: [order, orderId]
+    adminBookCosts: [admin, book-costs]
   invalidateAfterMutation:
     createBook: [[books]]
     updateBook: [[books], [book, bookId]]
@@ -423,6 +429,23 @@ screens:
         note: This moves to the review screen; the retry mutation is started from that screen.
         nextScreen: review
       - event: Return to book
+        operationId: listBooks
+        nextScreen: library
+
+  - id: admin-costs
+    title: Admin cost breakdown
+    route: /admin
+    component: apps/web/pages/admin-costs-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: getAdminBookCosts
+        hook: useAdminBookCosts
+        when: Load per-book, per-run, and per-model estimated costs across all books (fails closed with 403 admin_access_required for non-admin accounts).
+    actions:
+      - event: Refresh cost breakdown
+        operationId: getAdminBookCosts
+        nextScreen: admin-costs
+      - event: Return to My books
         operationId: listBooks
         nextScreen: library
 

@@ -71,6 +71,14 @@ synthetic data in the dedicated preview resources. See the
 [ADR 0009](../../docs/adr/0009-durable-book-run-workflow.md) for replay,
 automatic approval, repair, and budget semantics.
 
+`ProductionBookRunWorkflow` processes pages in a bounded worker pool controlled
+by `PIPELINE_PAGE_CONCURRENCY` (default `3`, clamped to `1..4` across
+`wrangler.jsonc`, `wrangler.local.jsonc`, and `wrangler.production.jsonc`).
+Each page uses deterministic page- and candidate-scoped Workflow step names,
+reserves budget atomically in D1 before provider calls so concurrent pages
+cannot exceed `cost_ceiling_micros`, and isolates per-page failures or intake
+rejections without aborting sibling pages.
+
 ## WP6 authenticated API
 
 The `/v1` routes use Clerk JWT authentication, owner authorization, and mandatory
@@ -88,6 +96,7 @@ Optional cohort and quota guardrails:
 
 - `ALPHA_ALLOWED_EMAILS`: comma-separated email addresses allowed to access `/v1/*` (case-insensitive, stored as a Wrangler secret). Works on Clerk's free Hobby plan by adding `{"email": "{{user.primary_email_address}}"}` under **Sessions → Customize session token** in Clerk Dashboard. Non-allowlisted users (or JWTs without an `email` claim) receive `403 alpha_access_required`.
 - `ALPHA_ALLOWED_USER_IDS`: optional comma-separated Clerk user IDs (`sub`) allowed to access `/v1/*` (stored as a Wrangler secret); if both email and user-ID allowlists are set, matching either grants access.
+- `ADMIN_ALLOWED_EMAILS`: comma-separated email addresses allowed to access `/v1/admin/*` (case-insensitive, stored as a Wrangler secret, e.g. `wrangler secret put ADMIN_ALLOWED_EMAILS`). Fails closed with `403 admin_access_required` whenever unset/empty, the JWT lacks an `email` claim, or the email is not allowlisted.
 - `MAX_BOOKS_PER_USER`: optional positive integer capping active (non-`cancelled`) books per owner (`403 book_limit_reached`) and surfaced via `GET /v1/pipeline-config`.
 
 The preview smoke script creates a Book and Run, uploads directly through a
