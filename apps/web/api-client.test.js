@@ -143,3 +143,54 @@ describe("getPipelineConfig", () => {
     );
   });
 });
+
+describe("updateBook", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("VITE_API_BASE_URL", undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+    getToken.mockReset().mockResolvedValue("clerk-token");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends PATCH /v1/books/:bookId with cover and dedication fields", async () => {
+    const { useApiClient } = await import("./api-client.js");
+    const body = {
+      title: "Summer with Lily",
+      childName: "Lily",
+      coverPageId: "page-2",
+      dedicationNote: "Happy 5th birthday!",
+      dedicationFrom: "Mom & Dad",
+    };
+    const responsePayload = { bookId: "book-1", status: "draft", ...body };
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(responsePayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await expect(useApiClient().updateBook("book-1", body)).resolves.toEqual(
+      responsePayload
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1",
+      expect.objectContaining({
+        method: "PATCH",
+        headers: expect.objectContaining({
+          Authorization: "Bearer clerk-token",
+          "Content-Type": "application/json",
+          "Idempotency-Key": expect.any(String),
+        }),
+        body: JSON.stringify(body),
+      })
+    );
+  });
+});

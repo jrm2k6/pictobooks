@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { PDFDocument, PDFName, PDFNumber, PageSizes } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName, PDFNumber, PageSizes } from "pdf-lib";
 import { mockCandidateSvg } from "../src/book-run/mockPageDrawing.js";
 import { applyD1Migrations, reset, type D1Migration } from "cloudflare:test";
 import {
@@ -324,7 +324,7 @@ describe("WP6 authenticated pipeline API", () => {
     );
     expect(
       (await PDFDocument.load(await response!.arrayBuffer())).getPageCount()
-    ).toBe(1);
+    ).toBe(3);
     const runRequest = await request(runUrl);
     expect(
       await (await handleApiRequest(runRequest, runtime))?.json()
@@ -628,7 +628,7 @@ describe("WP6 authenticated pipeline API", () => {
     expect(retained?.status).toBe(200);
     expect(
       (await PDFDocument.load(await retained!.arrayBuffer())).getPageCount()
-    ).toBe(1);
+    ).toBe(3);
     await api.setPageInclusion(
       owner,
       "remove-last-slot",
@@ -672,21 +672,23 @@ describe("WP6 authenticated pipeline API", () => {
     const pdf = await PDFDocument.load(await response!.arrayBuffer());
     expect(
       pdf.getPages().map(page => {
-        const [imageRef] = page.node
-          .Resources()!
-          .lookup(PDFName.of("XObject"))
-          .values();
-        const image = pdf.context.lookup(imageRef);
+        const xObjectDict = page.node
+          .Resources()
+          ?.lookupMaybe(PDFName.of("XObject"), PDFDict);
+        const imageRef = xObjectDict?.values()[0];
+        const image = imageRef ? pdf.context.lookup(imageRef) : null;
         return {
           size: [page.getWidth(), page.getHeight()],
-          imageWidth: image.dict
-            .lookup(PDFName.of("Width"), PDFNumber)
-            .asNumber(),
+          imageWidth: image
+            ? image.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()
+            : null,
         };
       })
     ).toEqual([
       { size: PageSizes.Letter, imageWidth: 4 },
+      { size: PageSizes.Letter, imageWidth: 4 },
       { size: PageSizes.Letter, imageWidth: 6 },
+      { size: PageSizes.Letter, imageWidth: null },
     ]);
   });
 
@@ -739,7 +741,7 @@ describe("WP6 authenticated pipeline API", () => {
     expect(response?.status).toBe(200);
     expect(
       (await PDFDocument.load(await response!.arrayBuffer())).getPageCount()
-    ).toBe(1);
+    ).toBe(3);
     await env.PIPELINE_DB.prepare(
       "UPDATE artifacts SET deleted_at = ? WHERE artifact_id = ?"
     )
@@ -866,6 +868,266 @@ describe("WP6 authenticated pipeline API", () => {
         title: "Hacked",
       })
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("updates, validates, exposes, and clears coverPageId, dedicationNote, and dedicationFrom", async () => {
+    const { bookId, runId, pageId } = await seedReviewablePage();
+
+    // Migration 0011 columns exist and default to null
+    const initialRun = await api.getBookRun(owner, bookId, runId);
+    expect(initialRun.body.book).toMatchObject({
+      bookId,
+      coverPageId: null,
+      dedicationNote: null,
+      dedicationFrom: null,
+    });
+
+    // PATCH via HTTP router trims strings and persists all cover/note fields
+    const jwt = await signJwt(owner.userId);
+    const patchBook = (body: Record<string, unknown>, key: string) =>
+      handleApiRequest(
+        new Request(`https://api.invalid/v1/books/${bookId}`, {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${jwt}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": key,
+          },
+          body: JSON.stringify(body),
+        }),
+        env as unknown as RuntimeEnv
+      );
+
+    const setRes = await patchBook(
+      {
+        title: "  Summer with Lily  ",
+        childName: "  Lily  ",
+        coverPageId: ` ${pageId} `,
+        dedicationNote: "  Happy 5th birthday!\nHave fun coloring.  ",
+        dedicationFrom: "  Love, Mom & Dad  ",
+      },
+      "cover-note-set-001"
+    );
+    expect(setRes?.status).toBe(200);
+    expect(await setRes?.json()).toMatchObject({
+      bookId,
+      title: "Summer with Lily",
+      childName: "Lily",
+      coverPageId: pageId,
+      dedicationNote: "Happy 5th birthday!\nHave fun coloring.",
+      dedicationFrom: "Love, Mom & Dad",
+    });
+
+    // Exposed in GET /v1/books and GET /v1/books/:bookId/runs/:runId
+    const books = await api.listBooks(owner);
+    const listed = (books.body.books as Array<Record<string, unknown>>).find(
+      b => b["bookId"] === bookId
+    );
+    expect(listed).toMatchObject({
+      bookId,
+      title: "Summer with Lily",
+      childName: "Lily",
+      coverPageId: pageId,
+      dedicationNote: "Happy 5th birthday!\nHave fun coloring.",
+      dedicationFrom: "Love, Mom & Dad",
+    });
+
+    const runAfterSet = await api.getBookRun(owner, bookId, runId);
+    expect(runAfterSet.body.book).toMatchObject({
+      bookId,
+      title: "Summer with Lily",
+      childName: "Lily",
+      coverPageId: pageId,
+      dedicationNote: "Happy 5th birthday!\nHave fun coloring.",
+      dedicationFrom: "Love, Mom & Dad",
+    });
+
+    // Clearing with null or empty/whitespace-only string clears those fields while preserving omitted ones
+    const clearRes = await patchBook(
+      {
+        coverPageId: null,
+        dedicationNote: "   ",
+        dedicationFrom: "",
+      },
+      "cover-note-clear-001"
+    );
+    expect(clearRes?.status).toBe(200);
+    expect(await clearRes?.json()).toMatchObject({
+      bookId,
+      title: "Summer with Lily",
+      childName: "Lily",
+      coverPageId: null,
+      dedicationNote: null,
+      dedicationFrom: null,
+    });
+
+    // Validation rejects over-length values and unsafe coverPageId
+    expect(
+      (await patchBook({ title: "a".repeat(81) }, "bad-title-001"))?.status
+    ).toBe(400);
+    expect(
+      (await patchBook({ childName: "a".repeat(41) }, "bad-child-001"))?.status
+    ).toBe(400);
+    expect(
+      (await patchBook({ dedicationNote: "a".repeat(301) }, "bad-note-001"))
+        ?.status
+    ).toBe(400);
+    expect(
+      (await patchBook({ dedicationFrom: "a".repeat(61) }, "bad-from-001"))
+        ?.status
+    ).toBe(400);
+    expect(
+      (await patchBook({ coverPageId: "../escape" }, "bad-cover-001"))?.status
+    ).toBe(400);
+  });
+
+  it("composes cover page with chosen coverPageId, fallback, and WinAnsi-safe back dedication page", async () => {
+    const { bookId, runId, pageId, candidateId } = await seedReviewablePage();
+    const secondPageId = `page-2-${runId}`;
+    const secondPhotoId = `photo-2-${runId}`;
+    const secondCandidateId = `candidate-${secondPageId}-0-1`;
+    const ts = now.toISOString();
+
+    await env.PIPELINE_DB.batch([
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO photos (photo_id, run_id, ordinal, source_artifact_id, intake_status, created_at)
+         VALUES (?, ?, 2, NULL, 'accepted', ?)`
+      ).bind(secondPhotoId, runId, ts),
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO pages
+           (page_id, run_id, photo_id, state, initial_candidate_count, repair_round_count,
+            approved_candidate_id, approval_source, terminal_reason, created_at, updated_at)
+         VALUES (?, ?, ?, 'created', 1, 0, NULL, NULL, NULL, ?, ?)`
+      ).bind(secondPageId, runId, secondPhotoId, ts, ts),
+      env.PIPELINE_DB.prepare(
+        `UPDATE pages SET state = 'analyzing' WHERE page_id = ?`
+      ).bind(secondPageId),
+      env.PIPELINE_DB.prepare(
+        `UPDATE pages SET state = 'generating' WHERE page_id = ?`
+      ).bind(secondPageId),
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO operations
+           (operation_id, run_id, page_id, operation_kind, status, semantic_attempt,
+            infrastructure_retry_count, outcome_json, failure_class, created_at, updated_at, completed_at)
+         VALUES (?, ?, ?, 'generate_initial', 'completed', 0, 0, '{}', NULL, ?, ?, ?)`
+      ).bind(`op-${secondPageId}`, runId, secondPageId, ts, ts, ts),
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO artifacts
+           (artifact_id, run_id, page_id, producing_operation_id, object_key, artifact_kind,
+            schema_version, sha256, byte_size, mime_type, provider, model,
+            retention_class, deleted_at, created_at)
+         VALUES (?, ?, ?, ?, ?, 'candidate_clean', '2026-11-10',
+                 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                 1, 'image/png', 'mock', 'mock-v1', 'derived', NULL, ?)`
+      ).bind(
+        `artifact-${secondPageId}`,
+        runId,
+        secondPageId,
+        `op-${secondPageId}`,
+        `books/${bookId}/runs/${runId}/pages/${secondPageId}/candidates/${secondCandidateId}/clean.png`,
+        ts
+      ),
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO candidates
+           (candidate_id, page_id, operation_id, repair_round_id, generation_kind, ordinal,
+            raw_artifact_id, clean_artifact_id, created_at)
+         VALUES (?, ?, ?, NULL, 'initial', 1, NULL, ?, ?)`
+      ).bind(
+        secondCandidateId,
+        secondPageId,
+        `op-${secondPageId}`,
+        `artifact-${secondPageId}`,
+        ts
+      ),
+      env.PIPELINE_DB.prepare(
+        `UPDATE pages SET state = 'print_qa' WHERE page_id = ?`
+      ).bind(secondPageId),
+      env.PIPELINE_DB.prepare(
+        `UPDATE pages SET state = 'style_qa' WHERE page_id = ?`
+      ).bind(secondPageId),
+      env.PIPELINE_DB.prepare(
+        `UPDATE pages SET state = 'needs_human_review' WHERE page_id = ?`
+      ).bind(secondPageId),
+    ]);
+
+    await setPrintableCandidate(pageId, MINI_PNGS[0]); // width 2
+    await setPrintableCandidate(secondPageId, MINI_PNGS[1]); // width 4
+    await api.reviewCandidate(owner, "approve-cover-p1", bookId, pageId, {
+      candidateId,
+      decision: "approved",
+    });
+    await api.reviewCandidate(owner, "approve-cover-p2", bookId, secondPageId, {
+      candidateId: secondCandidateId,
+      decision: "approved",
+    });
+
+    // Set second page as cover + unicode/emoji/smart-quote personalization
+    await api.updateBook(owner, "cover-unicode-001", bookId, {
+      title: "“Élodie’s” Adventure 🎨✨",
+      childName: "José & Zoë ❤️",
+      coverPageId: secondPageId,
+      dedicationNote:
+        "Dear Élodie,\nHave fun coloring “our” summer memories! 🌈☀️ こんにちは",
+      dedicationFrom: "Mom & Dad — 2026 💛",
+    });
+
+    const jwt = await signJwt(owner.userId);
+    const runtime = {
+      ...(env as unknown as RuntimeEnv),
+      PRINTABLE_PDF_ENABLED: "true",
+    };
+    const fetchPdf = () =>
+      handleApiRequest(
+        new Request(
+          `https://api.invalid/v1/books/${bookId}/runs/${runId}/printable-pdf`,
+          { headers: { Authorization: `Bearer ${jwt}` } }
+        ),
+        runtime
+      );
+
+    const res = await fetchPdf();
+    expect(res?.status).toBe(200);
+    const pdf = await PDFDocument.load(await res!.arrayBuffer());
+    expect(pdf.getPageCount()).toBe(4); // cover + 2 interior + back
+    const widths = pdf.getPages().map(page => {
+      const xObjectDict = page.node
+        .Resources()
+        ?.lookupMaybe(PDFName.of("XObject"), PDFDict);
+      const imageRef = xObjectDict?.values()[0];
+      const image = imageRef ? pdf.context.lookup(imageRef) : null;
+      return image
+        ? image.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()
+        : null;
+    });
+    // Cover uses secondPageId (width 4), interior keeps [2, 4], back has no image
+    expect(widths).toEqual([4, 2, 4, null]);
+
+    // If coverPageId points to an excluded page, cover falls back to first included page (width 2)
+    await api.setPageInclusion(
+      owner,
+      "exclude-cover-p2",
+      bookId,
+      runId,
+      secondPageId,
+      false
+    );
+    const fallbackRes = await fetchPdf();
+    expect(fallbackRes?.status).toBe(200);
+    const fallbackPdf = await PDFDocument.load(
+      await fallbackRes!.arrayBuffer()
+    );
+    expect(fallbackPdf.getPageCount()).toBe(3); // cover + 1 interior + back
+    const fallbackWidths = fallbackPdf.getPages().map(page => {
+      const xObjectDict = page.node
+        .Resources()
+        ?.lookupMaybe(PDFName.of("XObject"), PDFDict);
+      const imageRef = xObjectDict?.values()[0];
+      const image = imageRef ? fallbackPdf.context.lookup(imageRef) : null;
+      return image
+        ? image.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()
+        : null;
+    });
+    expect(fallbackWidths).toEqual([2, 2, null]);
   });
 
   it("verifies a direct upload before starting exactly one Book Run", async () => {
@@ -2094,7 +2356,7 @@ describe("WP6 authenticated pipeline API", () => {
       (
         await PDFDocument.load(await hostedDownload!.arrayBuffer())
       ).getPageCount()
-    ).toBe(1);
+    ).toBe(3);
 
     // When ALPHA_ALLOWED_USER_IDS is also configured, non-allowlisted users are blocked with 403.
     const hostedAlpha: RuntimeEnv = {

@@ -330,9 +330,13 @@ screens:
         hook: useArtifactAccess
         when: Request a short-lived, authenticated image URL for each spread page's approved candidate.
     actions:
+      - event: Save cover & note
+        operationId: updateBook
+        mutationHook: useUpdateBook
+        note: Saves title, childName, coverPageId, dedicationNote, and dedicationFrom via PATCH /v1/books/{bookId}. Also invoked automatically before downloadPrintablePdf if there are unsaved changes.
       - event: Download printable PDF
         operationId: downloadPrintablePdf
-        note: Available when the primary run enables alpha downloads and every current page is explicitly approved.
+        note: Available when the primary run enables alpha downloads and every current page is explicitly approved. Includes composed Front Cover, interior pages, and Back / Dedication Note page.
       - event: Choose an edition
         operationId: none
         note: The button remains a placeholder in environments with alpha downloading disabled.

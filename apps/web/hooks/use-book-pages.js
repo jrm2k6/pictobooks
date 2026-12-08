@@ -28,6 +28,7 @@ export function useBookPages(bookId, primaryRunId) {
         );
         return {
           ...reconcilePageSlots({ primaryRun, otherRuns }),
+          book: primaryRun.book ?? null,
           printablePdfEnabled: primaryRun.printablePdfEnabled === true,
         };
       } catch (err) {
@@ -61,6 +62,7 @@ export function useBookPages(bookId, primaryRunId) {
   });
 
   return {
+    book: query.data?.book ?? null,
     slots: query.data?.slots ?? [],
     printablePdfEnabled: query.data?.printablePdfEnabled ?? false,
     regenerationsUsed: query.data?.regenerationsUsed ?? 0,

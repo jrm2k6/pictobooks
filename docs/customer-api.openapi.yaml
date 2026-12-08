@@ -198,10 +198,12 @@ paths:
     patch:
       tags: [Books]
       operationId: updateBook
-      summary: Update the draft's title and personalization details
+      summary: Update book personalization, cover selection, and back-page dedication note
       description: >-
-        Customer screen: `create` (Book details); save title, child name, and
-        age before photo selection.
+        Customer screens: `create` (Book details) and `preview` (Book preview);
+        save title, child name, child age, chosen cover illustration page ID,
+        and optional back-page dedication note and attribution. Passing `null`
+        or an empty string clears an optional field.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -359,8 +361,11 @@ paths:
       description: >-
         Available at alpha when the primary run reports
         `printablePdfEnabled`. Resolves the current page in each slot at
-        request time and requires explicit customer approval for every included page.
-        The download uses the same photo order as the preview.
+        request time and requires explicit customer approval for every included
+        page. Composes a US Letter PDF with a framed Front Cover (title,
+        optional child subtitle, selected `coverPageId` illustration or first
+        included page), all included interior pages in photo order, and a
+        framed Back / Dedication Note keepsake page.
       responses:
         "200":
           description: Private US Letter PDF attachment
@@ -1056,16 +1061,26 @@ components:
       type: object
       properties:
         title:
-          type: string
-          minLength: 1
-          maxLength: 120
-        childName:
-          type: string
+          type: [string, "null"]
           maxLength: 80
+        childName:
+          type: [string, "null"]
+          maxLength: 40
         childAge:
-          type: integer
+          type: [integer, "null"]
           minimum: 3
           maximum: 12
+        coverPageId:
+          type: [string, "null"]
+          description: Page ID of the included approved page to feature on the front cover.
+        dedicationNote:
+          type: [string, "null"]
+          maxLength: 300
+          description: Optional keepsake dedication message printed on the back page.
+        dedicationFrom:
+          type: [string, "null"]
+          maxLength: 60
+          description: Optional signature/attribution printed below the dedication note.
     BookCreated:
       type: object
       required: [bookId, status]
@@ -1091,6 +1106,12 @@ components:
           type: [integer, "null"]
           minimum: 3
           maximum: 12
+        coverPageId:
+          type: [string, "null"]
+        dedicationNote:
+          type: [string, "null"]
+        dedicationFrom:
+          type: [string, "null"]
     BookSummary:
       allOf:
         - $ref: "#/components/schemas/Book"
@@ -1230,6 +1251,24 @@ components:
             printablePdfEnabled:
               type: boolean
               description: The alpha printable PDF endpoint is enabled for this primary run.
+            book:
+              type: [object, "null"]
+              description: Current book personalization, cover selection, and back-page dedication metadata.
+              properties:
+                bookId:
+                  type: string
+                title:
+                  type: [string, "null"]
+                childName:
+                  type: [string, "null"]
+                childAge:
+                  type: [integer, "null"]
+                coverPageId:
+                  type: [string, "null"]
+                dedicationNote:
+                  type: [string, "null"]
+                dedicationFrom:
+                  type: [string, "null"]
             pages:
               type: array
               items:

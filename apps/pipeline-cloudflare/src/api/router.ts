@@ -244,9 +244,12 @@ const route = async (
   const bookMatch = url.pathname.match(/^\/v1\/books\/([^/]+)$/);
   if (request.method === "PATCH" && bookMatch) {
     const body = await readJson<{
-      title?: string;
-      childName?: string;
-      childAge?: number;
+      title?: string | null;
+      childName?: string | null;
+      childAge?: number | null;
+      coverPageId?: string | null;
+      dedicationNote?: string | null;
+      dedicationFrom?: string | null;
     }>(request);
     return api.updateBook(
       principal,
