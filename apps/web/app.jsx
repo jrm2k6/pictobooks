@@ -15,6 +15,7 @@ import { ProcessingPage } from "./pages/processing-page.jsx";
 import { PageReviewPage } from "./pages/page-review-page.jsx";
 import { BookPreviewPage } from "./pages/book-preview-page.jsx";
 import { BookResumePage } from "./pages/book-resume-page.jsx";
+import { AdminCostsPage } from "./pages/admin-costs-page.jsx";
 import { AuthLayout, clerkAppearance } from "./auth-layout.jsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -173,6 +174,12 @@ const bookResumeRoute = createRoute({
   component: BookResumePage,
 });
 
+const adminCostsRoute = createRoute({
+  getParentRoute: () => authedLayout,
+  path: "/admin",
+  component: AdminCostsPage,
+});
+
 // ── Router ─────────────────────────────────────────────────────────────
 
 const router = createRouter({
@@ -190,6 +197,7 @@ const router = createRouter({
       pageReviewRoute,
       bookPreviewRoute,
       bookResumeRoute,
+      adminCostsRoute,
     ]),
   ]),
 });

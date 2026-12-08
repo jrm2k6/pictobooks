@@ -136,6 +136,189 @@ export class PipelineApi {
     };
   }
 
+  async getAdminBookCosts(): Promise<ApiResponse> {
+    const [booksResult, runsResult, attemptsResult] = await Promise.all([
+      this.database
+        .prepare(
+          `SELECT book_id, title, child_name, owner_id, created_at
+           FROM books
+           ORDER BY created_at DESC, rowid DESC`
+        )
+        .all<{
+          book_id: string;
+          title: string | null;
+          child_name: string | null;
+          owner_id: string;
+          created_at: string;
+        }>(),
+      this.database
+        .prepare(
+          `SELECT r.run_id,
+                  r.book_id,
+                  r.status,
+                  coalesce(reg.kind, 'primary') AS regeneration_kind,
+                  r.cost_spent_micros,
+                  r.cost_ceiling_micros,
+                  r.created_at,
+                  r.completed_at,
+                  (SELECT count(*) FROM pages p WHERE p.run_id = r.run_id) AS page_count
+           FROM book_runs r
+           LEFT JOIN book_run_regenerations reg ON reg.new_run_id = r.run_id
+           ORDER BY r.created_at DESC, r.rowid DESC`
+        )
+        .all<{
+          run_id: string;
+          book_id: string;
+          status: string;
+          regeneration_kind:
+            | "primary"
+            | "candidate_regeneration"
+            | "photo_replacement";
+          cost_spent_micros: number;
+          cost_ceiling_micros: number;
+          created_at: string;
+          completed_at: string | null;
+          page_count: number;
+        }>(),
+      this.database
+        .prepare(
+          `SELECT run_id,
+                  model,
+                  count(*) AS attempts,
+                  coalesce(sum(coalesce(actual_cost_micros, 0)), 0) AS cost_micros
+           FROM provider_attempts
+           GROUP BY run_id, model
+           ORDER BY cost_micros DESC, model ASC`
+        )
+        .all<{
+          run_id: string;
+          model: string;
+          attempts: number;
+          cost_micros: number;
+        }>(),
+    ]);
+
+    const attemptsByRunId = new Map<
+      string,
+      Array<{ model: string; attempts: number; costMicros: number }>
+    >();
+    const summaryByModelMap = new Map<
+      string,
+      { model: string; attempts: number; costMicros: number }
+    >();
+    let totalAttempts = 0;
+
+    for (const row of attemptsResult.results) {
+      const attempts = Number(row.attempts);
+      const costMicros = Number(row.cost_micros);
+      totalAttempts += attempts;
+
+      const runModels = attemptsByRunId.get(row.run_id) ?? [];
+      runModels.push({ model: row.model, attempts, costMicros });
+      attemptsByRunId.set(row.run_id, runModels);
+
+      const existing = summaryByModelMap.get(row.model);
+      if (existing) {
+        existing.attempts += attempts;
+        existing.costMicros += costMicros;
+      } else {
+        summaryByModelMap.set(row.model, {
+          model: row.model,
+          attempts,
+          costMicros,
+        });
+      }
+    }
+
+    const runsByBookId = new Map<
+      string,
+      Array<{
+        runId: string;
+        status: string;
+        regenerationKind:
+          | "primary"
+          | "candidate_regeneration"
+          | "photo_replacement";
+        costSpentMicros: number;
+        costCeilingMicros: number;
+        createdAt: string;
+        completedAt: string | null;
+        attemptsByModel: Array<{
+          model: string;
+          attempts: number;
+          costMicros: number;
+        }>;
+      }>
+    >();
+    const pageCountByBookId = new Map<string, number>();
+    const costByBookId = new Map<string, number>();
+
+    for (const row of runsResult.results) {
+      const costSpentMicros = Number(row.cost_spent_micros);
+      const costCeilingMicros = Number(row.cost_ceiling_micros);
+      const pageCount = Number(row.page_count);
+
+      const bookRuns = runsByBookId.get(row.book_id) ?? [];
+      bookRuns.push({
+        runId: row.run_id,
+        status: row.status,
+        regenerationKind: row.regeneration_kind,
+        costSpentMicros,
+        costCeilingMicros,
+        createdAt: row.created_at,
+        completedAt: row.completed_at,
+        attemptsByModel: attemptsByRunId.get(row.run_id) ?? [],
+      });
+      runsByBookId.set(row.book_id, bookRuns);
+
+      pageCountByBookId.set(
+        row.book_id,
+        (pageCountByBookId.get(row.book_id) ?? 0) + pageCount
+      );
+      costByBookId.set(
+        row.book_id,
+        (costByBookId.get(row.book_id) ?? 0) + costSpentMicros
+      );
+    }
+
+    let totalCostMicros = 0;
+    const books = booksResult.results.map(book => {
+      const runs = runsByBookId.get(book.book_id) ?? [];
+      const bookCostMicros = costByBookId.get(book.book_id) ?? 0;
+      totalCostMicros += bookCostMicros;
+      return {
+        bookId: book.book_id,
+        title: book.title,
+        childName: book.child_name,
+        ownerId: book.owner_id,
+        createdAt: book.created_at,
+        runCount: runs.length,
+        pageCount: pageCountByBookId.get(book.book_id) ?? 0,
+        totalCostMicros: bookCostMicros,
+        runs,
+      };
+    });
+
+    const byModel = Array.from(summaryByModelMap.values()).sort(
+      (a, b) => b.costMicros - a.costMicros || a.model.localeCompare(b.model)
+    );
+
+    return {
+      status: 200,
+      body: {
+        costBasis: "configured_estimates",
+        summary: {
+          totalBooks: books.length,
+          totalRuns: runsResult.results.length,
+          totalCostMicros,
+          totalAttempts,
+          byModel,
+        },
+        books,
+      },
+    };
+  }
+
   createBook(
     principal: Principal,
     key: string,

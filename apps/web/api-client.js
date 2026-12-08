@@ -129,6 +129,9 @@ export function useApiClient() {
     /** GET /v1/pipeline-config → { minPhotosPerRun, maxPhotosPerRun, maxBooksPerUser } */
     getPipelineConfig: () => request("GET", "/v1/pipeline-config"),
 
+    /** GET /v1/admin/books/costs → AdminBookCostsResponse (admin-gated) */
+    getAdminBookCosts: () => request("GET", "/v1/admin/books/costs"),
+
     /** GET /v1/books → { books: BookSummary[] } */
     listBooks: () => request("GET", "/v1/books"),
 

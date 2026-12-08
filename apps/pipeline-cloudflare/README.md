@@ -88,6 +88,7 @@ Optional cohort and quota guardrails:
 
 - `ALPHA_ALLOWED_EMAILS`: comma-separated email addresses allowed to access `/v1/*` (case-insensitive, stored as a Wrangler secret). Works on Clerk's free Hobby plan by adding `{"email": "{{user.primary_email_address}}"}` under **Sessions → Customize session token** in Clerk Dashboard. Non-allowlisted users (or JWTs without an `email` claim) receive `403 alpha_access_required`.
 - `ALPHA_ALLOWED_USER_IDS`: optional comma-separated Clerk user IDs (`sub`) allowed to access `/v1/*` (stored as a Wrangler secret); if both email and user-ID allowlists are set, matching either grants access.
+- `ADMIN_ALLOWED_EMAILS`: comma-separated email addresses allowed to access `/v1/admin/*` (case-insensitive, stored as a Wrangler secret, e.g. `wrangler secret put ADMIN_ALLOWED_EMAILS`). Fails closed with `403 admin_access_required` whenever unset/empty, the JWT lacks an `email` claim, or the email is not allowlisted.
 - `MAX_BOOKS_PER_USER`: optional positive integer capping active (non-`cancelled`) books per owner (`403 book_limit_reached`) and surfaced via `GET /v1/pipeline-config`.
 
 The preview smoke script creates a Book and Run, uploads directly through a

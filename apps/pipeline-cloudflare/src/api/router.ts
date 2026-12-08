@@ -82,6 +82,17 @@ export const handleApiRequest = async (
         throw new ApiProblem(403, "alpha_access_required");
       }
     }
+    if (url.pathname.startsWith("/v1/admin/")) {
+      const adminAllowedEmails = parseEmailAllowlist(env.ADMIN_ALLOWED_EMAILS);
+      const principalEmail = principal.email?.trim().toLowerCase();
+      if (
+        adminAllowedEmails.size === 0 ||
+        !principalEmail ||
+        !adminAllowedEmails.has(principalEmail)
+      ) {
+        throw new ApiProblem(403, "admin_access_required");
+      }
+    }
     const printablePdfEnabled = env.PRINTABLE_PDF_ENABLED === "true";
     const api = new PipelineApi(
       env.PIPELINE_DB,
@@ -154,6 +165,10 @@ const route = async (
 ): Promise<ApiResponse | Response> => {
   if (request.method === "GET" && url.pathname === "/v1/pipeline-config") {
     return api.getPipelineConfig();
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/admin/books/costs") {
+    return api.getAdminBookCosts();
   }
 
   if (request.method === "GET" && url.pathname === "/v1/catalog/editions") {
@@ -547,6 +562,7 @@ type RuntimeSecrets = {
   MAX_PHOTOS_PER_RUN?: string;
   ALPHA_ALLOWED_USER_IDS?: string;
   ALPHA_ALLOWED_EMAILS?: string;
+  ADMIN_ALLOWED_EMAILS?: string;
   MAX_BOOKS_PER_USER?: string;
 };
 
