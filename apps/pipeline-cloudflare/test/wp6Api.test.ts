@@ -1246,7 +1246,7 @@ describe("WP6 authenticated pipeline API", () => {
     ).rejects.toMatchObject({ status: 409, code: "page_not_replaceable" });
   });
 
-  it("caps photo replacements at 3 per book, independently of regeneratePage's cap in both directions", async () => {
+  it("does not cap intake-failed photo replacements and keeps them independent of regeneratePage's cap", async () => {
     const reviewable = await seedReviewablePage();
     await api.reviewCandidate(
       owner,
@@ -1296,13 +1296,14 @@ describe("WP6 authenticated pipeline API", () => {
     )
       .bind(intakeRejectedPageId)
       .run();
-    // regeneratePage's cap is already maxed on this book — createPhotoReplacement must still work.
-    for (let i = 0; i < 3; i += 1) {
+    // regeneratePage's cap is already maxed on this book — replacing an
+    // intake-failed photo must still work even beyond 3 replacements.
+    for (let i = 0; i < 4; i += 1) {
       expect(
         (
           await api.createPhotoReplacement(
             owner,
-            `photo-replacement-cap-${i}`,
+            `photo-replacement-uncapped-${i}`,
             reviewable.bookId,
             intakeRejectedPageId,
             {
@@ -1314,19 +1315,7 @@ describe("WP6 authenticated pipeline API", () => {
         ).status
       ).toBe(201);
     }
-    await expect(
-      api.createPhotoReplacement(
-        owner,
-        "photo-replacement-cap-4th",
-        reviewable.bookId,
-        intakeRejectedPageId,
-        { contentType: "image/jpeg", byteSize: 1024, sha256: "c".repeat(64) }
-      )
-    ).rejects.toMatchObject({
-      status: 403,
-      code: "photo_replacement_limit_reached",
-    });
-    // and regeneratePage must still be blocked by its own already-maxed cap, unaffected by the 3 replacements
+    // and regeneratePage must still be blocked by its own already-maxed cap, unaffected by the replacements
     await expect(
       api.regeneratePage(
         owner,
@@ -1340,10 +1329,7 @@ describe("WP6 authenticated pipeline API", () => {
     });
   });
 
-  it("does not count an abandoned, expired photo replacement against the cap", async () => {
-    // Uses its own clock-controlled PipelineApi instance so "now" can be
-    // advanced past the 15-minute upload window without affecting other
-    // tests that rely on the module-level fixed `now`.
+  it("allows additional intake photo replacements even after an abandoned upload expires", async () => {
     let clockNow = now;
     const clockedApi = new PipelineApi(
       env.PIPELINE_DB,
@@ -1354,7 +1340,6 @@ describe("WP6 authenticated pipeline API", () => {
     );
     const seeded = await seedIntakeRejectedPage();
 
-    // Abandoned replacement: upload intent is created but never completed.
     const abandoned = await clockedApi.createPhotoReplacement(
       owner,
       "photo-replacement-expiry-abandoned",
@@ -1364,14 +1349,9 @@ describe("WP6 authenticated pipeline API", () => {
     );
     expect(abandoned.status).toBe(201);
 
-    // Advance the clock past the 15-minute upload-intent expiry window.
-    // The abandoned replacement's upload is now dead and must not count
-    // against the 3-replacement cap.
     clockNow = new Date(now.getTime() + 16 * 60 * 1000);
 
-    // Three more replacements on the same page should all succeed: the
-    // abandoned+expired one is excluded, so the cap only sees these three.
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       const result = await clockedApi.createPhotoReplacement(
         owner,
         `photo-replacement-expiry-live-${i}`,
@@ -1382,29 +1362,11 @@ describe("WP6 authenticated pipeline API", () => {
       expect(result.status).toBe(201);
     }
 
-    // A 4th live replacement (on top of the 3 that count) must now be
-    // rejected: the cap is reached by the three live ones, not the
-    // abandoned+expired one.
-    await expect(
-      clockedApi.createPhotoReplacement(
-        owner,
-        "photo-replacement-expiry-live-4th",
-        seeded.bookId,
-        seeded.pageId,
-        { contentType: "image/jpeg", byteSize: 1024, sha256: "b".repeat(64) }
-      )
-    ).rejects.toMatchObject({
-      status: 403,
-      code: "photo_replacement_limit_reached",
-    });
-
-    // Confirm all 4 rows exist (1 abandoned + 3 live), proving the cap
-    // excluded the abandoned one rather than never having created it.
     expect(
       await scalar(
         "SELECT count(*) FROM book_run_regenerations WHERE kind = 'photo_replacement'"
       )
-    ).toBe(4);
+    ).toBe(5);
   });
 
   it("rejects a stranger's photo-replacement call on someone else's book", async () => {

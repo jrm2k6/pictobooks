@@ -104,16 +104,16 @@ or Clerk secret key belongs in the browser or D1.
   Removed pages remain available in review and are excluded from preview,
   PDF generation, and the approval requirement. An empty selection cannot
   continue to preview or produce a PDF.
-- `regeneratePage` (reuses the existing source artifact) and
+- `regeneratePage` (reuses the existing source artifact) caps at 3 per book per
+  customer; a capped call returns `403` with `regeneration_limit_reached`.
   `createPhotoReplacement` (uploads a fresh photo for an `intake_rejected` or
-  `intake_needs_review` page) each cap at 3 per book per customer,
-  independently of each other. A capped call returns `403` with
-  `regeneration_limit_reached` or `photo_replacement_limit_reached`. `GET`
-  run exposes the run's lineage as `regenerationKind`
-  (`candidate_regeneration` | `photo_replacement` | `null`) and each page's
-  `replacesPageId`, and flags `uploadExpired: true` on a run whose required
-  photo upload never completed before its upload intent expired — such a
-  run is a dead end and should be skipped when resolving a page slot's
+  `intake_needs_review` page) is not capped at 3 per book because intake
+  failures occur before any coloring page is generated, and it does not count
+  against `regeneratePage`'s cap. `GET` run exposes the run's lineage as
+  `regenerationKind` (`candidate_regeneration` | `photo_replacement` | `null`)
+  and each page's `replacesPageId`, and flags `uploadExpired: true` on a run
+  whose required photo upload never completed before its upload intent expired
+  — such a run is a dead end and should be skipped when resolving a page slot's
   current page.
 - Artifact access is private and temporary. The API authorizes the owner before
   issuing a short-lived download URL.
