@@ -196,7 +196,7 @@ try {
   assert.match(
     execute(
       emptyState,
-      `INSERT INTO provider_attempts VALUES ('pa_4','op_initial','run_1','gemini','nano-banana',NULL,4,0,'claimed',0,NULL,'${now}',NULL);`,
+      `INSERT INTO provider_attempts (provider_attempt_id, operation_id, run_id, provider, model, provider_request_id, infrastructure_attempt, semantic_attempt, status, estimated_cost_micros, actual_cost_micros, started_at, completed_at) VALUES ('pa_4','op_initial','run_1','gemini','nano-banana',NULL,4,0,'claimed',0,NULL,'${now}',NULL);`,
       false
     ),
     /CHECK constraint failed/
@@ -206,7 +206,7 @@ try {
   assert.match(
     execute(
       emptyState,
-      `INSERT INTO provider_attempts VALUES ('pa_mismatch','op_initial','run_1','gemini','nano-banana','req-mismatch',1,1,'claimed',0,NULL,'${now}',NULL);`,
+      `INSERT INTO provider_attempts (provider_attempt_id, operation_id, run_id, provider, model, provider_request_id, infrastructure_attempt, semantic_attempt, status, estimated_cost_micros, actual_cost_micros, started_at, completed_at) VALUES ('pa_mismatch','op_initial','run_1','gemini','nano-banana','req-mismatch',1,1,'claimed',0,NULL,'${now}',NULL);`,
       false
     ),
     /semantic_attempt_mismatch/
@@ -216,7 +216,7 @@ try {
   assert.match(
     execute(
       emptyState,
-      `INSERT INTO provider_attempts VALUES ('pa_cost','op_initial','run_1','gemini','nano-banana','req-cost',1,0,'claimed',101,NULL,'${now}',NULL);`,
+      `INSERT INTO provider_attempts (provider_attempt_id, operation_id, run_id, provider, model, provider_request_id, infrastructure_attempt, semantic_attempt, status, estimated_cost_micros, actual_cost_micros, started_at, completed_at) VALUES ('pa_cost','op_initial','run_1','gemini','nano-banana','req-cost',1,0,'claimed',101,NULL,'${now}',NULL);`,
       false
     ),
     /book_run_cost_ceiling_exceeded/

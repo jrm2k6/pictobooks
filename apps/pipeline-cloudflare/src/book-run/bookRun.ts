@@ -12,11 +12,13 @@ import {
   REPAIR_CANDIDATE_COUNT,
   resolvePageConcurrency,
 } from "../domain/generationPolicy.js";
+import { calculateUsageCostMicros } from "../domain/rateCard.js";
 import { R2ArtifactStore } from "../storage/r2ArtifactStore.js";
 import {
   analyzeGeminiPhotoIntake,
   generateGeminiImage,
   judgeGeminiStyle,
+  type GeminiCallUsage,
   type GeminiImagePart,
 } from "./geminiImageProvider.js";
 
@@ -452,15 +454,56 @@ export class ProductionBookRun {
       model: intakeModel,
       photo: { mimeType: source.record.mime_type, bytes },
     });
+    const completedAt = this.now();
+    const usageCostMicros = calculateUsageCostMicros({
+      model: analysis.usage.returnedModel ?? intakeModel,
+      inputTokens: analysis.usage.inputTokens,
+      outputTokens: analysis.usage.outputTokens,
+      thinkingTokens: analysis.usage.thinkingTokens,
+    });
     const outcome = {
       status: analysis.status,
       reason: analysis.reasons[0] ?? null,
     };
-    await this.completeOperationStatement(
-      operationId,
-      outcome,
-      this.now()
-    ).run();
+    await this.database.batch([
+      this.database
+        .prepare(
+          `INSERT INTO provider_attempts
+           (provider_attempt_id, operation_id, run_id, provider, model,
+            provider_request_id, infrastructure_attempt, semantic_attempt, status,
+            estimated_cost_micros, actual_cost_micros, operation_kind,
+            returned_model, resolution, input_tokens, output_tokens,
+            thinking_tokens, usage_cost_micros, latency_ms, started_at, completed_at)
+           VALUES (?, ?, ?, 'gemini', ?, ?, 1, 0, 'succeeded', 0, 0, 'intake',
+                   ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(operation_id, infrastructure_attempt) DO UPDATE SET
+             status = 'succeeded',
+             operation_kind = 'intake',
+             returned_model = excluded.returned_model,
+             input_tokens = excluded.input_tokens,
+             output_tokens = excluded.output_tokens,
+             thinking_tokens = excluded.thinking_tokens,
+             usage_cost_micros = excluded.usage_cost_micros,
+             latency_ms = excluded.latency_ms,
+             completed_at = excluded.completed_at`
+        )
+        .bind(
+          `provider:${operationId}:1`,
+          operationId,
+          run.run_id,
+          intakeModel,
+          operationId,
+          analysis.usage.returnedModel,
+          analysis.usage.inputTokens,
+          analysis.usage.outputTokens,
+          analysis.usage.thinkingTokens,
+          usageCostMicros,
+          analysis.usage.latencyMs,
+          now,
+          completedAt
+        ),
+      this.completeOperationStatement(operationId, outcome, completedAt),
+    ]);
     return outcome;
   }
 
@@ -504,6 +547,7 @@ export class ProductionBookRun {
 
     const candidateIds: string[] = [];
     const firstOrdinal = semanticAttempt === 0 ? 1 : 2 + semanticAttempt * 2;
+    const roundUsages: GeminiCallUsage[] = [];
     for (let slot = 0; slot < candidateCount; slot += 1) {
       const ordinal = firstOrdinal + slot;
       const candidateId = `candidate-${page.page_id}-${semanticAttempt}-${slot + 1}`;
@@ -537,7 +581,11 @@ export class ProductionBookRun {
                 sourceArtifactId: string;
                 kind: "derived_from" | "references";
               }>,
+              usage: undefined as GeminiCallUsage | undefined,
             };
+      if (generated?.usage) {
+        roundUsages.push(generated.usage);
+      }
       const rawFormat =
         generated?.mimeType === "image/jpeg"
           ? "jpg"
@@ -596,14 +644,48 @@ export class ProductionBookRun {
     }
 
     const outcome: RoundResult = { candidateIds, terminal: null };
+    const attemptOperationKind = semanticAttempt === 0 ? "generate" : "repair";
+    const resolution = run.provider === "gemini" ? "2K" : null;
+    const aggregatedUsage = aggregateGeminiUsages(roundUsages);
+    const usageCostMicros =
+      run.provider === "gemini" && roundUsages.length > 0
+        ? calculateUsageCostMicros({
+            model: aggregatedUsage.returnedModel ?? run.model,
+            resolution,
+            imageCount: roundUsages.length,
+            inputTokens: aggregatedUsage.inputTokens,
+            outputTokens: aggregatedUsage.outputTokens,
+            thinkingTokens: aggregatedUsage.thinkingTokens,
+          })
+        : null;
     await this.database.batch([
       this.database
         .prepare(
           `UPDATE provider_attempts
-           SET status = 'succeeded', completed_at = ?
+           SET status = 'succeeded',
+               completed_at = ?,
+               operation_kind = ?,
+               returned_model = COALESCE(?, returned_model),
+               resolution = COALESCE(?, resolution),
+               input_tokens = COALESCE(?, input_tokens),
+               output_tokens = COALESCE(?, output_tokens),
+               thinking_tokens = COALESCE(?, thinking_tokens),
+               usage_cost_micros = COALESCE(?, usage_cost_micros),
+               latency_ms = COALESCE(?, latency_ms)
            WHERE operation_id = ? AND infrastructure_attempt = 1`
         )
-        .bind(now, operationId),
+        .bind(
+          now,
+          attemptOperationKind,
+          aggregatedUsage.returnedModel,
+          resolution,
+          aggregatedUsage.inputTokens,
+          aggregatedUsage.outputTokens,
+          aggregatedUsage.thinkingTokens,
+          usageCostMicros,
+          aggregatedUsage.latencyMs,
+          operationId
+        ),
       this.database
         .prepare(
           `UPDATE operations SET status = 'completed', outcome_json = ?,
@@ -645,6 +727,7 @@ export class ProductionBookRun {
       sourceArtifactId: string;
       kind: "derived_from" | "references";
     }>;
+    usage: GeminiCallUsage;
   }> {
     if (!this.providerConfig.apiKey) {
       throw new Error("GEMINI_API_KEY secret is required for Gemini runs");
@@ -703,6 +786,7 @@ export class ProductionBookRun {
           kind: "references" as const,
         })),
       ],
+      usage: result.usage,
     };
   }
 
@@ -1082,6 +1166,7 @@ export class ProductionBookRun {
     let judge: Record<string, unknown>;
     let score: number;
     let recordedStatus: "passed" | "needs_review" | undefined;
+    let styleUsage: GeminiCallUsage | undefined;
     if (run.provider === "gemini") {
       if (existingEvaluation) {
         score = Number(existingEvaluation.score);
@@ -1112,6 +1197,7 @@ export class ProductionBookRun {
             bytes: ref.bytes,
           })),
         });
+        styleUsage = evaluation.usage;
         const values = Object.values(evaluation.dimensions);
         score = values.reduce((sum, value) => sum + value, 0) / values.length;
         judge = {
@@ -1177,13 +1263,39 @@ export class ProductionBookRun {
       ),
     ];
     if (run.provider === "gemini") {
+      const styleUsageCostMicros = styleUsage
+        ? calculateUsageCostMicros({
+            model: styleUsage.returnedModel ?? model,
+            inputTokens: styleUsage.inputTokens,
+            outputTokens: styleUsage.outputTokens,
+            thinkingTokens: styleUsage.thinkingTokens,
+          })
+        : null;
       completionStatements.push(
         this.database
           .prepare(
-            `UPDATE provider_attempts SET status = 'succeeded', completed_at = ?
-         WHERE operation_id = ? AND infrastructure_attempt = 1`
+            `UPDATE provider_attempts
+             SET status = 'succeeded',
+                 completed_at = ?,
+                 operation_kind = 'style_qa',
+                 returned_model = COALESCE(?, returned_model),
+                 input_tokens = COALESCE(?, input_tokens),
+                 output_tokens = COALESCE(?, output_tokens),
+                 thinking_tokens = COALESCE(?, thinking_tokens),
+                 usage_cost_micros = COALESCE(?, usage_cost_micros),
+                 latency_ms = COALESCE(?, latency_ms)
+             WHERE operation_id = ? AND infrastructure_attempt = 1`
           )
-          .bind(now, operationId)
+          .bind(
+            now,
+            styleUsage?.returnedModel ?? null,
+            styleUsage?.inputTokens ?? null,
+            styleUsage?.outputTokens ?? null,
+            styleUsage?.thinkingTokens ?? null,
+            styleUsageCostMicros,
+            styleUsage?.latencyMs ?? null,
+            operationId
+          )
       );
     }
     await this.database.batch(completionStatements);
@@ -1380,8 +1492,9 @@ export class ProductionBookRun {
             `INSERT INTO provider_attempts
              (provider_attempt_id, operation_id, run_id, provider, model,
               provider_request_id, infrastructure_attempt, semantic_attempt, status,
-              estimated_cost_micros, actual_cost_micros, started_at, completed_at)
-             VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'submitted', ?, NULL, ?, NULL)
+              estimated_cost_micros, actual_cost_micros, operation_kind, resolution,
+              started_at, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'submitted', ?, NULL, ?, ?, ?, NULL)
              ON CONFLICT(operation_id, infrastructure_attempt) DO NOTHING`
           )
           .bind(
@@ -1393,6 +1506,14 @@ export class ProductionBookRun {
             input.operationId,
             input.semanticAttempt,
             input.estimatedCostMicros,
+            input.operationKind === "generate_initial"
+              ? "generate"
+              : input.operationKind === "generate_repair"
+                ? "repair"
+                : "style_qa",
+            input.provider === "gemini" && input.operationKind !== "style_qa"
+              ? "2K"
+              : null,
             input.now
           ),
         this.database
@@ -1515,6 +1636,53 @@ export class ProductionBookRun {
       .run();
   }
 }
+
+const aggregateGeminiUsages = (
+  usages: GeminiCallUsage[]
+): {
+  returnedModel: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  thinkingTokens: number | null;
+  latencyMs: number | null;
+} => {
+  if (usages.length === 0) {
+    return {
+      returnedModel: null,
+      inputTokens: null,
+      outputTokens: null,
+      thinkingTokens: null,
+      latencyMs: null,
+    };
+  }
+  let returnedModel: string | null = null;
+  let inputTokens: number | null = null;
+  let outputTokens: number | null = null;
+  let thinkingTokens: number | null = null;
+  let latencyMs = 0;
+
+  for (const usage of usages) {
+    if (usage.returnedModel) returnedModel = usage.returnedModel;
+    if (usage.inputTokens !== null) {
+      inputTokens = (inputTokens ?? 0) + usage.inputTokens;
+    }
+    if (usage.outputTokens !== null) {
+      outputTokens = (outputTokens ?? 0) + usage.outputTokens;
+    }
+    if (usage.thinkingTokens !== null) {
+      thinkingTokens = (thinkingTokens ?? 0) + usage.thinkingTokens;
+    }
+    latencyMs += usage.latencyMs;
+  }
+
+  return {
+    returnedModel,
+    inputTokens,
+    outputTokens,
+    thinkingTokens,
+    latencyMs,
+  };
+};
 
 const isBudgetCeilingError = (error: unknown): boolean => {
   const message = error instanceof Error ? error.message : String(error);

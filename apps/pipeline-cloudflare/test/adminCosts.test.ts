@@ -186,7 +186,12 @@ describe("Admin book costs API", () => {
         totalBooks: 0,
         totalRuns: 0,
         totalCostMicros: 0,
+        totalUsageCostMicros: null,
         totalAttempts: 0,
+        usageRecordedAttempts: 0,
+        totalInputTokens: 0,
+        totalOutputTokens: 0,
+        totalThinkingTokens: 0,
         byModel: [],
       },
       books: [],
@@ -314,17 +319,32 @@ describe("Admin book costs API", () => {
         totalBooks: 3,
         totalRuns: 4,
         totalCostMicros: 285000,
+        totalUsageCostMicros: null,
         totalAttempts: 6,
+        usageRecordedAttempts: 0,
+        totalInputTokens: 0,
+        totalOutputTokens: 0,
+        totalThinkingTokens: 0,
         byModel: [
           {
             model: "gemini-nano-banana-2.1",
             attempts: 5,
             costMicros: 280000,
+            usageCostMicros: null,
+            inputTokens: 0,
+            outputTokens: 0,
+            thinkingTokens: 0,
+            avgLatencyMs: null,
           },
           {
             model: "gemini-3.8-flash",
             attempts: 1,
             costMicros: 5000,
+            usageCostMicros: null,
+            inputTokens: 0,
+            outputTokens: 0,
+            thinkingTokens: 0,
+            avgLatencyMs: null,
           },
         ],
       },
@@ -338,6 +358,7 @@ describe("Admin book costs API", () => {
           runCount: 0,
           pageCount: 0,
           totalCostMicros: 0,
+          totalUsageCostMicros: null,
           runs: [],
         },
         {
@@ -349,6 +370,7 @@ describe("Admin book costs API", () => {
           runCount: 1,
           pageCount: 1,
           totalCostMicros: 40000,
+          totalUsageCostMicros: null,
           runs: [
             {
               runId: "run-middle-primary",
@@ -356,6 +378,7 @@ describe("Admin book costs API", () => {
               regenerationKind: "primary",
               costSpentMicros: 40000,
               costCeilingMicros: 300000,
+              usageCostMicros: null,
               createdAt: "2026-11-05T10:05:00.000Z",
               completedAt: "2026-11-05T10:20:00.000Z",
               attemptsByModel: [
@@ -363,6 +386,10 @@ describe("Admin book costs API", () => {
                   model: "gemini-nano-banana-2.1",
                   attempts: 1,
                   costMicros: 40000,
+                  usageCostMicros: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  thinkingTokens: 0,
                 },
               ],
             },
@@ -377,6 +404,7 @@ describe("Admin book costs API", () => {
           runCount: 3,
           pageCount: 4,
           totalCostMicros: 245000,
+          totalUsageCostMicros: null,
           runs: [
             {
               runId: "run-older-replace",
@@ -384,6 +412,7 @@ describe("Admin book costs API", () => {
               regenerationKind: "photo_replacement",
               costSpentMicros: 0,
               costCeilingMicros: 200000,
+              usageCostMicros: null,
               createdAt: "2026-11-01T11:30:00.000Z",
               completedAt: null,
               attemptsByModel: [
@@ -391,6 +420,10 @@ describe("Admin book costs API", () => {
                   model: "gemini-nano-banana-2.1",
                   attempts: 1,
                   costMicros: 0,
+                  usageCostMicros: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  thinkingTokens: 0,
                 },
               ],
             },
@@ -400,6 +433,7 @@ describe("Admin book costs API", () => {
               regenerationKind: "candidate_regeneration",
               costSpentMicros: 80000,
               costCeilingMicros: 200000,
+              usageCostMicros: null,
               createdAt: "2026-11-01T11:00:00.000Z",
               completedAt: "2026-11-01T11:05:00.000Z",
               attemptsByModel: [
@@ -407,6 +441,10 @@ describe("Admin book costs API", () => {
                   model: "gemini-nano-banana-2.1",
                   attempts: 1,
                   costMicros: 80000,
+                  usageCostMicros: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  thinkingTokens: 0,
                 },
               ],
             },
@@ -416,6 +454,7 @@ describe("Admin book costs API", () => {
               regenerationKind: "primary",
               costSpentMicros: 165000,
               costCeilingMicros: 500000,
+              usageCostMicros: null,
               createdAt: "2026-11-01T10:05:00.000Z",
               completedAt: "2026-11-01T10:15:00.000Z",
               attemptsByModel: [
@@ -423,11 +462,204 @@ describe("Admin book costs API", () => {
                   model: "gemini-nano-banana-2.1",
                   attempts: 2,
                   costMicros: 160000,
+                  usageCostMicros: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  thinkingTokens: 0,
                 },
                 {
                   model: "gemini-3.8-flash",
                   attempts: 1,
                   costMicros: 5000,
+                  usageCostMicros: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  thinkingTokens: 0,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("aggregates usage-derived costs, tokens, and latency alongside legacy runs", async () => {
+    const db = env.PIPELINE_DB;
+
+    await db.batch([
+      db.prepare(
+        `INSERT INTO books (book_id, owner_id, status, title, child_name, child_age, created_at, updated_at)
+         VALUES ('book-legacy', 'owner-1', 'completed', 'Legacy Book', 'Sam', 5, '2026-11-01T10:00:00.000Z', '2026-11-01T12:00:00.000Z'),
+                ('book-metered', 'owner-2', 'completed', 'Metered Book', 'Mia', 4, '2026-11-25T10:00:00.000Z', '2026-11-25T12:00:00.000Z')`
+      ),
+      db.prepare(
+        `INSERT INTO book_runs (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+         VALUES ('run-legacy', 'book-legacy', 'completed', 'style-v1', 300000, 0, '2026-11-01T10:05:00.000Z', '2026-11-01T10:15:00.000Z', '2026-11-01T10:15:00.000Z'),
+                ('run-metered', 'book-metered', 'completed', 'style-v1', 500000, 0, '2026-11-25T10:05:00.000Z', '2026-11-25T10:15:00.000Z', '2026-11-25T10:15:00.000Z')`
+      ),
+      db.prepare(
+        `INSERT INTO photos (photo_id, run_id, ordinal, intake_status, created_at)
+         VALUES ('photo-l', 'run-legacy', 1, 'accepted', '2026-11-01T10:05:00.000Z'),
+                ('photo-m', 'run-metered', 1, 'accepted', '2026-11-25T10:05:00.000Z')`
+      ),
+      db.prepare(
+        `INSERT INTO pages (page_id, run_id, photo_id, state, created_at, updated_at)
+         VALUES ('page-l', 'run-legacy', 'photo-l', 'created', '2026-11-01T10:05:00.000Z', '2026-11-01T10:05:00.000Z'),
+                ('page-m', 'run-metered', 'photo-m', 'created', '2026-11-25T10:05:00.000Z', '2026-11-25T10:05:00.000Z')`
+      ),
+      db.prepare(
+        `INSERT INTO operations (operation_id, run_id, page_id, operation_kind, status, semantic_attempt, created_at, updated_at)
+         VALUES ('op-l-gen', 'run-legacy', 'page-l', 'generate_initial', 'completed', 0, '2026-11-01T10:06:00.000Z', '2026-11-01T10:07:00.000Z'),
+                ('op-m-intake', 'run-metered', 'page-m', 'analyze_photo', 'completed', 0, '2026-11-25T10:05:30.000Z', '2026-11-25T10:05:32.000Z'),
+                ('op-m-gen', 'run-metered', 'page-m', 'generate_initial', 'completed', 0, '2026-11-25T10:06:00.000Z', '2026-11-25T10:06:10.000Z'),
+                ('op-m-style', 'run-metered', 'page-m', 'style_qa', 'completed', 0, '2026-11-25T10:06:12.000Z', '2026-11-25T10:06:14.000Z')`
+      ),
+      db.prepare(
+        `INSERT INTO provider_attempts
+         (provider_attempt_id, operation_id, run_id, provider, model, provider_request_id, infrastructure_attempt, semantic_attempt, status,
+          estimated_cost_micros, actual_cost_micros, operation_kind, returned_model, resolution, input_tokens, output_tokens, thinking_tokens, usage_cost_micros, latency_ms, started_at, completed_at)
+         VALUES
+           ('pa-l-gen', 'op-l-gen', 'run-legacy', 'gemini', 'gemini-nano-banana-2.1', 'req-l-1', 1, 0, 'submitted', 80000, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2026-11-01T10:06:00.000Z', NULL),
+           ('pa-m-intake', 'op-m-intake', 'run-metered', 'gemini', 'gemini-3.8-flash', 'req-m-1', 1, 0, 'succeeded', 0, 0, 'intake', 'gemini-3.8-flash-001', NULL, 2000, 120, 400, 1900, 600, '2026-11-25T10:05:30.000Z', '2026-11-25T10:05:31.000Z'),
+           ('pa-m-gen', 'op-m-gen', 'run-metered', 'gemini', 'gemini-nano-banana-2.1', 'req-m-2', 1, 0, 'submitted', 140000, NULL, 'generate', 'gemini-nano-banana-2.1', '2K', 6000, 300, 1000, 104250, 4200, '2026-11-25T10:06:00.000Z', NULL),
+           ('pa-m-style', 'op-m-style', 'run-metered', 'gemini', 'gemini-3.8-flash', 'req-m-3', 1, 0, 'submitted', 5000, NULL, 'style_qa', 'gemini-3.8-flash-001', NULL, 3000, 200, 600, 2900, 1000, '2026-11-25T10:06:12.000Z', NULL)`
+      ),
+      db.prepare(
+        `UPDATE provider_attempts SET status = 'succeeded', actual_cost_micros = 80000, completed_at = '2026-11-01T10:07:00.000Z' WHERE provider_attempt_id = 'pa-l-gen'`
+      ),
+      db.prepare(
+        `UPDATE provider_attempts SET status = 'succeeded', actual_cost_micros = 140000, completed_at = '2026-11-25T10:06:10.000Z' WHERE provider_attempt_id = 'pa-m-gen'`
+      ),
+      db.prepare(
+        `UPDATE provider_attempts SET status = 'succeeded', actual_cost_micros = 5000, completed_at = '2026-11-25T10:06:14.000Z' WHERE provider_attempt_id = 'pa-m-style'`
+      ),
+    ]);
+
+    const adminToken = await signJwt("user-admin", {
+      email: "admin@pictobook.app",
+    });
+    const res = await handleApiRequest(
+      new Request("https://api.invalid/v1/admin/books/costs", {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      {
+        ...(env as unknown as RuntimeEnv),
+        ADMIN_ALLOWED_EMAILS: "admin@pictobook.app",
+      }
+    );
+
+    expect(res?.status).toBe(200);
+    const body = (await res?.json()) as Record<string, unknown>;
+
+    expect(body).toEqual({
+      costBasis: "usage_and_estimates",
+      summary: {
+        totalBooks: 2,
+        totalRuns: 2,
+        totalCostMicros: 225000,
+        totalUsageCostMicros: 109050,
+        totalAttempts: 4,
+        usageRecordedAttempts: 3,
+        totalInputTokens: 11000,
+        totalOutputTokens: 620,
+        totalThinkingTokens: 2000,
+        byModel: [
+          {
+            model: "gemini-nano-banana-2.1",
+            attempts: 2,
+            costMicros: 220000,
+            usageCostMicros: 104250,
+            inputTokens: 6000,
+            outputTokens: 300,
+            thinkingTokens: 1000,
+            avgLatencyMs: 4200,
+          },
+          {
+            model: "gemini-3.8-flash",
+            attempts: 2,
+            costMicros: 5000,
+            usageCostMicros: 4800,
+            inputTokens: 5000,
+            outputTokens: 320,
+            thinkingTokens: 1000,
+            avgLatencyMs: 800,
+          },
+        ],
+      },
+      books: [
+        {
+          bookId: "book-metered",
+          title: "Metered Book",
+          childName: "Mia",
+          ownerId: "owner-2",
+          createdAt: "2026-11-25T10:00:00.000Z",
+          runCount: 1,
+          pageCount: 1,
+          totalCostMicros: 145000,
+          totalUsageCostMicros: 109050,
+          runs: [
+            {
+              runId: "run-metered",
+              status: "completed",
+              regenerationKind: "primary",
+              costSpentMicros: 145000,
+              costCeilingMicros: 500000,
+              usageCostMicros: 109050,
+              createdAt: "2026-11-25T10:05:00.000Z",
+              completedAt: "2026-11-25T10:15:00.000Z",
+              attemptsByModel: [
+                {
+                  model: "gemini-nano-banana-2.1",
+                  attempts: 1,
+                  costMicros: 140000,
+                  usageCostMicros: 104250,
+                  inputTokens: 6000,
+                  outputTokens: 300,
+                  thinkingTokens: 1000,
+                },
+                {
+                  model: "gemini-3.8-flash",
+                  attempts: 2,
+                  costMicros: 5000,
+                  usageCostMicros: 4800,
+                  inputTokens: 5000,
+                  outputTokens: 320,
+                  thinkingTokens: 1000,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          bookId: "book-legacy",
+          title: "Legacy Book",
+          childName: "Sam",
+          ownerId: "owner-1",
+          createdAt: "2026-11-01T10:00:00.000Z",
+          runCount: 1,
+          pageCount: 1,
+          totalCostMicros: 80000,
+          totalUsageCostMicros: null,
+          runs: [
+            {
+              runId: "run-legacy",
+              status: "completed",
+              regenerationKind: "primary",
+              costSpentMicros: 80000,
+              costCeilingMicros: 300000,
+              usageCostMicros: null,
+              createdAt: "2026-11-01T10:05:00.000Z",
+              completedAt: "2026-11-01T10:15:00.000Z",
+              attemptsByModel: [
+                {
+                  model: "gemini-nano-banana-2.1",
+                  attempts: 1,
+                  costMicros: 80000,
+                  usageCostMicros: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  thinkingTokens: 0,
                 },
               ],
             },

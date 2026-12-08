@@ -945,8 +945,10 @@ paths:
         Clerk JWT whose `email` claim matches `ADMIN_ALLOWED_EMAILS`. Fails
         closed with `403 admin_access_required` when `ADMIN_ALLOWED_EMAILS` is
         unset/empty, the `email` claim is missing, or the email is not
-        allowlisted. Costs are aggregated from configured per-call provider
-        estimates (`costBasis: "configured_estimates"`).
+        allowlisted. Costs include both configured per-call budget estimates and
+        usage-derived spend computed from Gemini response metadata via the
+        versioned rate card (`costBasis` is `"usage_and_estimates"` when any
+        attempt has recorded usage cost, otherwise `"configured_estimates"`).
       responses:
         "200":
           description: Aggregated per-book, per-run, and per-model cost breakdown
@@ -1461,7 +1463,16 @@ components:
           format: date-time
     AdminModelCostSummary:
       type: object
-      required: [model, attempts, costMicros]
+      required:
+        [
+          model,
+          attempts,
+          costMicros,
+          usageCostMicros,
+          inputTokens,
+          outputTokens,
+          thinkingTokens,
+        ]
       properties:
         model:
           type: string
@@ -1470,6 +1481,55 @@ components:
           minimum: 0
         costMicros:
           type: integer
+          minimum: 0
+        usageCostMicros:
+          type: [integer, "null"]
+          minimum: 0
+        inputTokens:
+          type: integer
+          minimum: 0
+        outputTokens:
+          type: integer
+          minimum: 0
+        thinkingTokens:
+          type: integer
+          minimum: 0
+    AdminSummaryModelCost:
+      type: object
+      required:
+        [
+          model,
+          attempts,
+          costMicros,
+          usageCostMicros,
+          inputTokens,
+          outputTokens,
+          thinkingTokens,
+          avgLatencyMs,
+        ]
+      properties:
+        model:
+          type: string
+        attempts:
+          type: integer
+          minimum: 0
+        costMicros:
+          type: integer
+          minimum: 0
+        usageCostMicros:
+          type: [integer, "null"]
+          minimum: 0
+        inputTokens:
+          type: integer
+          minimum: 0
+        outputTokens:
+          type: integer
+          minimum: 0
+        thinkingTokens:
+          type: integer
+          minimum: 0
+        avgLatencyMs:
+          type: [integer, "null"]
           minimum: 0
     AdminBookRunCostSummary:
       type: object
@@ -1480,6 +1540,7 @@ components:
           regenerationKind,
           costSpentMicros,
           costCeilingMicros,
+          usageCostMicros,
           createdAt,
           completedAt,
           attemptsByModel,
@@ -1507,6 +1568,9 @@ components:
         costCeilingMicros:
           type: integer
           minimum: 0
+        usageCostMicros:
+          type: [integer, "null"]
+          minimum: 0
         createdAt:
           type: string
           format: date-time
@@ -1529,6 +1593,7 @@ components:
           runCount,
           pageCount,
           totalCostMicros,
+          totalUsageCostMicros,
           runs,
         ]
       properties:
@@ -1552,6 +1617,9 @@ components:
         totalCostMicros:
           type: integer
           minimum: 0
+        totalUsageCostMicros:
+          type: [integer, "null"]
+          minimum: 0
         runs:
           type: array
           items:
@@ -1561,11 +1629,23 @@ components:
       required: [costBasis, summary, books]
       properties:
         costBasis:
-          const: configured_estimates
+          type: string
+          enum: [configured_estimates, usage_and_estimates]
         summary:
           type: object
           required:
-            [totalBooks, totalRuns, totalCostMicros, totalAttempts, byModel]
+            [
+              totalBooks,
+              totalRuns,
+              totalCostMicros,
+              totalUsageCostMicros,
+              totalAttempts,
+              usageRecordedAttempts,
+              totalInputTokens,
+              totalOutputTokens,
+              totalThinkingTokens,
+              byModel,
+            ]
           properties:
             totalBooks:
               type: integer
@@ -1576,13 +1656,28 @@ components:
             totalCostMicros:
               type: integer
               minimum: 0
+            totalUsageCostMicros:
+              type: [integer, "null"]
+              minimum: 0
             totalAttempts:
+              type: integer
+              minimum: 0
+            usageRecordedAttempts:
+              type: integer
+              minimum: 0
+            totalInputTokens:
+              type: integer
+              minimum: 0
+            totalOutputTokens:
+              type: integer
+              minimum: 0
+            totalThinkingTokens:
               type: integer
               minimum: 0
             byModel:
               type: array
               items:
-                $ref: "#/components/schemas/AdminModelCostSummary"
+                $ref: "#/components/schemas/AdminSummaryModelCost"
         books:
           type: array
           items:

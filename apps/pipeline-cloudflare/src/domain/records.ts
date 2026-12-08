@@ -157,6 +157,14 @@ export type ProviderAttemptRecord = {
     | "outcome_ambiguous";
   estimated_cost_micros: number;
   actual_cost_micros: number | null;
+  operation_kind: "intake" | "generate" | "repair" | "style_qa" | null;
+  returned_model: string | null;
+  resolution: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  thinking_tokens: number | null;
+  usage_cost_micros: number | null;
+  latency_ms: number | null;
   started_at: string;
   completed_at: string | null;
 };

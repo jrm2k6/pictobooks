@@ -154,6 +154,22 @@
   word-break: break-all;
 }
 
+.modelCardUsage {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.modelCardTokens {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .modelCardFoot {
   display: flex;
   justify-content: space-between;
@@ -287,15 +303,15 @@
 }
 
 .bookId {
-  max-width: 140px;
+  max-width: 128px;
 }
 
 .ownerId {
-  max-width: 130px;
+  max-width: 112px;
 }
 
 .runId {
-  max-width: 120px;
+  max-width: 108px;
 }
 
 .numCol {
