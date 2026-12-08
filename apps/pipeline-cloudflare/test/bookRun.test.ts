@@ -99,6 +99,32 @@ class NormalizingFakeImageProcessor extends FakeImageProcessor {
   }
 }
 
+class ConcurrencyTrackingImageProcessor extends FakeImageProcessor {
+  private inFlight = 0;
+  maxInFlight = 0;
+
+  constructor(
+    private readonly delayMs: number,
+    private readonly options: { failNormalizePageIds?: Set<string> } = {}
+  ) {
+    super();
+  }
+
+  async normalize(input: ImageOperationInput): Promise<ImageArtifactResult> {
+    this.inFlight += 1;
+    this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
+    try {
+      await new Promise(resolve => setTimeout(resolve, this.delayMs));
+      if (this.options.failNormalizePageIds?.has(input.pageId)) {
+        throw new Error(`Simulated normalize failure for ${input.pageId}`);
+      }
+      return await super.cleanup(input);
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+}
+
 describe("Durable Book Run workflow", () => {
   beforeEach(async () => {
     await reset();
@@ -394,8 +420,9 @@ describe("Durable Book Run workflow", () => {
         () => "2026-11-10T12:00:00.000Z",
         { apiKey: "test-gemini-key" }
       );
-      await expect(pipeline.run(runId, new ImmediateSteps())).rejects.toThrow();
+      const result = await pipeline.run(runId, new ImmediateSteps());
 
+      expect(result.status).toBe("partially_completed");
       expect(calls[0]?.url).toContain(
         "/models/gemini-3.8-flash:generateContent"
       );
@@ -410,7 +437,9 @@ describe("Durable Book Run workflow", () => {
         )
       ).toBe(1);
       expect(
-        await scalar("SELECT count(*) FROM pages WHERE state = 'generating'")
+        await scalar(
+          "SELECT count(*) FROM pages WHERE state = 'provider_failed' AND terminal_reason = 'workflow_step_failed'"
+        )
       ).toBe(1);
     });
 
@@ -440,7 +469,286 @@ describe("Durable Book Run workflow", () => {
       );
     });
   });
+
+  describe("Bounded page concurrency", () => {
+    it("runs up to pageConcurrency pages in flight simultaneously without exceeding the cap", async () => {
+      const { runId } = await createMockBookRun(5, {
+        executionProfile: "mock_pass_initial",
+      });
+      const processor = new ConcurrencyTrackingImageProcessor(25);
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        processor,
+        () => "2026-11-10T12:00:00.000Z",
+        {},
+        { pageConcurrency: 3 }
+      );
+
+      const result = await pipeline.run(runId, new ImmediateSteps());
+
+      expect(result.status).toBe("completed");
+      expect(
+        await scalar("SELECT count(*) FROM pages WHERE state = 'approved'")
+      ).toBe(5);
+      expect(processor.maxInFlight).toBe(3);
+    });
+
+    it("clamps pageConcurrency to the 1..4 policy range", async () => {
+      const { runId } = await createMockBookRun(5, {
+        executionProfile: "mock_pass_initial",
+      });
+      const processor = new ConcurrencyTrackingImageProcessor(25);
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        processor,
+        () => "2026-11-10T12:00:00.000Z",
+        {},
+        { pageConcurrency: 10 }
+      );
+
+      const result = await pipeline.run(runId, new ImmediateSteps());
+
+      expect(result.status).toBe("completed");
+      expect(processor.maxInFlight).toBe(4);
+    });
+
+    it("never exceeds cost_ceiling_micros when concurrent pages race for budget", async () => {
+      const { runId } = await createMockBookRun(4, {
+        executionProfile: "mock_pass_initial",
+        initialCandidateCount: 3,
+        candidateCostMicros: 1_000,
+        costCeilingMicros: 6_000,
+      });
+      const processor = new ConcurrencyTrackingImageProcessor(20);
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        processor,
+        () => "2026-11-10T12:00:00.000Z",
+        {},
+        { pageConcurrency: 4 }
+      );
+
+      const result = await pipeline.run(runId, new ImmediateSteps());
+
+      expect(result.status).toBe("partially_completed");
+      expect(
+        await scalar("SELECT cost_spent_micros FROM book_runs")
+      ).toBeLessThanOrEqual(6_000);
+      expect(await scalar("SELECT cost_spent_micros FROM book_runs")).toBe(
+        6_000
+      );
+      expect(
+        await scalar("SELECT count(*) FROM pages WHERE state = 'approved'")
+      ).toBe(2);
+      expect(
+        await scalar(
+          "SELECT count(*) FROM pages WHERE state = 'budget_exhausted'"
+        )
+      ).toBe(2);
+      expect(await scalar("SELECT count(*) FROM provider_attempts")).toBe(2);
+
+      // Replaying the settled run must preserve spend and terminal states.
+      const replay = await pipeline.run(runId, new ImmediateSteps());
+      expect(replay.status).toBe("partially_completed");
+      expect(await scalar("SELECT cost_spent_micros FROM book_runs")).toBe(
+        6_000
+      );
+      expect(await scalar("SELECT count(*) FROM provider_attempts")).toBe(2);
+    });
+
+    it("isolates a page failure so sibling concurrent pages still complete", async () => {
+      const { runId, pageIds } = await createMockBookRun(3, {
+        executionProfile: "mock_pass_initial",
+      });
+      const failingPageId = pageIds[1]!;
+      const processor = new ConcurrencyTrackingImageProcessor(20, {
+        failNormalizePageIds: new Set([failingPageId]),
+      });
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        processor,
+        () => "2026-11-10T12:00:00.000Z",
+        {},
+        { pageConcurrency: 3 }
+      );
+
+      const result = await pipeline.run(runId, new ImmediateSteps());
+
+      expect(result.status).toBe("partially_completed");
+      expect(
+        await scalar("SELECT count(*) FROM pages WHERE state = 'approved'")
+      ).toBe(2);
+      expect(
+        await scalar(
+          `SELECT count(*) FROM pages WHERE page_id = '${failingPageId}' AND state = 'provider_failed'`
+        )
+      ).toBe(1);
+      expect(
+        await scalar(
+          "SELECT count(*) FROM book_runs WHERE status = 'partially_completed'"
+        )
+      ).toBe(1);
+      expect(
+        await scalar("SELECT count(*) FROM books WHERE status = 'review'")
+      ).toBe(1);
+    });
+
+    it("preserves sequential execution when pageConcurrency is 1", async () => {
+      const { runId, pageIds } = await createMockBookRun(3, {
+        executionProfile: "mock_pass_initial",
+      });
+      const processor = new ConcurrencyTrackingImageProcessor(15);
+      const steps = new ImmediateSteps();
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        processor,
+        () => "2026-11-10T12:00:00.000Z",
+        {},
+        { pageConcurrency: 1 }
+      );
+
+      const result = await pipeline.run(runId, steps);
+
+      expect(result.status).toBe("completed");
+      expect(processor.maxInFlight).toBe(1);
+      expect(
+        await scalar("SELECT count(*) FROM pages WHERE state = 'approved'")
+      ).toBe(3);
+
+      const [firstPageId, secondPageId, thirdPageId] = pageIds;
+      const lastIndexOf = (pageId: string) =>
+        steps.names.reduce(
+          (latest, name, index) => (name.includes(pageId) ? index : latest),
+          -1
+        );
+      const firstIndexOf = (pageId: string) =>
+        steps.names.findIndex(name => name.includes(pageId));
+
+      expect(lastIndexOf(firstPageId!)).toBeLessThan(
+        firstIndexOf(secondPageId!)
+      );
+      expect(lastIndexOf(secondPageId!)).toBeLessThan(
+        firstIndexOf(thirdPageId!)
+      );
+    });
+  });
 });
+
+const createMockBookRun = async (
+  pageCount: number,
+  options: {
+    executionProfile?:
+      | "mock_pass_initial"
+      | "mock_pass_after_repair"
+      | "mock_never_pass";
+    initialCandidateCount?: number;
+    candidateCostMicros?: number;
+    costCeilingMicros?: number;
+  } = {}
+) => {
+  const suffix = crypto.randomUUID();
+  const bookId = `book-conc-${suffix}`;
+  const runId = `run-conc-${suffix}`;
+  const now = "2026-11-10T12:00:00.000Z";
+  const executionProfile = options.executionProfile ?? "mock_pass_initial";
+  const initialCandidateCount = options.initialCandidateCount ?? 2;
+  const candidateCostMicros = options.candidateCostMicros ?? 1_000;
+  const costCeilingMicros =
+    options.costCeilingMicros ?? pageCount * 7 * candidateCostMicros;
+
+  const statements: D1PreparedStatement[] = [
+    env.PIPELINE_DB.prepare(
+      `INSERT INTO books (book_id, owner_id, status, created_at, updated_at)
+       VALUES (?, 'test-owner', 'draft', ?, ?)`
+    ).bind(bookId, now, now),
+    env.PIPELINE_DB.prepare(
+      `INSERT INTO book_runs
+       (run_id, book_id, status, style_pack_version, cost_ceiling_micros,
+        cost_spent_micros, created_at, updated_at, completed_at)
+       VALUES (?, ?, 'created', 'pictobook-preschool-v0.1', ?, 0, ?, ?, NULL)`
+    ).bind(runId, bookId, costCeilingMicros, now, now),
+    env.PIPELINE_DB.prepare(
+      `INSERT INTO book_run_execution_configs
+       (run_id, provider, model, style_judge_model, execution_profile,
+        candidate_cost_micros, style_judge_cost_micros, initial_candidate_count, created_at)
+       VALUES (?, 'mock', 'mock-coloring-page-v1', 'mock-style-v1', ?, ?, 0, ?, ?)`
+    ).bind(
+      runId,
+      executionProfile,
+      candidateCostMicros,
+      initialCandidateCount,
+      now
+    ),
+  ];
+
+  const pageIds: string[] = [];
+  const pages: Array<{
+    pageId: string;
+    photoId: string;
+    sourceArtifactId: string;
+  }> = [];
+  for (let ordinal = 1; ordinal <= pageCount; ordinal += 1) {
+    const padded = String(ordinal).padStart(2, "0");
+    const photoId = `photo-${padded}-${suffix}`;
+    const pageId = `page-${padded}-${suffix}`;
+    const sourceArtifactId = `source:${photoId}`;
+    pageIds.push(pageId);
+    pages.push({ pageId, photoId, sourceArtifactId });
+    statements.push(
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO photos
+         (photo_id, run_id, ordinal, source_artifact_id, intake_status, created_at)
+         VALUES (?, ?, ?, NULL, 'pending', ?)`
+      ).bind(photoId, runId, ordinal, now),
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO pages
+         (page_id, run_id, photo_id, state, initial_candidate_count,
+          repair_round_count, approved_candidate_id, approval_source,
+          terminal_reason, created_at, updated_at)
+         VALUES (?, ?, ?, 'created', 0, 0, NULL, NULL, NULL, ?, ?)`
+      ).bind(pageId, runId, photoId, now, now)
+    );
+  }
+  await env.PIPELINE_DB.batch(statements);
+
+  const artifacts = new R2ArtifactStore(
+    env.PIPELINE_ARTIFACTS,
+    env.PIPELINE_DB
+  );
+  for (const page of pages) {
+    await artifacts.putImmutable({
+      artifactId: page.sourceArtifactId,
+      runId,
+      pageId: page.pageId,
+      objectKey: objectKeys.sourcePhoto({
+        bookId,
+        runId,
+        photoId: page.photoId,
+        revision: "v1.jpg",
+      }),
+      artifactKind: "source_photo",
+      schemaVersion: "2026-11-10",
+      body: new TextEncoder().encode(`source bytes for ${page.pageId}`),
+      mimeType: "image/jpeg",
+      provider: "upload",
+      model: "none",
+      retentionClass: "source",
+      createdAt: now,
+    });
+    await env.PIPELINE_DB.prepare(
+      "UPDATE photos SET source_artifact_id = ? WHERE photo_id = ?"
+    )
+      .bind(page.sourceArtifactId, page.photoId)
+      .run();
+  }
+
+  return { bookId, runId, pageIds };
+};
 
 const createGeminiBookRun = async (
   suffix: string,

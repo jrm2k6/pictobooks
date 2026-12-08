@@ -6,6 +6,7 @@
   "compatibility_date": "2026-11-07",
   "vars": {
     "PIPELINE_INITIAL_CANDIDATE_COUNT": "2",
+    "PIPELINE_PAGE_CONCURRENCY": "3",
     "LOCAL_CUSTOMER_API": "true",
     "IMAGE_PROVIDER": "mock",
     "CLERK_JWKS_URL": "https://clerk.pictobook.app/.well-known/jwks.json",
@@ -93,6 +94,7 @@
         "GEMINI_VISION_MODEL": "gemini-3.8-flash",
         "GEMINI_STYLE_JUDGE_COST_MICROS": "10000",
         "PIPELINE_INITIAL_CANDIDATE_COUNT": "2",
+        "PIPELINE_PAGE_CONCURRENCY": "3",
         "SMOKE_TESTS_ENABLED": "true",
         "CLERK_JWKS_URL": "https://clerk.pictobook.app/.well-known/jwks.json",
       },

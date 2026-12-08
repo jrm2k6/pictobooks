@@ -9,6 +9,7 @@
   "compatibility_date": "2026-11-07",
   "vars": {
     "PIPELINE_INITIAL_CANDIDATE_COUNT": "2",
+    "PIPELINE_PAGE_CONCURRENCY": "3",
     "LOCAL_CUSTOMER_API": "false",
     "PRINTABLE_PDF_ENABLED": "true",
     "IMAGE_PROVIDER": "gemini",
