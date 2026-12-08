@@ -86,7 +86,9 @@ function BookRunsPanel({ runs }) {
             return (
               <tr key={run.runId}>
                 <td>
-                  <code className={styles.monoId}>{run.runId}</code>
+                  <code className={styles.runId} title={run.runId}>
+                    {run.runId}
+                  </code>
                 </td>
                 <td>
                   <span
@@ -395,14 +397,20 @@ export function AdminCostsPage() {
                                     {book.childName
                                       ? `For ${book.childName} · `
                                       : ""}
-                                    <code className={styles.monoId}>
+                                    <code
+                                      className={styles.bookId}
+                                      title={book.bookId}
+                                    >
                                       {book.bookId}
                                     </code>
                                   </span>
                                 </button>
                               </td>
                               <td>
-                                <code className={styles.monoId}>
+                                <code
+                                  className={styles.ownerId}
+                                  title={book.ownerId}
+                                >
                                   {book.ownerId}
                                 </code>
                               </td>

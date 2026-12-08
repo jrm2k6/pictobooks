@@ -202,12 +202,13 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--color-text-secondary);
-  padding: 10px 10px;
+  padding: 10px 8px;
   border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
 }
 
 .booksTable td {
-  padding: 12px 10px;
+  padding: 12px 8px;
   border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }
@@ -266,10 +267,35 @@
   color: var(--color-text-secondary);
 }
 
-.monoId {
+.monoId,
+.bookId,
+.ownerId,
+.runId {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   color: var(--color-text-secondary);
+}
+
+.bookId,
+.ownerId,
+.runId {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.bookId {
+  max-width: 140px;
+}
+
+.ownerId {
+  max-width: 130px;
+}
+
+.runId {
+  max-width: 120px;
 }
 
 .numCol {
@@ -294,7 +320,7 @@
 }
 
 .detailRow td {
-  padding: 0 12px 14px 44px;
+  padding: 0 12px 14px 12px;
   background: var(--color-bg);
 }
 
@@ -316,8 +342,9 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--color-text-secondary);
-  padding: 8px 10px;
+  padding: 8px 8px;
   border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
   background: var(--color-bg);
 }
 
