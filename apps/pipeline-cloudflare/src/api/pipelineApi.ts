@@ -2295,13 +2295,11 @@ const normalizeOptionalText = (
   maxLength: number,
   errorCode: string
 ): string | null | undefined => {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
+  if (value == null) return value;
   if (typeof value !== "string") throw new ApiProblem(400, errorCode);
   const trimmed = value.trim();
-  if (trimmed.length === 0) return null;
   if (trimmed.length > maxLength) throw new ApiProblem(400, errorCode);
-  return trimmed;
+  return trimmed || null;
 };
 
 const normalizeBookPersonalization = (
@@ -2327,22 +2325,13 @@ const normalizeBookPersonalization = (
       childAge = input.childAge;
     }
   }
-  let coverPageId: string | null | undefined;
-  if (input.coverPageId !== undefined) {
-    if (input.coverPageId === null) {
-      coverPageId = null;
-    } else if (typeof input.coverPageId !== "string") {
-      throw new ApiProblem(400, "invalid_cover_page_id");
-    } else {
-      const trimmed = input.coverPageId.trim();
-      if (trimmed.length === 0) {
-        coverPageId = null;
-      } else if (!isSafeId(trimmed)) {
-        throw new ApiProblem(400, "invalid_cover_page_id");
-      } else {
-        coverPageId = trimmed;
-      }
-    }
+  const coverPageId = normalizeOptionalText(
+    input.coverPageId,
+    128,
+    "invalid_cover_page_id"
+  );
+  if (coverPageId && !isSafeId(coverPageId)) {
+    throw new ApiProblem(400, "invalid_cover_page_id");
   }
   const dedicationNote = normalizeOptionalText(
     input.dedicationNote,
