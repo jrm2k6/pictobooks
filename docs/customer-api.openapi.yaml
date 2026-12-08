@@ -794,19 +794,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: >-
-            The customer's photo-replacement cap for this book has been
-            reached (3 per book per customer).
-          content:
-            application/problem+json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/Problem"
-                  - type: object
-                    properties:
-                      code:
-                        const: photo_replacement_limit_reached
         "404":
           $ref: "#/components/responses/NotFound"
         "409":

@@ -126,12 +126,6 @@ export function PageReviewPage() {
           with anything that still needs a change.
         </div>
       )}
-      {review.replacementsRemaining === 0 && (
-        <div className={styles.capBanner} role="status">
-          You've used all 3 photo replacements for this book — our team can help
-          if a photo still needs to change.
-        </div>
-      )}
 
       {review.isError && review.slots.length > 0 && (
         <p className={styles.capBanner} role="alert">
@@ -697,30 +691,24 @@ function PageDetail({ slot, review, onBack }) {
               {friendlyReason && (
                 <p className={styles.terminalReason}>{friendlyReason}</p>
               )}
-              {review.replacementsRemaining > 0 ? (
-                <label
-                  className={
-                    pending
-                      ? `${styles.uploadBtn} ${styles.uploadBtnDisabled}`
-                      : styles.uploadBtn
-                  }
-                >
-                  {pendingAction === "replace"
-                    ? "Uploading photo…"
-                    : "Upload a different photo"}
-                  <input
-                    type="file"
-                    accept={ACCEPTED_TYPES}
-                    hidden
-                    disabled={pending}
-                    onChange={handleFileChange}
-                  />
-                </label>
-              ) : (
-                <a className={styles.ghostBtn} href={SUPPORT_LINK}>
-                  Contact support
-                </a>
-              )}
+              <label
+                className={
+                  pending
+                    ? `${styles.uploadBtn} ${styles.uploadBtnDisabled}`
+                    : styles.uploadBtn
+                }
+              >
+                {pendingAction === "replace"
+                  ? "Uploading photo…"
+                  : "Upload a different photo"}
+                <input
+                  type="file"
+                  accept={ACCEPTED_TYPES}
+                  hidden
+                  disabled={pending}
+                  onChange={handleFileChange}
+                />
+              </label>
             </>
           )}
       </div>

@@ -1368,19 +1368,6 @@ export class PipelineApi {
       async stable => {
         this.assertGenerationProviderAvailable();
         validatePhotos([input]);
-        // Soft cap: two concurrent requests with different idempotency keys
-        // could both read a count below 3 before either insert, letting the
-        // cap be exceeded by one. Accepted (matches the idempotency-key
-        // limitation elsewhere in this file); not a hard guarantee.
-        if (
-          (await this.countRegenerations(
-            bookId,
-            principal.userId,
-            "photo_replacement"
-          )) >= 3
-        ) {
-          throw new ApiProblem(403, "photo_replacement_limit_reached");
-        }
         const source = await this.database
           .prepare(
             `SELECT p.run_id AS source_run_id, p.state, r.style_pack_version
@@ -1401,6 +1388,8 @@ export class PipelineApi {
         ) {
           throw new ApiProblem(409, "page_not_replaceable");
         }
+        // Replacing a photo that failed at intake happens before any coloring
+        // page is generated, so it is not capped at 3 per book.
         const runId = `run-${stable}`;
         const photoId = `photo-1-${stable}`;
         const newPageId = `page-1-${stable}`;
