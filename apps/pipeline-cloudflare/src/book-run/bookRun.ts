@@ -10,6 +10,7 @@ import type {
 import {
   MAX_REPAIR_ROUNDS,
   REPAIR_CANDIDATE_COUNT,
+  resolvePageConcurrency,
 } from "../domain/generationPolicy.js";
 import { R2ArtifactStore } from "../storage/r2ArtifactStore.js";
 import {
@@ -85,12 +86,20 @@ type RunContext = BookRunRecord &
 
 export type GeminiWorkerConfig = { apiKey?: string };
 
+export type BookRunOptions = {
+  pageConcurrency?: number;
+};
+
 type PageContext = PageRecord & {
   book_id: string;
 };
 
 type RoundResult = {
   candidateIds: string[];
+  terminal: "budget_exhausted" | null;
+};
+
+type StyleQaCandidateResult = {
   terminal: "budget_exhausted" | null;
 };
 
@@ -102,15 +111,18 @@ type QaDecision = {
 
 export class ProductionBookRun {
   private readonly artifacts: R2ArtifactStore;
+  private readonly pageConcurrency: number;
 
   constructor(
     private readonly database: D1Database,
     private readonly bucket: R2Bucket,
     private readonly images: ImageProcessor,
     private readonly now: () => string = () => new Date().toISOString(),
-    private readonly providerConfig: GeminiWorkerConfig = {}
+    private readonly providerConfig: GeminiWorkerConfig = {},
+    options: BookRunOptions = {}
   ) {
     this.artifacts = new R2ArtifactStore(bucket, database);
+    this.pageConcurrency = resolvePageConcurrency(options.pageConcurrency);
   }
 
   async run(runId: string, steps: WorkflowSteps) {
@@ -121,7 +133,26 @@ export class ProductionBookRun {
       this.loadPages(runId)
     );
 
-    for (const page of pages) {
+    let nextIndex = 0;
+    const workerCount = Math.min(this.pageConcurrency, pages.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (nextIndex < pages.length) {
+        const page = pages[nextIndex]!;
+        nextIndex += 1;
+        await this.runPage(context, page, steps);
+      }
+    });
+    await Promise.all(workers);
+
+    return steps.do(`finalize run ${runId}`, () => this.finalizeRun(runId));
+  }
+
+  private async runPage(
+    context: RunContext,
+    page: PageContext,
+    steps: WorkflowSteps
+  ): Promise<void> {
+    try {
       await steps.do(
         `analyze ${page.page_id}`,
         {
@@ -131,7 +162,8 @@ export class ProductionBookRun {
         () => this.acceptPage(context, page)
       );
       const afterIntake = await this.getPage(page.page_id);
-      if (isTerminal(afterIntake.state)) continue;
+      if (isTerminal(afterIntake.state)) return;
+
       await steps.do(
         `normalize source ${page.page_id}`,
         {
@@ -140,6 +172,7 @@ export class ProductionBookRun {
         },
         () => this.normalizeSource(page)
       );
+
       for (
         let semanticAttempt = 0;
         semanticAttempt <= MAX_REPAIR_ROUNDS;
@@ -175,12 +208,15 @@ export class ProductionBookRun {
               )
           );
         }
-        await steps.do(`complete print QA ${page.page_id}`, () =>
-          this.completePrintQa(page.page_id)
+        await steps.do(
+          `complete print QA ${page.page_id} attempt ${semanticAttempt}`,
+          () => this.completePrintQa(page.page_id)
         );
+
+        let styleBudgetExhausted = false;
         for (let slot = 0; slot < round.candidateIds.length; slot += 1) {
           const candidateId = round.candidateIds[slot]!;
-          await steps.do(`style QA ${candidateId}`, () =>
+          const styleOutcome = await steps.do(`style QA ${candidateId}`, () =>
             this.runStyleQaCandidate(
               context,
               page,
@@ -189,7 +225,13 @@ export class ProductionBookRun {
               slot
             )
           );
+          if (styleOutcome.terminal === "budget_exhausted") {
+            styleBudgetExhausted = true;
+            break;
+          }
         }
+        if (styleBudgetExhausted) break;
+
         const decision = await steps.do(
           `decide style QA ${page.page_id} attempt ${semanticAttempt}`,
           () => this.decideStyleQa(page, semanticAttempt)
@@ -201,9 +243,37 @@ export class ProductionBookRun {
             this.scheduleRepair(page, semanticAttempt + 1, decision.candidateId)
         );
       }
+    } catch {
+      await steps.do(`fail page ${page.page_id}`, () =>
+        this.failPage(page.page_id, "workflow_step_failed")
+      );
     }
+  }
 
-    return steps.do(`finalize run ${runId}`, () => this.finalizeRun(runId));
+  private async failPage(pageId: string, reason: string): Promise<void> {
+    const now = this.now();
+    await this.database.batch([
+      this.database
+        .prepare(
+          `UPDATE pages SET state = 'analyzing', updated_at = ?
+           WHERE page_id = ? AND state = 'created'`
+        )
+        .bind(now, pageId),
+      this.database
+        .prepare(
+          `UPDATE pages SET state = 'needs_human_review', terminal_reason = ?,
+             updated_at = ?
+           WHERE page_id = ? AND state IN ('print_qa', 'style_qa', 'repairing')`
+        )
+        .bind(reason, now, pageId),
+      this.database
+        .prepare(
+          `UPDATE pages SET state = 'provider_failed', terminal_reason = ?,
+             updated_at = ?
+           WHERE page_id = ? AND state IN ('analyzing', 'generating')`
+        )
+        .bind(reason, now, pageId),
+    ]);
   }
 
   async failRun(runId: string, reason: string): Promise<void> {
@@ -408,11 +478,22 @@ export class ProductionBookRun {
         ? run.initial_candidate_count
         : REPAIR_CANDIDATE_COUNT;
     const estimatedCost = candidateCount * run.candidate_cost_micros;
-    const refreshedRun = await this.getRun(run.run_id);
-    if (
-      refreshedRun.cost_spent_micros + estimatedCost >
-      refreshedRun.cost_ceiling_micros
-    ) {
+
+    const now = this.now();
+    const operationKind =
+      semanticAttempt === 0 ? "generate_initial" : "generate_repair";
+    const reserved = await this.reserveProviderAttemptBudget({
+      operationId,
+      runId: run.run_id,
+      pageId: page.page_id,
+      operationKind,
+      provider: run.provider,
+      model: run.model,
+      semanticAttempt,
+      estimatedCostMicros: estimatedCost,
+      now,
+    });
+    if (!reserved) {
       await this.movePageTo(
         page.page_id,
         "budget_exhausted",
@@ -420,49 +501,6 @@ export class ProductionBookRun {
       );
       return { candidateIds: [], terminal: "budget_exhausted" };
     }
-
-    const now = this.now();
-    const operationKind =
-      semanticAttempt === 0 ? "generate_initial" : "generate_repair";
-    await this.database.batch([
-      this.database
-        .prepare(
-          `INSERT INTO operations
-           (operation_id, run_id, page_id, operation_kind, status, semantic_attempt,
-            infrastructure_retry_count, outcome_json, failure_class, created_at, updated_at, completed_at)
-           VALUES (?, ?, ?, ?, 'claimed', ?, 0, NULL, NULL, ?, ?, NULL)
-           ON CONFLICT(operation_id) DO NOTHING`
-        )
-        .bind(
-          operationId,
-          run.run_id,
-          page.page_id,
-          operationKind,
-          semanticAttempt,
-          now,
-          now
-        ),
-      this.database
-        .prepare(
-          `INSERT INTO provider_attempts
-           (provider_attempt_id, operation_id, run_id, provider, model,
-            provider_request_id, infrastructure_attempt, semantic_attempt, status,
-            estimated_cost_micros, actual_cost_micros, started_at, completed_at)
-           VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'submitted', ?, NULL, ?, NULL)
-           ON CONFLICT(operation_id, infrastructure_attempt) DO NOTHING`
-        )
-        .bind(
-          `provider:${operationId}:1`,
-          operationId,
-          run.run_id,
-          run.provider,
-          run.model,
-          operationId,
-          semanticAttempt,
-          estimatedCost,
-          now
-        ),
-    ]);
 
     const candidateIds: string[] = [];
     const firstOrdinal = semanticAttempt === 0 ? 1 : 2 + semanticAttempt * 2;
@@ -562,11 +600,10 @@ export class ProductionBookRun {
       this.database
         .prepare(
           `UPDATE provider_attempts
-           SET status = 'succeeded', actual_cost_micros = ?, completed_at = ?
-           WHERE operation_id = ? AND infrastructure_attempt = 1
-             AND actual_cost_micros IS NULL`
+           SET status = 'succeeded', completed_at = ?
+           WHERE operation_id = ? AND infrastructure_attempt = 1`
         )
-        .bind(estimatedCost, now, operationId),
+        .bind(now, operationId),
       this.database
         .prepare(
           `UPDATE operations SET status = 'completed', outcome_json = ?,
@@ -992,20 +1029,12 @@ export class ProductionBookRun {
     candidateId: string,
     semanticAttempt: number,
     slot: number
-  ): Promise<void> {
+  ): Promise<StyleQaCandidateResult> {
     const operationId = `style:${candidateId}`;
-    if (await this.completedOperation(operationId)) return;
+    if (await this.completedOperation(operationId)) return { terminal: null };
     const candidate = await this.getCandidate(candidateId);
     const now = this.now();
     const model = run.style_judge_model;
-    await this.claimOperation(
-      operationId,
-      run.run_id,
-      page.page_id,
-      "style_qa",
-      semanticAttempt,
-      now
-    );
     let existingEvaluation: Record<string, unknown> | undefined;
     if (run.provider === "gemini") {
       try {
@@ -1021,27 +1050,34 @@ export class ProductionBookRun {
     if (run.provider === "gemini" && !existingEvaluation) {
       if (!this.providerConfig.apiKey)
         throw new Error("Gemini API key is required for Style QA");
-      const judgeCost = run.style_judge_cost_micros;
-      await this.database
-        .prepare(
-          `INSERT INTO provider_attempts
-         (provider_attempt_id, operation_id, run_id, provider, model, provider_request_id,
-          infrastructure_attempt, semantic_attempt, status, estimated_cost_micros,
-          actual_cost_micros, started_at, completed_at)
-         VALUES (?, ?, ?, 'gemini', ?, ?, 1, ?, 'submitted', ?, NULL, ?, NULL)
-         ON CONFLICT(operation_id, infrastructure_attempt) DO NOTHING`
-        )
-        .bind(
-          `provider:${operationId}:1`,
-          operationId,
-          run.run_id,
-          model,
-          operationId,
-          semanticAttempt,
-          judgeCost,
-          now
-        )
-        .run();
+      const reserved = await this.reserveProviderAttemptBudget({
+        operationId,
+        runId: run.run_id,
+        pageId: page.page_id,
+        operationKind: "style_qa",
+        provider: "gemini",
+        model,
+        semanticAttempt,
+        estimatedCostMicros: run.style_judge_cost_micros,
+        now,
+      });
+      if (!reserved) {
+        await this.movePageTo(
+          page.page_id,
+          "budget_exhausted",
+          "book_run_cost_ceiling"
+        );
+        return { terminal: "budget_exhausted" };
+      }
+    } else {
+      await this.claimOperation(
+        operationId,
+        run.run_id,
+        page.page_id,
+        "style_qa",
+        semanticAttempt,
+        now
+      );
     }
     let judge: Record<string, unknown>;
     let score: number;
@@ -1144,13 +1180,14 @@ export class ProductionBookRun {
       completionStatements.push(
         this.database
           .prepare(
-            `UPDATE provider_attempts SET status = 'succeeded', actual_cost_micros = ?, completed_at = ?
-         WHERE operation_id = ? AND infrastructure_attempt = 1 AND actual_cost_micros IS NULL`
+            `UPDATE provider_attempts SET status = 'succeeded', completed_at = ?
+         WHERE operation_id = ? AND infrastructure_attempt = 1`
           )
-          .bind(run.style_judge_cost_micros, now, operationId)
+          .bind(now, operationId)
       );
     }
     await this.database.batch(completionStatements);
+    return { terminal: null };
   }
 
   private async decideStyleQa(
@@ -1282,6 +1319,98 @@ export class ProductionBookRun {
     };
   }
 
+  private async reserveProviderAttemptBudget(input: {
+    operationId: string;
+    runId: string;
+    pageId: string;
+    operationKind: "generate_initial" | "generate_repair" | "style_qa";
+    provider: string;
+    model: string;
+    semanticAttempt: number;
+    estimatedCostMicros: number;
+    now: string;
+  }): Promise<boolean> {
+    const existingAttempt = await this.database
+      .prepare(
+        `SELECT actual_cost_micros FROM provider_attempts
+         WHERE operation_id = ? AND infrastructure_attempt = 1`
+      )
+      .bind(input.operationId)
+      .first<{ actual_cost_micros: number | null }>();
+    if (existingAttempt) {
+      if (existingAttempt.actual_cost_micros !== null) return true;
+      try {
+        await this.database
+          .prepare(
+            `UPDATE provider_attempts
+             SET actual_cost_micros = ?
+             WHERE operation_id = ? AND infrastructure_attempt = 1
+               AND actual_cost_micros IS NULL`
+          )
+          .bind(input.estimatedCostMicros, input.operationId)
+          .run();
+        return true;
+      } catch (error) {
+        if (isBudgetCeilingError(error)) return false;
+        throw error;
+      }
+    }
+
+    try {
+      await this.database.batch([
+        this.database
+          .prepare(
+            `INSERT INTO operations
+             (operation_id, run_id, page_id, operation_kind, status, semantic_attempt,
+              infrastructure_retry_count, outcome_json, failure_class, created_at, updated_at, completed_at)
+             VALUES (?, ?, ?, ?, 'claimed', ?, 0, NULL, NULL, ?, ?, NULL)
+             ON CONFLICT(operation_id) DO NOTHING`
+          )
+          .bind(
+            input.operationId,
+            input.runId,
+            input.pageId,
+            input.operationKind,
+            input.semanticAttempt,
+            input.now,
+            input.now
+          ),
+        this.database
+          .prepare(
+            `INSERT INTO provider_attempts
+             (provider_attempt_id, operation_id, run_id, provider, model,
+              provider_request_id, infrastructure_attempt, semantic_attempt, status,
+              estimated_cost_micros, actual_cost_micros, started_at, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'submitted', ?, NULL, ?, NULL)
+             ON CONFLICT(operation_id, infrastructure_attempt) DO NOTHING`
+          )
+          .bind(
+            `provider:${input.operationId}:1`,
+            input.operationId,
+            input.runId,
+            input.provider,
+            input.model,
+            input.operationId,
+            input.semanticAttempt,
+            input.estimatedCostMicros,
+            input.now
+          ),
+        this.database
+          .prepare(
+            `UPDATE provider_attempts
+             SET actual_cost_micros = ?
+             WHERE operation_id = ? AND infrastructure_attempt = 1
+               AND actual_cost_micros IS NULL`
+          )
+          .bind(input.estimatedCostMicros, input.operationId),
+      ]);
+      return true;
+    } catch (error) {
+      if (isBudgetCeilingError(error)) return false;
+      throw error;
+    }
+  }
+
   private async claimOperation(
     operationId: string,
     runId: string,
@@ -1386,6 +1515,14 @@ export class ProductionBookRun {
       .run();
   }
 }
+
+const isBudgetCeilingError = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("book_run_cost_ceiling_exceeded") ||
+    message.includes("cost_spent_micros <= cost_ceiling_micros")
+  );
+};
 
 const isTerminal = (state: PageRecord["state"]): boolean =>
   [

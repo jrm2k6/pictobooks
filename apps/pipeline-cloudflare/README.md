@@ -71,6 +71,14 @@ synthetic data in the dedicated preview resources. See the
 [ADR 0009](../../docs/adr/0009-durable-book-run-workflow.md) for replay,
 automatic approval, repair, and budget semantics.
 
+`ProductionBookRunWorkflow` processes pages in a bounded worker pool controlled
+by `PIPELINE_PAGE_CONCURRENCY` (default `3`, clamped to `1..4` across
+`wrangler.jsonc`, `wrangler.local.jsonc`, and `wrangler.production.jsonc`).
+Each page uses deterministic page- and candidate-scoped Workflow step names,
+reserves budget atomically in D1 before provider calls so concurrent pages
+cannot exceed `cost_ceiling_micros`, and isolates per-page failures or intake
+rejections without aborting sibling pages.
+
 ## WP6 authenticated API
 
 The `/v1` routes use Clerk JWT authentication, owner authorization, and mandatory
