@@ -1,0 +1,450 @@
+import React from "react";
+import { Link } from "@tanstack/react-router";
+import { AppShell } from "../app-shell.jsx";
+import { useAdminBookCosts } from "../hooks/use-admin-book-costs.js";
+import {
+  computeAverageCostMicros,
+  formatBookLabel,
+  formatBudgetUtilization,
+  formatCostBasisNote,
+  formatMicrosUsd,
+  formatRegenerationKind,
+  formatRunStatus,
+  formatShortDate,
+} from "./admin-costs-format.js";
+import styles from "./admin-costs-page.module.css";
+
+function statusTone(status) {
+  switch (status) {
+    case "completed":
+      return "ready";
+    case "running":
+    case "created":
+      return "active";
+    case "partially_completed":
+      return "warn";
+    case "failed":
+    case "cancelled":
+      return "error";
+    default:
+      return "muted";
+  }
+}
+
+function kindTone(kind) {
+  switch (kind) {
+    case "candidate_regeneration":
+      return "regen";
+    case "photo_replacement":
+      return "replace";
+    default:
+      return "primary";
+  }
+}
+
+function AdminSkeleton() {
+  return (
+    <div className={styles.skeletonWrap} aria-busy="true">
+      <div className={styles.kpiGrid}>
+        {[0, 1, 2, 3].map(i => (
+          <div key={i} className={styles.skeletonCard} />
+        ))}
+      </div>
+      <div className={styles.skeletonTable} />
+    </div>
+  );
+}
+
+function BookRunsPanel({ runs }) {
+  if (!runs || runs.length === 0) {
+    return (
+      <div className={styles.runsEmpty}>
+        No generation runs recorded for this book yet.
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.runsPanel}>
+      <table className={styles.runsTable}>
+        <thead>
+          <tr>
+            <th>Run</th>
+            <th>Kind</th>
+            <th>Status</th>
+            <th>Spend / Ceiling</th>
+            <th>Model attempts</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map(run => {
+            const budget = formatBudgetUtilization(
+              run.costSpentMicros,
+              run.costCeilingMicros
+            );
+            return (
+              <tr key={run.runId}>
+                <td>
+                  <code className={styles.runId} title={run.runId}>
+                    {run.runId}
+                  </code>
+                </td>
+                <td>
+                  <span
+                    className={styles.kindBadge}
+                    data-kind={kindTone(run.regenerationKind)}
+                  >
+                    {formatRegenerationKind(run.regenerationKind)}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    className={styles.statusBadge}
+                    data-tone={statusTone(run.status)}
+                  >
+                    {formatRunStatus(run.status)}
+                  </span>
+                </td>
+                <td>
+                  <div className={styles.budgetCell}>
+                    <span className={styles.tabular}>{budget.label}</span>
+                    <div
+                      className={styles.budgetBar}
+                      aria-label={`${budget.percent}% of ceiling`}
+                    >
+                      <div
+                        className={styles.budgetFill}
+                        style={{ width: `${budget.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  {run.attemptsByModel.length === 0 ? (
+                    <span className={styles.mutedText}>No attempts</span>
+                  ) : (
+                    <div className={styles.modelChips}>
+                      {run.attemptsByModel.map(entry => (
+                        <span key={entry.model} className={styles.modelChip}>
+                          <span className={styles.modelChipName}>
+                            {entry.model}
+                          </span>
+                          <span className={styles.modelChipMeta}>
+                            {entry.attempts}{" "}
+                            {entry.attempts === 1 ? "call" : "calls"} ·{" "}
+                            {formatMicrosUsd(entry.costMicros)}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </td>
+                <td className={styles.dateCell}>
+                  <div>{formatShortDate(run.createdAt)}</div>
+                  {run.completedAt && (
+                    <div className={styles.subMeta}>
+                      Done {formatShortDate(run.completedAt)}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function AdminCostsPage() {
+  const { data, isLoading, isError, error, refetch, isFetching } =
+    useAdminBookCosts();
+  const [expandedBookIds, setExpandedBookIds] = React.useState(() => new Set());
+
+  const toggleBook = bookId => {
+    setExpandedBookIds(prev => {
+      const next = new Set(prev);
+      if (next.has(bookId)) {
+        next.delete(bookId);
+      } else {
+        next.add(bookId);
+      }
+      return next;
+    });
+  };
+
+  const isAdminDenied =
+    error?.code === "admin_access_required" ||
+    (error?.status === 403 && error?.code !== "alpha_access_required");
+
+  const summary = data?.summary ?? {
+    totalBooks: 0,
+    totalRuns: 0,
+    totalCostMicros: 0,
+    totalAttempts: 0,
+    byModel: [],
+  };
+  const books = data?.books ?? [];
+  const avgCostMicros = computeAverageCostMicros(
+    summary.totalCostMicros,
+    summary.totalBooks
+  );
+
+  return (
+    <AppShell>
+      <div className={styles.page}>
+        <header className={styles.header}>
+          <div>
+            <span className={styles.eyebrow}>Internal admin</span>
+            <h1 className={styles.heading}>Per-book cost breakdown</h1>
+            <p className={styles.sub}>
+              Provider spend, run budgets, and model call counts across all
+              books.
+            </p>
+          </div>
+          {!isAdminDenied && (
+            <button
+              type="button"
+              className={styles.refreshBtn}
+              onClick={() => refetch()}
+              disabled={isFetching}
+            >
+              {isFetching ? "Refreshing…" : "Refresh"}
+            </button>
+          )}
+        </header>
+
+        {isLoading && <AdminSkeleton />}
+
+        {isError && isAdminDenied && (
+          <div className={styles.deniedCard} role="alert">
+            <span className={styles.eyebrow}>Access restricted</span>
+            <h2 className={styles.deniedHeading}>Admin access required</h2>
+            <p className={styles.deniedBody}>
+              Your account is not allowlisted for admin cost reporting. Add your
+              email address to the Worker&apos;s{" "}
+              <code className={styles.inlineCode}>ADMIN_ALLOWED_EMAILS</code>{" "}
+              secret and ensure your Clerk session token includes the{" "}
+              <code className={styles.inlineCode}>email</code> claim.
+            </p>
+            <Link to="/books" className={styles.backLink}>
+              ← Back to My books
+            </Link>
+          </div>
+        )}
+
+        {isError && !isAdminDenied && (
+          <div className={styles.errorCard} role="alert">
+            <p className={styles.errorMsg}>
+              {error?.message || "Could not load admin cost breakdown."}
+            </p>
+            <button
+              type="button"
+              className={styles.refreshBtn}
+              onClick={() => refetch()}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {!isLoading && !isError && data && (
+          <>
+            <section className={styles.kpiGrid} aria-label="Cost summary">
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Total spend</span>
+                <strong className={styles.kpiValue}>
+                  {formatMicrosUsd(summary.totalCostMicros)}
+                </strong>
+                <span className={styles.kpiFoot}>
+                  {summary.totalAttempts}{" "}
+                  {summary.totalAttempts === 1 ? "attempt" : "attempts"}
+                </span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Books</span>
+                <strong className={styles.kpiValue}>
+                  {summary.totalBooks}
+                </strong>
+                <span className={styles.kpiFoot}>Across all owners</span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Runs</span>
+                <strong className={styles.kpiValue}>{summary.totalRuns}</strong>
+                <span className={styles.kpiFoot}>
+                  Primary &amp; regenerations
+                </span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Avg cost / book</span>
+                <strong className={styles.kpiValue}>
+                  {formatMicrosUsd(avgCostMicros)}
+                </strong>
+                <span className={styles.kpiFoot}>Estimated mean</span>
+              </div>
+            </section>
+
+            <section
+              className={styles.modelStrip}
+              aria-label="Per-model cost breakdown"
+            >
+              <div className={styles.stripHeader}>
+                <h2 className={styles.sectionTitle}>Spend by model</h2>
+                <span className={styles.stripMeta}>
+                  {summary.byModel.length}{" "}
+                  {summary.byModel.length === 1 ? "model" : "models"}
+                </span>
+              </div>
+              {summary.byModel.length === 0 ? (
+                <p className={styles.mutedText}>
+                  No provider attempts recorded yet.
+                </p>
+              ) : (
+                <div className={styles.modelGrid}>
+                  {summary.byModel.map(entry => {
+                    const share =
+                      summary.totalCostMicros > 0
+                        ? Math.round(
+                            (entry.costMicros / summary.totalCostMicros) * 100
+                          )
+                        : 0;
+                    return (
+                      <div key={entry.model} className={styles.modelCard}>
+                        <div className={styles.modelCardTop}>
+                          <code className={styles.modelName}>
+                            {entry.model}
+                          </code>
+                          <strong className={styles.tabular}>
+                            {formatMicrosUsd(entry.costMicros)}
+                          </strong>
+                        </div>
+                        <div className={styles.modelCardFoot}>
+                          <span>
+                            {entry.attempts}{" "}
+                            {entry.attempts === 1 ? "attempt" : "attempts"}
+                          </span>
+                          <span>{share}% of spend</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <div className={styles.basisCallout} role="note">
+              <span className={styles.basisBadge}>{data.costBasis}</span>
+              <span>{formatCostBasisNote(data.costBasis)}</span>
+            </div>
+
+            <section className={styles.tableCard} aria-label="Books cost table">
+              <div className={styles.tableHeader}>
+                <h2 className={styles.sectionTitle}>Books</h2>
+                <span className={styles.stripMeta}>
+                  Newest first · Click a book to inspect runs
+                </span>
+              </div>
+
+              {books.length === 0 ? (
+                <div className={styles.emptyTable}>
+                  No books have been created yet.
+                </div>
+              ) : (
+                <div className={styles.tableScroll}>
+                  <table className={styles.booksTable}>
+                    <thead>
+                      <tr>
+                        <th className={styles.expandCol} />
+                        <th>Book</th>
+                        <th>Owner</th>
+                        <th>Created</th>
+                        <th className={styles.numCol}>Runs</th>
+                        <th className={styles.numCol}>Pages</th>
+                        <th className={styles.numCol}>Total cost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {books.map(book => {
+                        const expanded = expandedBookIds.has(book.bookId);
+                        return (
+                          <React.Fragment key={book.bookId}>
+                            <tr
+                              className={styles.bookRow}
+                              data-expanded={expanded || undefined}
+                            >
+                              <td className={styles.expandCol}>
+                                <button
+                                  type="button"
+                                  className={styles.expandBtn}
+                                  aria-expanded={expanded}
+                                  aria-label={`${expanded ? "Collapse" : "Expand"} runs for ${formatBookLabel(book)}`}
+                                  onClick={() => toggleBook(book.bookId)}
+                                >
+                                  {expanded ? "▾" : "▸"}
+                                </button>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className={styles.bookTitleBtn}
+                                  onClick={() => toggleBook(book.bookId)}
+                                >
+                                  <span className={styles.bookTitle}>
+                                    {formatBookLabel(book)}
+                                  </span>
+                                  <span className={styles.bookSub}>
+                                    {book.childName
+                                      ? `For ${book.childName} · `
+                                      : ""}
+                                    <code
+                                      className={styles.bookId}
+                                      title={book.bookId}
+                                    >
+                                      {book.bookId}
+                                    </code>
+                                  </span>
+                                </button>
+                              </td>
+                              <td>
+                                <code
+                                  className={styles.ownerId}
+                                  title={book.ownerId}
+                                >
+                                  {book.ownerId}
+                                </code>
+                              </td>
+                              <td className={styles.dateCell}>
+                                {formatShortDate(book.createdAt)}
+                              </td>
+                              <td className={styles.numCol}>{book.runCount}</td>
+                              <td className={styles.numCol}>
+                                {book.pageCount}
+                              </td>
+                              <td className={styles.numCol}>
+                                <strong className={styles.tabular}>
+                                  {formatMicrosUsd(book.totalCostMicros)}
+                                </strong>
+                              </td>
+                            </tr>
+                            {expanded && (
+                              <tr className={styles.detailRow}>
+                                <td colSpan={7}>
+                                  <BookRunsPanel runs={book.runs} />
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </AppShell>
+  );
+}
