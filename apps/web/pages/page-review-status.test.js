@@ -34,7 +34,7 @@ describe("getPageCardStatus", () => {
       expect(
         getPageCardStatus({ included: true, currentPage: { state } })
       ).toEqual({
-        label: "Needs new photo",
+        label: "Replace photo",
         tone: "attention",
         dimThumbnail: true,
       });

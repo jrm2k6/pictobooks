@@ -45,7 +45,7 @@ export function getPageCardStatus(slot) {
     page.state === "intake_needs_review" ||
     page.state === "intake_rejected"
   ) {
-    return { label: "Needs new photo", tone: "attention", dimThumbnail: true };
+    return { label: "Replace photo", tone: "attention", dimThumbnail: true };
   }
   if (
     page.state === "provider_failed" ||
