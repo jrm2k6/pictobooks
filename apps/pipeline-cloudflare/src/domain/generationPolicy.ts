@@ -11,15 +11,12 @@ export const MAX_PAGE_CONCURRENCY = 4;
 export const resolvePageConcurrency = (
   value: string | number | undefined
 ): number => {
-  if (value === undefined) return DEFAULT_PAGE_CONCURRENCY;
-  const parsed =
-    typeof value === "number"
-      ? value
-      : /^-?\d+$/.test(value.trim())
-        ? Number(value.trim())
-        : Number.NaN;
-  if (!Number.isSafeInteger(parsed)) return DEFAULT_PAGE_CONCURRENCY;
-  return Math.min(MAX_PAGE_CONCURRENCY, Math.max(MIN_PAGE_CONCURRENCY, parsed));
+  if (value === undefined || String(value).trim() === "") {
+    return DEFAULT_PAGE_CONCURRENCY;
+  }
+  const n = Number(value);
+  if (!Number.isInteger(n)) return DEFAULT_PAGE_CONCURRENCY;
+  return Math.min(MAX_PAGE_CONCURRENCY, Math.max(MIN_PAGE_CONCURRENCY, n));
 };
 
 export const maximumCandidateCount = (initialCandidateCount: number): number =>
