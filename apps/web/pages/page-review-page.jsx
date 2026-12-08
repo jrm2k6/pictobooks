@@ -9,6 +9,11 @@ import {
 } from "../hooks/use-page-review.js";
 import { includedPageSlots } from "../hooks/reconcile-page-slots.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
+import {
+  ACTIVE_PAGE_STATES,
+  formatTerminalReason,
+  getPageCardStatus,
+} from "./page-review-status.js";
 import styles from "./page-review-page.module.css";
 
 // TODO: replace with the real support destination once one exists.
@@ -16,18 +21,12 @@ const SUPPORT_LINK = "mailto:support@pictobook.com";
 
 const ACCEPTED_TYPES = "image/jpeg,image/png,image/webp";
 
-// Mirrors use-book-pages.js's own ACTIVE_PAGE_STATES set — duplicated
-// locally rather than imported, same pattern processing-page.jsx already
-// uses for its own local TERMINAL_COMPLETE/TERMINAL_FAILED sets, since this
-// is a display-only concern for this screen.
-const ACTIVE_PAGE_STATES = new Set([
-  "created",
-  "analyzing",
-  "generating",
-  "print_qa",
-  "style_qa",
-  "repairing",
-]);
+const PILL_TONE_CLASS = {
+  ready: styles.pillReady,
+  attention: styles.pillAttention,
+  pending: styles.pillPending,
+  muted: styles.pillMuted,
+};
 
 /**
  * Step 5 (post-creation) — Review each page.
@@ -370,11 +369,25 @@ function ContinueAction({ reason, onContinue }) {
 function PageCard({ slot, pageNumber, selecting, selected, disabled, onOpen }) {
   const page = slot.currentPage;
   const candidate = displayCandidate(page);
-  const { url } = useArtifactAccess(candidate?.artifactId ?? null);
-  const isApproved =
-    slot.included !== false &&
-    page.state === "approved" &&
-    page.approvalSource === "human";
+  const { url: candidateUrl } = useArtifactAccess(
+    candidate?.artifactId ?? null
+  );
+  const { url: sourceUrl } = useArtifactAccess(
+    candidate ? null : slot.sourceArtifactId
+  );
+  const thumbUrl = candidateUrl ?? sourceUrl;
+  const status = getPageCardStatus(slot);
+  const isApproved = status?.tone === "ready";
+  const isPending = status?.tone === "pending";
+  const dimThumb = Boolean(status?.dimThumbnail || !candidate);
+
+  const ariaLabel = selecting
+    ? `Page ${pageNumber}`
+    : isApproved
+      ? "Open approved page review"
+      : status
+        ? `Page ${pageNumber} — ${status.label}`
+        : "Open page review";
 
   return (
     <button
@@ -382,32 +395,35 @@ function PageCard({ slot, pageNumber, selecting, selected, disabled, onOpen }) {
       className={styles.card}
       disabled={disabled}
       onClick={onOpen}
-      aria-label={
-        selecting
-          ? `Page ${pageNumber}`
-          : isApproved
-            ? "Open approved page review"
-            : "Open page review"
-      }
+      aria-label={ariaLabel}
       aria-pressed={selecting ? selected : undefined}
     >
       <div className={styles.thumbWrap}>
-        {url ? (
-          <img src={url} alt="" className={styles.thumb} />
+        {thumbUrl ? (
+          <img
+            src={thumbUrl}
+            alt=""
+            className={
+              dimThumb ? `${styles.thumb} ${styles.thumbDimmed}` : styles.thumb
+            }
+          />
         ) : (
           <div className={styles.thumbPlaceholder} aria-hidden="true" />
+        )}
+        {isPending && (
+          <div className={styles.thumbLoading} aria-hidden="true" />
         )}
         {selected && (
           <span className={styles.selectionMark} aria-hidden="true">
             ✓
           </span>
         )}
-        {isApproved && (
+        {status && (
           <span
-            className={`${styles.pill} ${styles.pillReady} ${styles.thumbnailStatus}`}
+            className={`${styles.pill} ${PILL_TONE_CLASS[status.tone]} ${styles.thumbnailStatus}`}
           >
             <span className={styles.pillDot} aria-hidden="true" />
-            Approved
+            {status.label}
           </span>
         )}
       </div>
@@ -450,11 +466,25 @@ function PageDetail({ slot, review, onBack }) {
   const included = slot.included !== false;
   const isHumanApproved =
     state === "approved" && page.approvalSource === "human";
-  const imageStatus = !included
-    ? "Removed from book"
-    : isHumanApproved
-      ? "Approved"
-      : "";
+  const isWorking =
+    included &&
+    (isActive || pendingAction === "retry" || pendingAction === "replace");
+  const detailPill = !included
+    ? { label: "Removed from book", tone: "attention" }
+    : pendingAction === "replace"
+      ? { label: "Uploading photo…", tone: "pending" }
+      : isWorking
+        ? { label: "Making a new version…", tone: "pending" }
+        : isHumanApproved
+          ? { label: "Approved", tone: "ready" }
+          : state === "intake_rejected" || state === "intake_needs_review"
+            ? { label: "Needs new photo", tone: "attention" }
+            : state === "provider_failed" ||
+                state === "budget_exhausted" ||
+                state === "rejected"
+              ? { label: "Needs retry", tone: "attention" }
+              : null;
+  const friendlyReason = formatTerminalReason(page.terminalReason);
 
   const candidate = displayCandidate(page);
   const { url: candidateUrl } = useArtifactAccess(
@@ -486,7 +516,7 @@ function PageDetail({ slot, review, onBack }) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = "";
     if (!file) return;
-    run(() => review.replacePhoto(slot.currentPageId, file));
+    run(() => review.replacePhoto(slot.currentPageId, file), "replace");
   }
 
   async function toggleSelection() {
@@ -516,16 +546,16 @@ function PageDetail({ slot, review, onBack }) {
       <div className={styles.detailImageWrap}>
         <span
           className={
-            imageStatus
-              ? `${styles.pill} ${styles.detailStatus} ${included ? styles.pillReady : styles.pillAttention}`
+            detailPill
+              ? `${styles.pill} ${styles.detailStatus} ${PILL_TONE_CLASS[detailPill.tone]}`
               : styles.approvalAnnouncement
           }
           role="status"
         >
-          {imageStatus && (
+          {detailPill && (
             <>
               <span className={styles.pillDot} aria-hidden="true" />
-              {imageStatus}
+              {detailPill.label}
             </>
           )}
         </span>
@@ -534,16 +564,27 @@ function PageDetail({ slot, review, onBack }) {
               <img
                 src={sourceUrl}
                 alt="Your original photo"
-                className={styles.detailImage}
+                className={
+                  isWorking
+                    ? `${styles.detailImage} ${styles.thumbDimmed}`
+                    : styles.detailImage
+                }
               />
             )
           : candidateUrl && (
               <img
                 src={candidateUrl}
                 alt="Coloring page candidate"
-                className={styles.detailImage}
+                className={
+                  isWorking
+                    ? `${styles.detailImage} ${styles.thumbDimmed}`
+                    : styles.detailImage
+                }
               />
             )}
+        {isWorking && (
+          <div className={styles.thumbLoading} aria-hidden="true" />
+        )}
       </div>
 
       {hasCandidate && (
@@ -591,9 +632,13 @@ function PageDetail({ slot, review, onBack }) {
             type="button"
             className={styles.secondaryBtn}
             disabled={pending || review.regenerationsRemaining === 0}
-            onClick={() => run(() => review.tryAgain(slot.currentPageId))}
+            onClick={() =>
+              run(() => review.tryAgain(slot.currentPageId), "retry")
+            }
           >
-            Try another version
+            {pendingAction === "retry"
+              ? "Starting new version…"
+              : "Try another version"}
           </button>
         )}
 
@@ -601,7 +646,12 @@ function PageDetail({ slot, review, onBack }) {
           <RetryOrSupport
             remaining={review.regenerationsRemaining}
             pending={pending}
-            onClick={() => run(() => review.tryAgain(slot.currentPageId))}
+            label={
+              pendingAction === "retry" ? "Starting new version…" : "Try again"
+            }
+            onClick={() =>
+              run(() => review.tryAgain(slot.currentPageId), "retry")
+            }
           />
         )}
 
@@ -609,7 +659,12 @@ function PageDetail({ slot, review, onBack }) {
           <RetryOrSupport
             remaining={review.regenerationsRemaining}
             pending={pending}
-            onClick={() => run(() => review.tryAgain(slot.currentPageId))}
+            label={
+              pendingAction === "retry" ? "Starting new version…" : "Try again"
+            }
+            onClick={() =>
+              run(() => review.tryAgain(slot.currentPageId), "retry")
+            }
           />
         )}
 
@@ -621,9 +676,13 @@ function PageDetail({ slot, review, onBack }) {
                   type="button"
                   className={styles.primaryBtn}
                   disabled={pending}
-                  onClick={() => run(() => review.tryAgain(slot.currentPageId))}
+                  onClick={() =>
+                    run(() => review.tryAgain(slot.currentPageId), "retry")
+                  }
                 >
-                  Try again
+                  {pendingAction === "retry"
+                    ? "Starting new version…"
+                    : "Try again"}
                 </button>
               )}
               <a className={styles.ghostBtn} href={SUPPORT_LINK}>
@@ -635,12 +694,20 @@ function PageDetail({ slot, review, onBack }) {
         {included &&
           (state === "intake_rejected" || state === "intake_needs_review") && (
             <>
-              {page.terminalReason && (
-                <p className={styles.terminalReason}>{page.terminalReason}</p>
+              {friendlyReason && (
+                <p className={styles.terminalReason}>{friendlyReason}</p>
               )}
               {review.replacementsRemaining > 0 ? (
-                <label className={styles.uploadBtn}>
-                  Upload a different photo
+                <label
+                  className={
+                    pending
+                      ? `${styles.uploadBtn} ${styles.uploadBtnDisabled}`
+                      : styles.uploadBtn
+                  }
+                >
+                  {pendingAction === "replace"
+                    ? "Uploading photo…"
+                    : "Upload a different photo"}
                   <input
                     type="file"
                     accept={ACCEPTED_TYPES}

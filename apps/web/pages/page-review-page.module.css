@@ -142,6 +142,8 @@
   position: absolute;
   bottom: 8px;
   left: 8px;
+  z-index: 2;
+  max-width: calc(100% - 16px);
 }
 
 .thumb {
@@ -149,6 +151,26 @@
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.thumbDimmed {
+  opacity: 0.45;
+  filter: grayscale(0.4);
+}
+
+.thumbLoading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    oklch(0.99 0.005 80 / 0.45) 50%,
+    transparent 80%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+  pointer-events: none;
 }
 
 .thumbPlaceholder {
@@ -184,18 +206,34 @@
 }
 
 .pillAttention {
-  color: oklch(0.45 0.1 85);
-  background: oklch(from var(--color-gold) l c h / 0.2);
-  border-color: oklch(from var(--color-gold) l c h / 0.5);
+  color: oklch(0.38 0.1 85);
+  background: oklch(0.97 0.04 85);
+  border-color: oklch(0.82 0.1 85);
 }
 
 .pillAttention .pillDot {
   background: var(--color-gold);
 }
 
+.pillPending {
+  color: var(--color-navy);
+  background: var(--color-surface);
+  border-color: oklch(from var(--color-coral) l c h / 0.45);
+}
+
 .pillPending .pillDot {
   background: var(--color-coral);
   animation: pulse 1.4s ease-in-out infinite;
+}
+
+.pillMuted {
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.pillMuted .pillDot {
+  background: var(--color-text-muted);
 }
 
 @keyframes pulse {
@@ -205,6 +243,22 @@
   }
   50% {
     opacity: 0.3;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pillPending .pillDot,
+  .thumbLoading {
+    animation: none;
   }
 }
 
@@ -395,11 +449,19 @@
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: filter 0.15s;
+  transition:
+    filter 0.15s,
+    opacity 0.15s;
 
   &:hover {
     filter: brightness(1.08);
   }
+}
+
+.uploadBtnDisabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 /* ── Footer ────────────────────────────────────────────────────────────── */
