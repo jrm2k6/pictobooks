@@ -139,10 +139,14 @@ export class PipelineApi {
   createBook(
     principal: Principal,
     key: string,
-    input: { title?: string; childName?: string; childAge?: number } = {}
+    input: {
+      title?: string | null;
+      childName?: string | null;
+      childAge?: number | null;
+    } = {}
   ): Promise<ApiResponse> {
     return this.mutate(principal, key, "create_book", async stable => {
-      validateBookPersonalization(input);
+      const normalized = normalizeBookPersonalization(input);
       if (this.maxBooksPerUser !== null) {
         const existing = await this.database
           .prepare(
@@ -165,9 +169,9 @@ export class PipelineApi {
         .bind(
           bookId,
           principal.userId,
-          input.title ?? null,
-          input.childName ?? null,
-          input.childAge ?? null,
+          normalized.title ?? null,
+          normalized.childName ?? null,
+          normalized.childAge ?? null,
           now,
           now
         )
@@ -180,33 +184,13 @@ export class PipelineApi {
     principal: Principal,
     key: string,
     bookId: string,
-    input: { title?: string; childName?: string; childAge?: number }
+    input: BookPersonalizationInput
   ): Promise<ApiResponse> {
     return this.mutate(principal, key, `update_book:${bookId}`, async () => {
-      await this.requireOwnedBook(principal.userId, bookId);
-      validateBookPersonalization(input);
-      const now = this.isoNow();
-      await this.database
+      const existing = await this.database
         .prepare(
-          `UPDATE books
-           SET title      = coalesce(?, title),
-               child_name = coalesce(?, child_name),
-               child_age  = coalesce(?, child_age),
-               updated_at = ?
-           WHERE book_id = ? AND owner_id = ?`
-        )
-        .bind(
-          input.title ?? null,
-          input.childName ?? null,
-          input.childAge ?? null,
-          now,
-          bookId,
-          principal.userId
-        )
-        .run();
-      const book = await this.database
-        .prepare(
-          `SELECT book_id, status, title, child_name, child_age
+          `SELECT book_id, status, title, child_name, child_age,
+                  cover_page_id, dedication_note, dedication_from
            FROM books WHERE book_id = ? AND owner_id = ?`
         )
         .bind(bookId, principal.userId)
@@ -216,16 +200,70 @@ export class PipelineApi {
           title: string | null;
           child_name: string | null;
           child_age: number | null;
+          cover_page_id: string | null;
+          dedication_note: string | null;
+          dedication_from: string | null;
         }>();
-      if (!book) throw new ApiProblem(404, "book_not_found");
+      if (!existing) throw new ApiProblem(404, "book_not_found");
+      const normalized = normalizeBookPersonalization(input);
+      const nextTitle =
+        normalized.title !== undefined ? normalized.title : existing.title;
+      const nextChildName =
+        normalized.childName !== undefined
+          ? normalized.childName
+          : existing.child_name;
+      const nextChildAge =
+        normalized.childAge !== undefined
+          ? normalized.childAge
+          : existing.child_age;
+      const nextCoverPageId =
+        normalized.coverPageId !== undefined
+          ? normalized.coverPageId
+          : existing.cover_page_id;
+      const nextDedicationNote =
+        normalized.dedicationNote !== undefined
+          ? normalized.dedicationNote
+          : existing.dedication_note;
+      const nextDedicationFrom =
+        normalized.dedicationFrom !== undefined
+          ? normalized.dedicationFrom
+          : existing.dedication_from;
+      const now = this.isoNow();
+      await this.database
+        .prepare(
+          `UPDATE books
+           SET title           = ?,
+               child_name      = ?,
+               child_age       = ?,
+               cover_page_id   = ?,
+               dedication_note = ?,
+               dedication_from = ?,
+               updated_at      = ?
+           WHERE book_id = ? AND owner_id = ?`
+        )
+        .bind(
+          nextTitle,
+          nextChildName,
+          nextChildAge,
+          nextCoverPageId,
+          nextDedicationNote,
+          nextDedicationFrom,
+          now,
+          bookId,
+          principal.userId
+        )
+        .run();
       return {
         status: 200,
         body: {
-          bookId: book.book_id,
-          status: book.status,
-          title: book.title,
-          childName: book.child_name,
-          childAge: book.child_age,
+          bookId: existing.book_id,
+          status: existing.status,
+          title: nextTitle,
+          childName: nextChildName,
+          childAge: nextChildAge,
+          coverPageId: nextCoverPageId,
+          dedicationNote: nextDedicationNote,
+          dedicationFrom: nextDedicationFrom,
         },
       };
     });
@@ -237,6 +275,7 @@ export class PipelineApi {
       this.database
         .prepare(
           `SELECT b.book_id, b.status, b.title, b.child_name, b.child_age,
+                  b.cover_page_id, b.dedication_note, b.dedication_from,
                   b.created_at, b.updated_at,
                   (SELECT count(*) FROM book_runs r WHERE r.book_id = b.book_id) AS run_count
            FROM books b WHERE b.owner_id = ? ORDER BY b.updated_at DESC LIMIT 100`
@@ -248,6 +287,9 @@ export class PipelineApi {
           title: string | null;
           child_name: string | null;
           child_age: number | null;
+          cover_page_id: string | null;
+          dedication_note: string | null;
+          dedication_from: string | null;
           created_at: string;
           updated_at: string;
           run_count: number;
@@ -352,6 +394,9 @@ export class PipelineApi {
       title: b.title,
       childName: b.child_name,
       childAge: b.child_age,
+      coverPageId: b.cover_page_id,
+      dedicationNote: b.dedication_note,
+      dedicationFrom: b.dedication_from,
       createdAt: b.created_at,
       updatedAt: b.updated_at,
       runCount: b.run_count,
@@ -717,8 +762,24 @@ export class PipelineApi {
         source_page_id: string;
       }>();
 
-    const [photosResult, artifactsResult, uploadIntentsResult] =
+    const [bookRow, photosResult, artifactsResult, uploadIntentsResult] =
       await Promise.all([
+        this.database
+          .prepare(
+            `SELECT book_id, title, child_name, child_age,
+                    cover_page_id, dedication_note, dedication_from
+             FROM books WHERE book_id = ? AND owner_id = ?`
+          )
+          .bind(bookId, principal.userId)
+          .first<{
+            book_id: string;
+            title: string | null;
+            child_name: string | null;
+            child_age: number | null;
+            cover_page_id: string | null;
+            dedication_note: string | null;
+            dedication_from: string | null;
+          }>(),
         this.database
           .prepare("SELECT * FROM photos WHERE run_id = ? ORDER BY ordinal")
           .bind(runId)
@@ -827,6 +888,17 @@ export class PipelineApi {
         printablePdfEnabled: this.printablePdfEnabled && !lineage,
         readyPageCount,
         totalPageCount: pages.length,
+        book: bookRow
+          ? {
+              bookId: bookRow.book_id,
+              title: bookRow.title,
+              childName: bookRow.child_name,
+              childAge: bookRow.child_age,
+              coverPageId: bookRow.cover_page_id,
+              dedicationNote: bookRow.dedication_note,
+              dedicationFrom: bookRow.dedication_from,
+            }
+          : null,
         pages: mappedPages,
         photos: photosResult.results.map(p =>
           snakeToCamel(p as Record<string, unknown>)
@@ -2200,33 +2272,96 @@ const snakeToCamel = (obj: Record<string, unknown>): Record<string, unknown> =>
     ])
   );
 
-const validateBookPersonalization = (input: {
-  title?: string;
-  childName?: string;
-  childAge?: number;
-}): void => {
-  if (
-    input.title !== undefined &&
-    (typeof input.title !== "string" ||
-      input.title.trim().length < 1 ||
-      input.title.length > 120)
-  ) {
-    throw new ApiProblem(400, "invalid_title");
-  }
-  if (
-    input.childName !== undefined &&
-    (typeof input.childName !== "string" || input.childName.length > 80)
-  ) {
-    throw new ApiProblem(400, "invalid_child_name");
-  }
-  if (
-    input.childAge !== undefined &&
-    (!Number.isInteger(input.childAge) ||
+export type BookPersonalizationInput = {
+  title?: string | null;
+  childName?: string | null;
+  childAge?: number | null;
+  coverPageId?: string | null;
+  dedicationNote?: string | null;
+  dedicationFrom?: string | null;
+};
+
+type NormalizedBookPersonalization = {
+  title?: string | null;
+  childName?: string | null;
+  childAge?: number | null;
+  coverPageId?: string | null;
+  dedicationNote?: string | null;
+  dedicationFrom?: string | null;
+};
+
+const normalizeOptionalText = (
+  value: string | null | undefined,
+  maxLength: number,
+  errorCode: string
+): string | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") throw new ApiProblem(400, errorCode);
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > maxLength) throw new ApiProblem(400, errorCode);
+  return trimmed;
+};
+
+const normalizeBookPersonalization = (
+  input: BookPersonalizationInput
+): NormalizedBookPersonalization => {
+  const title = normalizeOptionalText(input.title, 80, "invalid_title");
+  const childName = normalizeOptionalText(
+    input.childName,
+    40,
+    "invalid_child_name"
+  );
+  let childAge: number | null | undefined;
+  if (input.childAge !== undefined) {
+    if (input.childAge === null) {
+      childAge = null;
+    } else if (
+      !Number.isInteger(input.childAge) ||
       input.childAge < 3 ||
-      input.childAge > 12)
-  ) {
-    throw new ApiProblem(400, "invalid_child_age");
+      input.childAge > 12
+    ) {
+      throw new ApiProblem(400, "invalid_child_age");
+    } else {
+      childAge = input.childAge;
+    }
   }
+  let coverPageId: string | null | undefined;
+  if (input.coverPageId !== undefined) {
+    if (input.coverPageId === null) {
+      coverPageId = null;
+    } else if (typeof input.coverPageId !== "string") {
+      throw new ApiProblem(400, "invalid_cover_page_id");
+    } else {
+      const trimmed = input.coverPageId.trim();
+      if (trimmed.length === 0) {
+        coverPageId = null;
+      } else if (!isSafeId(trimmed)) {
+        throw new ApiProblem(400, "invalid_cover_page_id");
+      } else {
+        coverPageId = trimmed;
+      }
+    }
+  }
+  const dedicationNote = normalizeOptionalText(
+    input.dedicationNote,
+    300,
+    "invalid_dedication_note"
+  );
+  const dedicationFrom = normalizeOptionalText(
+    input.dedicationFrom,
+    60,
+    "invalid_dedication_from"
+  );
+  return {
+    title,
+    childName,
+    childAge,
+    coverPageId,
+    dedicationNote,
+    dedicationFrom,
+  };
 };
 
 type BookLatestRunLineageRow = {

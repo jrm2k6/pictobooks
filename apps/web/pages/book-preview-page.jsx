@@ -8,7 +8,16 @@ import {
 } from "../hooks/reconcile-page-slots.js";
 import { AppShell } from "../app-shell.jsx";
 import { useBookPages } from "../hooks/use-book-pages.js";
+import { useUpdateBook } from "../hooks/use-update-book.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
+import {
+  BOOK_TEXT_LIMITS,
+  DEFAULT_COVER_TITLE,
+  buildBookUpdatePayload,
+  hasBookFormChanges,
+  initialBookForm,
+  resolveCoverSlot,
+} from "./book-cover-note.js";
 import styles from "./book-preview-page.module.css";
 
 /**
@@ -31,13 +40,45 @@ export function BookPreviewPage() {
   const navigate = useNavigate();
   const api = useApiClient();
   const {
+    book,
     slots: allSlots,
     printablePdfEnabled,
     isLoading,
     isError,
   } = useBookPages(bookId, runId);
+  const updateBook = useUpdateBook(bookId);
+
+  const [form, setForm] = useState(() => initialBookForm(book));
+  const [hydratedBookId, setHydratedBookId] = useState(null);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    if (!book || hydratedBookId === book.bookId) return;
+    setForm(initialBookForm(book));
+    setHydratedBookId(book.bookId);
+  }, [book, hydratedBookId]);
+
+  const slots = includedPageSlots(allSlots);
+  const canDownload = !isLoading && !isError && canContinueReview(slots);
+  const isDirty = Boolean(book) && hasBookFormChanges(form, book);
+
+  function updateField(patch) {
+    setJustSaved(false);
+    setForm(prev => ({ ...prev, ...patch }));
+  }
+
+  async function saveBookDetails() {
+    if (!bookId) return;
+    await updateBook.mutateAsync(buildBookUpdatePayload(form));
+    setJustSaved(true);
+  }
+
   const download = useMutation({
     mutationFn: async () => {
+      if (isDirty) {
+        await updateBook.mutateAsync(buildBookUpdatePayload(form));
+        setJustSaved(true);
+      }
       const blob = await api.downloadPrintablePdf(bookId, runId);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -52,8 +93,6 @@ export function BookPreviewPage() {
       if (error instanceof UnauthorizedError) navigate({ to: "/sign-in" });
     },
   });
-  const slots = includedPageSlots(allSlots);
-  const canDownload = !isLoading && !isError && canContinueReview(slots);
 
   function handleBackToReview() {
     navigate({ to: "/books/new/pages", search: { bookId, runId } });
@@ -67,6 +106,9 @@ export function BookPreviewPage() {
     navigate({ to: "/books" });
   }
 
+  const coverSlot = resolveCoverSlot(slots, form.coverPageId);
+  const activeCoverPageId = coverSlot?.originalPageId ?? null;
+
   return (
     <AppShell>
       <header className={styles.header}>
@@ -78,7 +120,7 @@ export function BookPreviewPage() {
               ? "Add a page in review to make your printable PDF."
               : printablePdfEnabled && !canDownload
                 ? "Approve every included page in review to download your printable PDF."
-                : `${slots.length} finished page${slots.length === 1 ? "" : "s"}, ready for printing.`}
+                : `Cover, ${slots.length} coloring page${slots.length === 1 ? "" : "s"}, and back dedication page — ready for printing.`}
           </p>
         )}
       </header>
@@ -92,7 +134,176 @@ export function BookPreviewPage() {
       ) : slots.length === 0 ? (
         <p className={styles.loading}>No pages yet</p>
       ) : (
-        <BookReader key={`${bookId}/${runId}`} slots={slots} />
+        <>
+          <section
+            className={styles.keepsakeSection}
+            aria-labelledby="cover-and-note-heading"
+          >
+            <div className={styles.sectionHeader}>
+              <h2 id="cover-and-note-heading" className={styles.sectionHeading}>
+                Cover &amp; back dedication page
+              </h2>
+              <p className={styles.sectionLead}>
+                Pick your cover illustration and add an optional note for the
+                back page. Any edits are saved automatically when you download
+                your PDF.
+              </p>
+            </div>
+
+            <div className={styles.keepsakePreviews}>
+              <FrontCoverPreview
+                title={form.title}
+                childName={form.childName}
+                coverSlot={coverSlot}
+              />
+              <BackNotePreview
+                dedicationNote={form.dedicationNote}
+                dedicationFrom={form.dedicationFrom}
+              />
+            </div>
+
+            <div className={styles.editorCard}>
+              <div className={styles.pickerBlock}>
+                <span className={styles.fieldLabel}>Cover illustration</span>
+                <div
+                  className={styles.coverPicker}
+                  role="group"
+                  aria-label="Choose cover illustration"
+                >
+                  {slots.map((slot, index) => (
+                    <CoverPickerItem
+                      key={slot.originalPageId}
+                      slot={slot}
+                      pageNumber={index + 1}
+                      selected={activeCoverPageId === slot.originalPageId}
+                      onSelect={() =>
+                        updateField({ coverPageId: slot.originalPageId })
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className={styles.editorGrid}>
+                <div className={styles.field}>
+                  <label
+                    htmlFor="preview-book-title"
+                    className={styles.fieldLabel}
+                  >
+                    Book title
+                  </label>
+                  <input
+                    id="preview-book-title"
+                    type="text"
+                    className={styles.input}
+                    maxLength={BOOK_TEXT_LIMITS.title}
+                    value={form.title}
+                    onChange={e => updateField({ title: e.target.value })}
+                    placeholder={DEFAULT_COVER_TITLE}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label
+                    htmlFor="preview-child-name"
+                    className={styles.fieldLabel}
+                  >
+                    Child&apos;s name (optional)
+                  </label>
+                  <input
+                    id="preview-child-name"
+                    type="text"
+                    className={styles.input}
+                    maxLength={BOOK_TEXT_LIMITS.childName}
+                    value={form.childName}
+                    onChange={e => updateField({ childName: e.target.value })}
+                    placeholder="e.g. Lily"
+                  />
+                </div>
+
+                <div className={`${styles.field} ${styles.fieldFull}`}>
+                  <div className={styles.labelRow}>
+                    <label
+                      htmlFor="preview-dedication-note"
+                      className={styles.fieldLabel}
+                    >
+                      Back-page dedication note (optional)
+                    </label>
+                    <span className={styles.charCount}>
+                      {form.dedicationNote.length}/
+                      {BOOK_TEXT_LIMITS.dedicationNote}
+                    </span>
+                  </div>
+                  <textarea
+                    id="preview-dedication-note"
+                    rows={3}
+                    className={styles.textarea}
+                    maxLength={BOOK_TEXT_LIMITS.dedicationNote}
+                    value={form.dedicationNote}
+                    onChange={e =>
+                      updateField({ dedicationNote: e.target.value })
+                    }
+                    placeholder="e.g. Happy 5th birthday! We loved turning our favorite summer memories into a book for you."
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label
+                    htmlFor="preview-dedication-from"
+                    className={styles.fieldLabel}
+                  >
+                    Signed by (optional)
+                  </label>
+                  <input
+                    id="preview-dedication-from"
+                    type="text"
+                    className={styles.input}
+                    maxLength={BOOK_TEXT_LIMITS.dedicationFrom}
+                    value={form.dedicationFrom}
+                    onChange={e =>
+                      updateField({ dedicationFrom: e.target.value })
+                    }
+                    placeholder="e.g. Love, Mom & Dad"
+                  />
+                </div>
+
+                <div className={styles.saveRow}>
+                  <button
+                    type="button"
+                    className={styles.saveBtn}
+                    onClick={saveBookDetails}
+                    disabled={!isDirty || updateBook.isPending}
+                  >
+                    {updateBook.isPending ? "Saving…" : "Save cover & note"}
+                  </button>
+                  {justSaved && !isDirty && (
+                    <span className={styles.savedStatus} role="status">
+                      Saved
+                    </span>
+                  )}
+                  {updateBook.isError &&
+                    !(updateBook.error instanceof UnauthorizedError) && (
+                      <span className={styles.errorText} role="alert">
+                        We couldn&apos;t save your changes. Please try again.
+                      </span>
+                    )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            className={styles.interiorSection}
+            aria-labelledby="interior-pages-heading"
+          >
+            <div className={styles.sectionHeader}>
+              <h2 id="interior-pages-heading" className={styles.sectionHeading}>
+                Interior coloring pages
+              </h2>
+            </div>
+            <BookReader key={`${bookId}/${runId}`} slots={slots} />
+          </section>
+        </>
       )}
 
       <div className={styles.footer}>
@@ -108,7 +319,9 @@ export function BookPreviewPage() {
             type="button"
             className={styles.primaryBtn}
             onClick={() => download.mutate()}
-            disabled={!canDownload || download.isPending}
+            disabled={
+              !canDownload || download.isPending || updateBook.isPending
+            }
           >
             {download.isPending
               ? "Preparing your PDF…"
@@ -138,6 +351,105 @@ export function BookPreviewPage() {
           </p>
         )}
     </AppShell>
+  );
+}
+
+function FrontCoverPreview({ title, childName, coverSlot }) {
+  const artworkUrl = useArtifactAccess(
+    displayCandidate(coverSlot?.currentPage)?.artifactId ?? null
+  ).url;
+  const displayTitle = title.trim() || DEFAULT_COVER_TITLE;
+  const trimmedChild = childName.trim();
+
+  return (
+    <div className={styles.previewColumn}>
+      <span className={styles.previewCaption}>Page 1 · Front cover</span>
+      <div className={`${styles.sheet} ${styles.printSheet}`}>
+        <div className={styles.printFrame}>
+          <div className={styles.coverHeader}>
+            <div className={styles.coverTitle}>{displayTitle}</div>
+            {trimmedChild && (
+              <div className={styles.coverSubtitle}>
+                A coloring book for {trimmedChild}
+              </div>
+            )}
+          </div>
+          <div className={styles.coverArtworkBox}>
+            <PageArt
+              url={artworkUrl}
+              alt={`Cover illustration for ${displayTitle}`}
+            />
+          </div>
+          <div className={styles.colophon}>Made with Pictobook</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BackNotePreview({ dedicationNote, dedicationFrom }) {
+  const trimmedNote = dedicationNote.trim();
+  const trimmedFrom = dedicationFrom.trim();
+
+  return (
+    <div className={styles.previewColumn}>
+      <span className={styles.previewCaption}>Last page · Back dedication</span>
+      <div className={`${styles.sheet} ${styles.printSheet}`}>
+        <div className={styles.printFrame}>
+          <div className={styles.backBody}>
+            <div className={styles.keepsakeRule} aria-hidden="true" />
+            {trimmedNote ? (
+              <p className={styles.dedicationText}>{trimmedNote}</p>
+            ) : (
+              <p className={styles.dedicationPlaceholder}>
+                A Keepsake Coloring Book
+              </p>
+            )}
+            {trimmedFrom && (
+              <p className={styles.dedicationFrom}>
+                {trimmedNote ? `— ${trimmedFrom}` : `From ${trimmedFrom}`}
+              </p>
+            )}
+            <div className={styles.keepsakeRule} aria-hidden="true" />
+          </div>
+
+          <div className={styles.coloredByRow}>
+            <span>Colored by</span>
+            <span className={styles.coloredByLine} aria-hidden="true" />
+          </div>
+
+          <div className={styles.colophon}>Made with Pictobook</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CoverPickerItem({ slot, pageNumber, selected, onSelect }) {
+  const artworkUrl = useArtifactAccess(
+    displayCandidate(slot?.currentPage)?.artifactId ?? null
+  ).url;
+
+  return (
+    <button
+      type="button"
+      className={`${styles.coverThumbBtn} ${selected ? styles.coverThumbSelected : ""}`}
+      aria-pressed={selected}
+      onClick={onSelect}
+    >
+      <span className={styles.coverThumbFrame}>
+        {artworkUrl ? (
+          <img
+            src={artworkUrl}
+            alt={`Use page ${pageNumber} as cover`}
+            className={styles.coverThumbImg}
+          />
+        ) : (
+          <span className={styles.pagePlaceholder} aria-hidden="true" />
+        )}
+      </span>
+      <span className={styles.coverThumbLabel}>Page {pageNumber}</span>
+    </button>
   );
 }
 
