@@ -122,8 +122,10 @@ or Clerk secret key belongs in the browser or D1.
   allowlisted in the Worker's `ADMIN_ALLOWED_EMAILS` secret. Requests fail
   closed with `403 admin_access_required` whenever `ADMIN_ALLOWED_EMAILS` is
   unset/empty, the `email` claim is missing, or the email is not allowlisted.
-  `GET /v1/admin/books/costs` reports estimated spend with
-  `costBasis: "configured_estimates"` across all books, runs, and models.
+  `GET /v1/admin/books/costs` reports both configured budget estimates and
+  usage-derived spend computed from Gemini response metadata via the versioned
+  rate card (`costBasis: "usage_and_estimates"` when usage rows exist, or
+  `"configured_estimates"` otherwise) across all books, runs, and models.
 - Checkout must be idempotent and provider-neutral at the customer API. The
   server creates the payment session; payment completion is accepted only from
   a verified provider webhook, never from a browser redirect.

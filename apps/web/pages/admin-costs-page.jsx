@@ -7,10 +7,13 @@ import {
   formatBookLabel,
   formatBudgetUtilization,
   formatCostBasisNote,
+  formatLatencyMs,
   formatMicrosUsd,
+  formatOptionalMicrosUsd,
   formatRegenerationKind,
   formatRunStatus,
   formatShortDate,
+  formatTokenCount,
 } from "./admin-costs-format.js";
 import styles from "./admin-costs-page.module.css";
 
@@ -72,7 +75,8 @@ function BookRunsPanel({ runs }) {
             <th>Run</th>
             <th>Kind</th>
             <th>Status</th>
-            <th>Spend / Ceiling</th>
+            <th>Est. / Ceiling</th>
+            <th className={styles.numCol}>Usage</th>
             <th>Model attempts</th>
             <th>Created</th>
           </tr>
@@ -120,23 +124,41 @@ function BookRunsPanel({ runs }) {
                     </div>
                   </div>
                 </td>
+                <td className={styles.numCol}>
+                  <span className={styles.tabular}>
+                    {formatOptionalMicrosUsd(run.usageCostMicros)}
+                  </span>
+                </td>
                 <td>
                   {run.attemptsByModel.length === 0 ? (
                     <span className={styles.mutedText}>No attempts</span>
                   ) : (
                     <div className={styles.modelChips}>
-                      {run.attemptsByModel.map(entry => (
-                        <span key={entry.model} className={styles.modelChip}>
-                          <span className={styles.modelChipName}>
-                            {entry.model}
+                      {run.attemptsByModel.map(entry => {
+                        const totalTok =
+                          (entry.inputTokens ?? 0) +
+                          (entry.outputTokens ?? 0) +
+                          (entry.thinkingTokens ?? 0);
+                        return (
+                          <span key={entry.model} className={styles.modelChip}>
+                            <span className={styles.modelChipName}>
+                              {entry.model}
+                            </span>
+                            <span className={styles.modelChipMeta}>
+                              {entry.attempts}{" "}
+                              {entry.attempts === 1 ? "call" : "calls"} · est.{" "}
+                              {formatMicrosUsd(entry.costMicros)}
+                              {entry.usageCostMicros !== null &&
+                              entry.usageCostMicros !== undefined
+                                ? ` · usage ${formatMicrosUsd(entry.usageCostMicros)}`
+                                : ""}
+                              {totalTok > 0
+                                ? ` · ${formatTokenCount(totalTok)} tok`
+                                : ""}
+                            </span>
                           </span>
-                          <span className={styles.modelChipMeta}>
-                            {entry.attempts}{" "}
-                            {entry.attempts === 1 ? "call" : "calls"} ·{" "}
-                            {formatMicrosUsd(entry.costMicros)}
-                          </span>
-                        </span>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </td>
@@ -182,7 +204,12 @@ export function AdminCostsPage() {
     totalBooks: 0,
     totalRuns: 0,
     totalCostMicros: 0,
+    totalUsageCostMicros: null,
     totalAttempts: 0,
+    usageRecordedAttempts: 0,
+    totalInputTokens: 0,
+    totalOutputTokens: 0,
+    totalThinkingTokens: 0,
     byModel: [],
   };
   const books = data?.books ?? [];
@@ -190,6 +217,19 @@ export function AdminCostsPage() {
     summary.totalCostMicros,
     summary.totalBooks
   );
+  const avgUsageCostMicros =
+    summary.totalUsageCostMicros !== null &&
+    summary.totalUsageCostMicros !== undefined &&
+    summary.totalBooks > 0
+      ? computeAverageCostMicros(
+          summary.totalUsageCostMicros,
+          summary.totalBooks
+        )
+      : null;
+  const totalSummaryTokens =
+    (summary.totalInputTokens ?? 0) +
+    (summary.totalOutputTokens ?? 0) +
+    (summary.totalThinkingTokens ?? 0);
 
   return (
     <AppShell>
@@ -253,7 +293,7 @@ export function AdminCostsPage() {
           <>
             <section className={styles.kpiGrid} aria-label="Cost summary">
               <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>Total spend</span>
+                <span className={styles.kpiLabel}>Est. spend</span>
                 <strong className={styles.kpiValue}>
                   {formatMicrosUsd(summary.totalCostMicros)}
                 </strong>
@@ -263,25 +303,36 @@ export function AdminCostsPage() {
                 </span>
               </div>
               <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>Usage spend</span>
+                <strong className={styles.kpiValue}>
+                  {formatOptionalMicrosUsd(summary.totalUsageCostMicros)}
+                </strong>
+                <span className={styles.kpiFoot}>
+                  {summary.usageRecordedAttempts > 0
+                    ? `${summary.usageRecordedAttempts} metered · ${formatTokenCount(totalSummaryTokens)} tok`
+                    : "No usage metadata yet"}
+                </span>
+              </div>
+              <div className={styles.kpiCard}>
                 <span className={styles.kpiLabel}>Books</span>
                 <strong className={styles.kpiValue}>
                   {summary.totalBooks}
                 </strong>
-                <span className={styles.kpiFoot}>Across all owners</span>
-              </div>
-              <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>Runs</span>
-                <strong className={styles.kpiValue}>{summary.totalRuns}</strong>
                 <span className={styles.kpiFoot}>
-                  Primary &amp; regenerations
+                  {summary.totalRuns} {summary.totalRuns === 1 ? "run" : "runs"}{" "}
+                  across all owners
                 </span>
               </div>
               <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>Avg cost / book</span>
+                <span className={styles.kpiLabel}>Avg / book</span>
                 <strong className={styles.kpiValue}>
                   {formatMicrosUsd(avgCostMicros)}
                 </strong>
-                <span className={styles.kpiFoot}>Estimated mean</span>
+                <span className={styles.kpiFoot}>
+                  {avgUsageCostMicros !== null
+                    ? `Usage avg ${formatMicrosUsd(avgUsageCostMicros)}`
+                    : "Estimated mean"}
+                </span>
               </div>
             </section>
 
@@ -309,6 +360,10 @@ export function AdminCostsPage() {
                             (entry.costMicros / summary.totalCostMicros) * 100
                           )
                         : 0;
+                    const hasTokens =
+                      (entry.inputTokens ?? 0) > 0 ||
+                      (entry.outputTokens ?? 0) > 0 ||
+                      (entry.thinkingTokens ?? 0) > 0;
                     return (
                       <div key={entry.model} className={styles.modelCard}>
                         <div className={styles.modelCardTop}>
@@ -319,12 +374,30 @@ export function AdminCostsPage() {
                             {formatMicrosUsd(entry.costMicros)}
                           </strong>
                         </div>
+                        <div className={styles.modelCardUsage}>
+                          <span>
+                            Usage{" "}
+                            <strong className={styles.tabular}>
+                              {formatOptionalMicrosUsd(entry.usageCostMicros)}
+                            </strong>
+                          </span>
+                          <span>Avg {formatLatencyMs(entry.avgLatencyMs)}</span>
+                        </div>
+                        {hasTokens && (
+                          <div className={styles.modelCardTokens}>
+                            In {formatTokenCount(entry.inputTokens)} · Out{" "}
+                            {formatTokenCount(entry.outputTokens)}
+                            {(entry.thinkingTokens ?? 0) > 0
+                              ? ` · Think ${formatTokenCount(entry.thinkingTokens)}`
+                              : ""}
+                          </div>
+                        )}
                         <div className={styles.modelCardFoot}>
                           <span>
                             {entry.attempts}{" "}
                             {entry.attempts === 1 ? "attempt" : "attempts"}
                           </span>
-                          <span>{share}% of spend</span>
+                          <span>{share}% of est.</span>
                         </div>
                       </div>
                     );
@@ -361,7 +434,8 @@ export function AdminCostsPage() {
                         <th>Created</th>
                         <th className={styles.numCol}>Runs</th>
                         <th className={styles.numCol}>Pages</th>
-                        <th className={styles.numCol}>Total cost</th>
+                        <th className={styles.numCol}>Est. cost</th>
+                        <th className={styles.numCol}>Usage cost</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -426,10 +500,17 @@ export function AdminCostsPage() {
                                   {formatMicrosUsd(book.totalCostMicros)}
                                 </strong>
                               </td>
+                              <td className={styles.numCol}>
+                                <span className={styles.tabular}>
+                                  {formatOptionalMicrosUsd(
+                                    book.totalUsageCostMicros
+                                  )}
+                                </span>
+                              </td>
                             </tr>
                             {expanded && (
                               <tr className={styles.detailRow}>
-                                <td colSpan={7}>
+                                <td colSpan={8}>
                                   <BookRunsPanel runs={book.runs} />
                                 </td>
                               </tr>

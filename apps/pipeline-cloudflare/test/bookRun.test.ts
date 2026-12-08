@@ -468,6 +468,197 @@ describe("Durable Book Run workflow", () => {
         "/models/gemini-3.8-flash:generateContent"
       );
     });
+
+    it("persists Gemini usage metadata, returned model, resolution, usage cost, and latency for intake, generation, and style QA", async () => {
+      const { runId } = await createGeminiBookRun("usage-tracking");
+      // 1x1 transparent PNG in base64
+      const tinyPngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+      let flashCalls = 0;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL): Promise<Response> => {
+          const url = String(input);
+          if (url.includes("/models/gemini-3.8-flash:generateContent")) {
+            flashCalls += 1;
+            if (flashCalls === 1) {
+              // Photo intake
+              return new Response(
+                JSON.stringify({
+                  modelVersion: "gemini-3.8-flash-001",
+                  usageMetadata: {
+                    promptTokenCount: 2000,
+                    candidatesTokenCount: 100,
+                    thoughtsTokenCount: 400,
+                  },
+                  candidates: [
+                    {
+                      content: {
+                        parts: [
+                          {
+                            text: JSON.stringify({
+                              status: "accepted",
+                              reasons: [],
+                              message: "Clear photo.",
+                            }),
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                }),
+                { headers: { "content-type": "application/json" } }
+              );
+            }
+            // Style QA
+            return new Response(
+              JSON.stringify({
+                modelVersion: "gemini-3.8-flash-001",
+                usageMetadata: {
+                  promptTokenCount: 3000,
+                  candidatesTokenCount: 200,
+                  thoughtsTokenCount: 600,
+                },
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          text: JSON.stringify({
+                            dimensions: {
+                              lineWeight: 0.9,
+                              facialVocabulary: 0.9,
+                              detailDensity: 0.9,
+                              proportions: 0.9,
+                              backgroundRestraint: 0.9,
+                              coloringAreaSize: 0.9,
+                            },
+                            findings: [],
+                            correctionPrompt: "",
+                          }),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              { headers: { "content-type": "application/json" } }
+            );
+          }
+          if (url.includes("/models/gemini-nano-banana-2.1:generateContent")) {
+            return new Response(
+              JSON.stringify({
+                modelVersion: "gemini-nano-banana-2.1",
+                usageMetadata: {
+                  promptTokenCount: 4000,
+                  candidatesTokenCount: 200,
+                  thoughtsTokenCount: 1000,
+                },
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          inlineData: {
+                            mimeType: "image/png",
+                            data: tinyPngBase64,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              { headers: { "content-type": "application/json" } }
+            );
+          }
+          return new Response("unexpected url", { status: 500 });
+        }
+      );
+
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        new NormalizingFakeImageProcessor(),
+        () => "2026-11-25T12:00:00.000Z",
+        { apiKey: "test-gemini-key" }
+      );
+      const result = await pipeline.run(runId, new ImmediateSteps());
+
+      expect(result.status).toBe("completed");
+      expect(
+        await scalar(
+          `SELECT cost_spent_micros FROM book_runs WHERE run_id = '${runId}'`
+        )
+      ).toBe(1500);
+
+      const attempts = await env.PIPELINE_DB.prepare(
+        `SELECT operation_kind, model, returned_model, resolution,
+                estimated_cost_micros, actual_cost_micros,
+                input_tokens, output_tokens, thinking_tokens,
+                usage_cost_micros, latency_ms
+         FROM provider_attempts
+         WHERE run_id = ?
+         ORDER BY rowid ASC`
+      )
+        .bind(runId)
+        .all<{
+          operation_kind: string | null;
+          model: string;
+          returned_model: string | null;
+          resolution: string | null;
+          estimated_cost_micros: number;
+          actual_cost_micros: number | null;
+          input_tokens: number | null;
+          output_tokens: number | null;
+          thinking_tokens: number | null;
+          usage_cost_micros: number | null;
+          latency_ms: number | null;
+        }>();
+
+      expect(attempts.results).toHaveLength(3);
+      expect(attempts.results[0]).toMatchObject({
+        operation_kind: "intake",
+        model: "gemini-3.8-flash",
+        returned_model: "gemini-3.8-flash-001",
+        resolution: null,
+        estimated_cost_micros: 0,
+        actual_cost_micros: 0,
+        input_tokens: 2000,
+        output_tokens: 100,
+        thinking_tokens: 400,
+        usage_cost_micros: 1850,
+      });
+      expect(attempts.results[0]?.latency_ms).toBeGreaterThanOrEqual(0);
+
+      expect(attempts.results[1]).toMatchObject({
+        operation_kind: "generate",
+        model: "gemini-nano-banana-2.1",
+        returned_model: "gemini-nano-banana-2.1",
+        resolution: "2K",
+        estimated_cost_micros: 1000,
+        actual_cost_micros: 1000,
+        input_tokens: 4000,
+        output_tokens: 200,
+        thinking_tokens: 1000,
+        usage_cost_micros: 53200,
+      });
+      expect(attempts.results[1]?.latency_ms).toBeGreaterThanOrEqual(0);
+
+      expect(attempts.results[2]).toMatchObject({
+        operation_kind: "style_qa",
+        model: "gemini-3.8-flash",
+        returned_model: "gemini-3.8-flash-001",
+        resolution: null,
+        estimated_cost_micros: 500,
+        actual_cost_micros: 500,
+        input_tokens: 3000,
+        output_tokens: 200,
+        thinking_tokens: 600,
+        usage_cost_micros: 2900,
+      });
+      expect(attempts.results[2]?.latency_ms).toBeGreaterThanOrEqual(0);
+    });
   });
 
   describe("Bounded page concurrency", () => {

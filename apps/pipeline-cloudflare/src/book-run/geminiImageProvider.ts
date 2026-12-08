@@ -14,10 +14,19 @@ export type GeminiGenerateInput = {
   references?: GeminiImagePart[];
 };
 
+export type GeminiCallUsage = {
+  returnedModel: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  thinkingTokens: number | null;
+  latencyMs: number;
+};
+
 export type GeminiGenerateResult = {
   bytes: Uint8Array;
   mimeType: string;
   requestId: string | null;
+  usage: GeminiCallUsage;
 };
 
 export type GeminiStyleEvaluation = {
@@ -31,6 +40,7 @@ export type GeminiStyleEvaluation = {
   };
   findings: string[];
   correctionPrompt: string;
+  usage: GeminiCallUsage;
 };
 
 export type GeminiPhotoIntakeReason =
@@ -48,6 +58,7 @@ export type GeminiPhotoIntakeResult = {
   status: "accepted" | "rejected" | "needs_review";
   reasons: GeminiPhotoIntakeReason[];
   message: string;
+  usage: GeminiCallUsage;
 };
 
 export class GeminiProviderError extends Error {
@@ -103,6 +114,7 @@ export const generateGeminiImage = async (
     });
   }
 
+  const startedAtMs = Date.now();
   let response: Response;
   try {
     response = await fetch(
@@ -133,6 +145,7 @@ export const generateGeminiImage = async (
   }
 
   const body = await readBounded(response, MAX_RESPONSE_BYTES);
+  const latencyMs = Math.max(0, Date.now() - startedAtMs);
   if (!response.ok) {
     const retryable = response.status === 429 || response.status >= 500;
     throw new GeminiProviderError(
@@ -150,6 +163,7 @@ export const generateGeminiImage = async (
       true
     );
   }
+  const usage = extractGeminiUsage(payload, latencyMs);
   for (const candidate of payload.candidates ?? []) {
     for (const part of candidate.content?.parts ?? []) {
       const data = part.inlineData?.data ?? part.inline_data?.data;
@@ -172,6 +186,7 @@ export const generateGeminiImage = async (
           bytes,
           mimeType,
           requestId: response.headers.get("x-request-id"),
+          usage,
         };
       }
     }
@@ -236,7 +251,10 @@ export const judgeGeminiStyle = async (input: {
   });
   const payload = JSON.parse(new TextDecoder().decode(response.body)) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    modelVersion?: unknown;
+    usageMetadata?: GeminiUsageMetadata;
   };
+  const usage = extractGeminiUsage(payload, response.latencyMs);
   const text = payload.candidates
     ?.flatMap(candidate => candidate.content?.parts ?? [])
     .map(part => part.text)
@@ -290,6 +308,7 @@ export const judgeGeminiStyle = async (input: {
       typeof parsed.correctionPrompt === "string"
         ? parsed.correctionPrompt.slice(0, 2_000)
         : "",
+    usage,
   };
 };
 
@@ -360,7 +379,10 @@ export const analyzeGeminiPhotoIntake = async (input: {
   });
   const payload = JSON.parse(new TextDecoder().decode(response.body)) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    modelVersion?: unknown;
+    usageMetadata?: GeminiUsageMetadata;
   };
+  const usage = extractGeminiUsage(payload, response.latencyMs);
   const text = payload.candidates
     ?.flatMap(candidate => candidate.content?.parts ?? [])
     .map(part => part.text)
@@ -400,6 +422,7 @@ export const analyzeGeminiPhotoIntake = async (input: {
       typeof parsed.message === "string"
         ? parsed.message.slice(0, 400)
         : "This photo needs a closer review.",
+    usage,
   };
 };
 
@@ -407,7 +430,8 @@ const requestGemini = async (
   apiKey: string,
   model: string,
   requestBody: unknown
-): Promise<{ body: Uint8Array }> => {
+): Promise<{ body: Uint8Array; latencyMs: number }> => {
+  const startedAtMs = Date.now();
   let response: Response;
   try {
     response = await fetch(
@@ -429,13 +453,20 @@ const requestGemini = async (
     );
   }
   const body = await readBounded(response, MAX_RESPONSE_BYTES);
+  const latencyMs = Math.max(0, Date.now() - startedAtMs);
   if (!response.ok) {
     throw new GeminiProviderError(
       `Gemini request failed with HTTP ${response.status}`,
       response.status === 429 || response.status >= 500
     );
   }
-  return { body };
+  return { body, latencyMs };
+};
+
+type GeminiUsageMetadata = {
+  promptTokenCount?: unknown;
+  candidatesTokenCount?: unknown;
+  thoughtsTokenCount?: unknown;
 };
 
 type GeminiResponse = {
@@ -447,7 +478,28 @@ type GeminiResponse = {
       }>;
     };
   }>;
+  modelVersion?: unknown;
+  usageMetadata?: GeminiUsageMetadata;
 };
+
+const toNonNegativeInt = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : null;
+
+const extractGeminiUsage = (
+  payload: { modelVersion?: unknown; usageMetadata?: GeminiUsageMetadata },
+  latencyMs: number
+): GeminiCallUsage => ({
+  returnedModel:
+    typeof payload.modelVersion === "string" && payload.modelVersion.trim()
+      ? payload.modelVersion.trim()
+      : null,
+  inputTokens: toNonNegativeInt(payload.usageMetadata?.promptTokenCount),
+  outputTokens: toNonNegativeInt(payload.usageMetadata?.candidatesTokenCount),
+  thinkingTokens: toNonNegativeInt(payload.usageMetadata?.thoughtsTokenCount),
+  latencyMs: Math.max(0, Math.round(latencyMs)),
+});
 
 const readBounded = async (
   response: Response,

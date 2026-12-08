@@ -185,47 +185,131 @@ export class PipelineApi {
           `SELECT run_id,
                   model,
                   count(*) AS attempts,
-                  coalesce(sum(coalesce(actual_cost_micros, 0)), 0) AS cost_micros
+                  coalesce(sum(coalesce(actual_cost_micros, 0)), 0) AS cost_micros,
+                  count(usage_cost_micros) AS usage_recorded_attempts,
+                  sum(usage_cost_micros) AS usage_cost_micros,
+                  coalesce(sum(coalesce(input_tokens, 0)), 0) AS input_tokens,
+                  coalesce(sum(coalesce(output_tokens, 0)), 0) AS output_tokens,
+                  coalesce(sum(coalesce(thinking_tokens, 0)), 0) AS thinking_tokens,
+                  sum(latency_ms) AS latency_sum_ms,
+                  count(latency_ms) AS latency_count
            FROM provider_attempts
            GROUP BY run_id, model
-           ORDER BY cost_micros DESC, model ASC`
+           ORDER BY cost_micros DESC, coalesce(usage_cost_micros, 0) DESC, model ASC`
         )
         .all<{
           run_id: string;
           model: string;
           attempts: number;
           cost_micros: number;
+          usage_recorded_attempts: number;
+          usage_cost_micros: number | null;
+          input_tokens: number;
+          output_tokens: number;
+          thinking_tokens: number;
+          latency_sum_ms: number | null;
+          latency_count: number;
         }>(),
     ]);
 
     const attemptsByRunId = new Map<
       string,
-      Array<{ model: string; attempts: number; costMicros: number }>
+      Array<{
+        model: string;
+        attempts: number;
+        costMicros: number;
+        usageCostMicros: number | null;
+        inputTokens: number;
+        outputTokens: number;
+        thinkingTokens: number;
+      }>
     >();
+    const usageCostByRunId = new Map<string, number>();
     const summaryByModelMap = new Map<
       string,
-      { model: string; attempts: number; costMicros: number }
+      {
+        model: string;
+        attempts: number;
+        costMicros: number;
+        usageCostMicros: number | null;
+        inputTokens: number;
+        outputTokens: number;
+        thinkingTokens: number;
+        latencySumMs: number;
+        latencyCount: number;
+      }
     >();
     let totalAttempts = 0;
+    let usageRecordedAttempts = 0;
+    let totalUsageCostMicrosSum = 0;
+    let totalInputTokens = 0;
+    let totalOutputTokens = 0;
+    let totalThinkingTokens = 0;
 
     for (const row of attemptsResult.results) {
       const attempts = Number(row.attempts);
       const costMicros = Number(row.cost_micros);
+      const rowUsageRecorded = Number(row.usage_recorded_attempts);
+      const rowUsageCostMicros =
+        rowUsageRecorded > 0 && row.usage_cost_micros !== null
+          ? Number(row.usage_cost_micros)
+          : null;
+      const inputTokens = Number(row.input_tokens);
+      const outputTokens = Number(row.output_tokens);
+      const thinkingTokens = Number(row.thinking_tokens);
+      const latencySumMs =
+        row.latency_sum_ms !== null ? Number(row.latency_sum_ms) : 0;
+      const latencyCount = Number(row.latency_count);
+
       totalAttempts += attempts;
+      usageRecordedAttempts += rowUsageRecorded;
+      if (rowUsageCostMicros !== null) {
+        totalUsageCostMicrosSum += rowUsageCostMicros;
+        usageCostByRunId.set(
+          row.run_id,
+          (usageCostByRunId.get(row.run_id) ?? 0) + rowUsageCostMicros
+        );
+      }
+      totalInputTokens += inputTokens;
+      totalOutputTokens += outputTokens;
+      totalThinkingTokens += thinkingTokens;
 
       const runModels = attemptsByRunId.get(row.run_id) ?? [];
-      runModels.push({ model: row.model, attempts, costMicros });
+      runModels.push({
+        model: row.model,
+        attempts,
+        costMicros,
+        usageCostMicros: rowUsageCostMicros,
+        inputTokens,
+        outputTokens,
+        thinkingTokens,
+      });
       attemptsByRunId.set(row.run_id, runModels);
 
       const existing = summaryByModelMap.get(row.model);
       if (existing) {
         existing.attempts += attempts;
         existing.costMicros += costMicros;
+        if (rowUsageCostMicros !== null) {
+          existing.usageCostMicros =
+            (existing.usageCostMicros ?? 0) + rowUsageCostMicros;
+        }
+        existing.inputTokens += inputTokens;
+        existing.outputTokens += outputTokens;
+        existing.thinkingTokens += thinkingTokens;
+        existing.latencySumMs += latencySumMs;
+        existing.latencyCount += latencyCount;
       } else {
         summaryByModelMap.set(row.model, {
           model: row.model,
           attempts,
           costMicros,
+          usageCostMicros: rowUsageCostMicros,
+          inputTokens,
+          outputTokens,
+          thinkingTokens,
+          latencySumMs,
+          latencyCount,
         });
       }
     }
@@ -241,22 +325,31 @@ export class PipelineApi {
           | "photo_replacement";
         costSpentMicros: number;
         costCeilingMicros: number;
+        usageCostMicros: number | null;
         createdAt: string;
         completedAt: string | null;
         attemptsByModel: Array<{
           model: string;
           attempts: number;
           costMicros: number;
+          usageCostMicros: number | null;
+          inputTokens: number;
+          outputTokens: number;
+          thinkingTokens: number;
         }>;
       }>
     >();
     const pageCountByBookId = new Map<string, number>();
     const costByBookId = new Map<string, number>();
+    const usageCostByBookId = new Map<string, number>();
 
     for (const row of runsResult.results) {
       const costSpentMicros = Number(row.cost_spent_micros);
       const costCeilingMicros = Number(row.cost_ceiling_micros);
       const pageCount = Number(row.page_count);
+      const runUsageCostMicros = usageCostByRunId.has(row.run_id)
+        ? usageCostByRunId.get(row.run_id)!
+        : null;
 
       const bookRuns = runsByBookId.get(row.book_id) ?? [];
       bookRuns.push({
@@ -265,6 +358,7 @@ export class PipelineApi {
         regenerationKind: row.regeneration_kind,
         costSpentMicros,
         costCeilingMicros,
+        usageCostMicros: runUsageCostMicros,
         createdAt: row.created_at,
         completedAt: row.completed_at,
         attemptsByModel: attemptsByRunId.get(row.run_id) ?? [],
@@ -279,12 +373,21 @@ export class PipelineApi {
         row.book_id,
         (costByBookId.get(row.book_id) ?? 0) + costSpentMicros
       );
+      if (runUsageCostMicros !== null) {
+        usageCostByBookId.set(
+          row.book_id,
+          (usageCostByBookId.get(row.book_id) ?? 0) + runUsageCostMicros
+        );
+      }
     }
 
     let totalCostMicros = 0;
     const books = booksResult.results.map(book => {
       const runs = runsByBookId.get(book.book_id) ?? [];
       const bookCostMicros = costByBookId.get(book.book_id) ?? 0;
+      const bookUsageCostMicros = usageCostByBookId.has(book.book_id)
+        ? usageCostByBookId.get(book.book_id)!
+        : null;
       totalCostMicros += bookCostMicros;
       return {
         bookId: book.book_id,
@@ -295,23 +398,50 @@ export class PipelineApi {
         runCount: runs.length,
         pageCount: pageCountByBookId.get(book.book_id) ?? 0,
         totalCostMicros: bookCostMicros,
+        totalUsageCostMicros: bookUsageCostMicros,
         runs,
       };
     });
 
-    const byModel = Array.from(summaryByModelMap.values()).sort(
-      (a, b) => b.costMicros - a.costMicros || a.model.localeCompare(b.model)
-    );
+    const byModel = Array.from(summaryByModelMap.values())
+      .map(entry => ({
+        model: entry.model,
+        attempts: entry.attempts,
+        costMicros: entry.costMicros,
+        usageCostMicros: entry.usageCostMicros,
+        inputTokens: entry.inputTokens,
+        outputTokens: entry.outputTokens,
+        thinkingTokens: entry.thinkingTokens,
+        avgLatencyMs:
+          entry.latencyCount > 0
+            ? Math.round(entry.latencySumMs / entry.latencyCount)
+            : null,
+      }))
+      .sort(
+        (a, b) =>
+          b.costMicros - a.costMicros ||
+          (b.usageCostMicros ?? 0) - (a.usageCostMicros ?? 0) ||
+          a.model.localeCompare(b.model)
+      );
 
     return {
       status: 200,
       body: {
-        costBasis: "configured_estimates",
+        costBasis:
+          usageRecordedAttempts > 0
+            ? "usage_and_estimates"
+            : "configured_estimates",
         summary: {
           totalBooks: books.length,
           totalRuns: runsResult.results.length,
           totalCostMicros,
+          totalUsageCostMicros:
+            usageRecordedAttempts > 0 ? totalUsageCostMicrosSum : null,
           totalAttempts,
+          usageRecordedAttempts,
+          totalInputTokens,
+          totalOutputTokens,
+          totalThinkingTokens,
           byModel,
         },
         books,

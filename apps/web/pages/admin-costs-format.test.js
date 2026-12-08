@@ -4,10 +4,13 @@ import {
   formatBookLabel,
   formatBudgetUtilization,
   formatCostBasisNote,
+  formatLatencyMs,
   formatMicrosUsd,
+  formatOptionalMicrosUsd,
   formatRegenerationKind,
   formatRunStatus,
   formatShortDate,
+  formatTokenCount,
 } from "./admin-costs-format.js";
 
 describe("formatMicrosUsd", () => {
@@ -107,10 +110,48 @@ describe("formatShortDate", () => {
   });
 });
 
+describe("formatOptionalMicrosUsd", () => {
+  it("returns em dash for null/undefined/NaN and formats numbers as USD", () => {
+    expect(formatOptionalMicrosUsd(null)).toBe("—");
+    expect(formatOptionalMicrosUsd(undefined)).toBe("—");
+    expect(formatOptionalMicrosUsd(Number.NaN)).toBe("—");
+    expect(formatOptionalMicrosUsd(0)).toBe("$0.00");
+    expect(formatOptionalMicrosUsd(50400)).toBe("$0.05");
+    expect(formatOptionalMicrosUsd(3200)).toBe("$0.0032");
+  });
+});
+
+describe("formatTokenCount", () => {
+  it("formats token counts compactly", () => {
+    expect(formatTokenCount(0)).toBe("0");
+    expect(formatTokenCount(null)).toBe("0");
+    expect(formatTokenCount(850)).toBe("850");
+    expect(formatTokenCount(12_500)).toBe("12.5k");
+    expect(formatTokenCount(2_000)).toBe("2k");
+    expect(formatTokenCount(1_250_000)).toBe("1.25M");
+  });
+});
+
+describe("formatLatencyMs", () => {
+  it("formats milliseconds and seconds and returns em dash when missing", () => {
+    expect(formatLatencyMs(null)).toBe("—");
+    expect(formatLatencyMs(undefined)).toBe("—");
+    expect(formatLatencyMs(420)).toBe("420 ms");
+    expect(formatLatencyMs(2_350)).toBe("2.4s");
+  });
+});
+
 describe("formatCostBasisNote", () => {
   it("explains configured_estimates clearly", () => {
     const note = formatCostBasisNote("configured_estimates");
     expect(note).toContain("configured per-call provider estimates");
     expect(note).toContain("GEMINI_CANDIDATE_COST_MICROS");
+  });
+
+  it("explains usage_and_estimates clearly", () => {
+    const note = formatCostBasisNote("usage_and_estimates");
+    expect(note).toContain("Usage-derived spend");
+    expect(note).toContain("versioned rate card");
+    expect(note).toContain("—");
   });
 });

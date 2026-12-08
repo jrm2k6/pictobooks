@@ -36,6 +36,46 @@ export function formatMicrosUsd(micros) {
 }
 
 /**
+ * Format an optional usage-derived micro-dollar cost, returning "—" for legacy
+ * rows without usage metadata.
+ */
+export function formatOptionalMicrosUsd(micros) {
+  if (typeof micros !== "number" || !Number.isFinite(micros)) {
+    return "—";
+  }
+  return formatMicrosUsd(micros);
+}
+
+/**
+ * Format token counts compactly (e.g. 850, 12.5k, 1.25M).
+ */
+export function formatTokenCount(count) {
+  if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) {
+    return "0";
+  }
+  if (count >= 1_000_000) {
+    return `${(count / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`;
+  }
+  if (count >= 1_000) {
+    return `${(count / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return String(Math.round(count));
+}
+
+/**
+ * Format average latency in milliseconds, returning "—" when unavailable.
+ */
+export function formatLatencyMs(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) {
+    return "—";
+  }
+  if (ms >= 1_000) {
+    return `${(ms / 1_000).toFixed(1)}s`;
+  }
+  return `${Math.round(ms)} ms`;
+}
+
+/**
  * Compute average cost in micro-dollars per book, returning 0 when there are no books.
  */
 export function computeAverageCostMicros(totalCostMicros, totalBooks) {
@@ -122,6 +162,9 @@ export function formatShortDate(iso) {
 }
 
 export function formatCostBasisNote(costBasis) {
+  if (costBasis === "usage_and_estimates") {
+    return "Usage-derived spend is calculated from Gemini response metadata using the versioned rate card alongside configured per-call budget estimates (GEMINI_CANDIDATE_COST_MICROS and GEMINI_STYLE_JUDGE_COST_MICROS). Legacy runs without usage metadata show —.";
+  }
   if (costBasis === "configured_estimates") {
     return "Costs reflect configured per-call provider estimates (GEMINI_CANDIDATE_COST_MICROS and GEMINI_STYLE_JUDGE_COST_MICROS), not live provider billing invoices.";
   }
