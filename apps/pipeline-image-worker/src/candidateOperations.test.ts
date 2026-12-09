@@ -130,6 +130,51 @@ test("Print QA matches the local metric thresholds and persists its result", asy
   assert.deepEqual(replay.assessment, created.assessment);
 });
 
+test("Print QA accepts Gemini 2K 2:3 portrait dimensions and rejects landscape or low-res", async () => {
+  const makeTestPng = (width: number, height: number) =>
+    sharp({
+      create: { width, height, channels: 3, background: "white" },
+    })
+      .composite([
+        {
+          input: {
+            create: {
+              width: Math.round(width * 0.12),
+              height,
+              channels: 3,
+              background: "black",
+            },
+          },
+          left: 0,
+          top: 0,
+        },
+      ])
+      .png()
+      .toBuffer();
+
+  const geminiPortrait = await makeTestPng(1696, 2528);
+  const landscape = await makeTestPng(2528, 1696);
+  const lowRes = await makeTestPng(600, 900);
+
+  const storage = new MemoryStorage();
+  for (const [name, body, expectedStatus, expectedAspect] of [
+    ["gemini-2k", geminiPortrait, "passed", true],
+    ["landscape", landscape, "needs_review", false],
+    ["low-res", lowRes, "needs_review", false],
+  ] as const) {
+    const req = operation(
+      `print-qa-${name}`,
+      body,
+      `${name}.png`,
+      `${name}.json`
+    );
+    storage.seed(req.input.objectKey, body);
+    const result = await runPrintQaOperation(req, storage);
+    assert.equal(result.assessment.status, expectedStatus, name);
+    assert.equal(result.assessment.isCorrectAspectRatio, expectedAspect, name);
+  }
+});
+
 const operation = (
   name: string,
   body: Uint8Array,

@@ -155,6 +155,12 @@ const assertMatching = (
   }
 };
 
+const MIN_PRINT_WIDTH_PX = 1200;
+const MIN_PRINT_HEIGHT_PX = 1600;
+// Covers 2:3 (0.667, Gemini 2K portrait), A4 (0.707), 3:4 (0.75), US Letter (0.773), and 4:5 (0.80).
+const MIN_PORTRAIT_ASPECT = 0.64;
+const MAX_PORTRAIT_ASPECT = 0.85;
+
 const measurePrintFitness = async (
   body: Uint8Array
 ): Promise<PrintQaAssessment> => {
@@ -181,7 +187,12 @@ const measurePrintFitness = async (
   const blackPixelRatio = ratio(black, pixelCount);
   const whitePixelRatio = ratio(white, pixelCount);
   const grayPixelRatio = ratio(gray, pixelCount);
-  const isCorrectAspectRatio = info.width === 2480 && info.height === 3508;
+  const aspectRatio = info.height > 0 ? info.width / info.height : 0;
+  const isCorrectAspectRatio =
+    info.width >= MIN_PRINT_WIDTH_PX &&
+    info.height >= MIN_PRINT_HEIGHT_PX &&
+    aspectRatio >= MIN_PORTRAIT_ASPECT &&
+    aspectRatio <= MAX_PORTRAIT_ASPECT;
   const isBlackAndWhiteOnly = grayPixelRatio <= 0.01;
   const blackDensityScore =
     blackPixelRatio >= 0.08 && blackPixelRatio <= 0.24
