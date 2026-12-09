@@ -1,3 +1,5 @@
+import { buildGeminiImageGuidance } from "../domain/stylePacks.js";
+
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES = 14 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
@@ -11,6 +13,7 @@ export type GeminiGenerateInput = {
   prompt: string;
   source: GeminiImagePart;
   styleBible: string;
+  stylePackVersion?: string;
   references?: GeminiImagePart[];
 };
 
@@ -100,7 +103,7 @@ export const generateGeminiImage = async (
   const instructions = [
     input.prompt,
     `STYLE BIBLE\n${input.styleBible}`,
-    "Use the first image as the source photo. The remaining images, if any, are approved style references. Preserve the recognizable subject and pose while converting it into a clean black-and-white preschool coloring-book illustration. Output only the illustration, without text, borders, or gray shading.",
+    buildGeminiImageGuidance(input.stylePackVersion),
   ]
     .filter(Boolean)
     .join("\n\n");

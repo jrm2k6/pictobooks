@@ -6,6 +6,7 @@ import { createGenerationRequest } from "../stages/createGenerationRequest.js";
 import { createPageBrief } from "../stages/createPageBrief.js";
 import { createRepairInstruction } from "../stages/createRepairInstruction.js";
 import { qaPage } from "../stages/qaPage.js";
+import type { StylePackVersion } from "../style/stylePacks.js";
 import type {
   ArtifactStore,
   CandidateGenerator,
@@ -27,6 +28,7 @@ export type PagePipelineResult = {
 export const runPagePipeline = async (input: {
   photoId: string;
   sourceUri: string;
+  stylePackVersion?: StylePackVersion;
   styleReferenceUris: string[];
   providerConfig: ProviderConfig;
   visionProvider: VisionProvider;
@@ -61,7 +63,7 @@ export const runPagePipeline = async (input: {
     };
   }
 
-  const pageBrief = createPageBrief(analysis);
+  const pageBrief = createPageBrief(analysis, input.stylePackVersion);
   await input.metadata.savePageBrief(pageBrief);
   const request = createGenerationRequest(
     pageBrief,

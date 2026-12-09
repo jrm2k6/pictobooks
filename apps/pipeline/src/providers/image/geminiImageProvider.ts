@@ -7,6 +7,7 @@ import {
   readFileUriAsInlineData,
 } from "../gemini/geminiClient.js";
 import type { ImageProvider } from "./ImageProvider.js";
+import { getStylePack, type StylePackVersion } from "../../style/stylePacks.js";
 
 export const createGeminiImageProvider = (model: string): ImageProvider => ({
   async generatePage(input) {
@@ -39,7 +40,8 @@ export const createGeminiImageProvider = (model: string): ImageProvider => ({
             text: buildImagePrompt(
               input.request.prompt.positive,
               input.request.prompt.negative,
-              index
+              index,
+              input.request.style_pack_version
             ),
           },
           sourceImage,
@@ -103,8 +105,13 @@ export const createGeminiImageProvider = (model: string): ImageProvider => ({
 const buildImagePrompt = (
   positive: string,
   negative: string,
-  variation: number
-) => `
+  variation: number,
+  stylePackVersion: StylePackVersion
+) => {
+  const requirements = getStylePack(stylePackVersion)
+    .outputRequirements.map(line => `- ${line}`)
+    .join("\n");
+  return `
 Transform the supplied family photo into a printable children's coloring-book page.
 Use the photo as the identity, pose, clothing, and scene reference. Preserve recognizable visible features while simplifying cleanly; do not copy photographic texture.
 
@@ -115,11 +122,7 @@ AVOID:
 ${negative}
 
 OUTPUT REQUIREMENTS:
-- portrait page, approximately A4 proportions
-- pure white background and solid black outlines
-- no gray, shading, hatching, gradients, color, text, border, or watermark-like marks
-- bold, smooth, closed shapes with large areas that children ages 3-6 can color
-- friendly anatomy, uncluttered composition, generous margins
-- return only the finished coloring page image
+${requirements}
 
 Create variation ${variation} with a slightly different clean composition while retaining the same people and essential scene.`;
+};

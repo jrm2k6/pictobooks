@@ -3,8 +3,10 @@
  *
  * Units: integer micro-dollars (1 USD = 1,000,000 micros).
  *
- * Sources (reviewed 2026-11-23):
+ * Sources (reviewed 2026-12-09):
  * - Nano Banana 2.1 pricing: https://aistudio.google.com/docs/pricing#gemini-nano-banana-2.1
+ *   - Standard 2K image output: $0.0504 / image (50,400 micros; 2 candidates = $0.1008)
+ * - Nano Banana 3 pricing: https://aistudio.google.com/docs/pricing#gemini-nano-banana-3
  *   - Standard 2K image output: $0.0504 / image (50,400 micros; 2 candidates = $0.1008)
  * - Gemini 3.8 Flash pricing: https://aistudio.google.com/docs/pricing#gemini-3.8-flash
  *   - Note: Revisit Gemini 3.8 Flash standard token rates when scheduled pricing changes take effect on 2027-01-01.
@@ -44,6 +46,18 @@ export const MODEL_RATE_CARD: Readonly<Record<string, ModelRate>> = {
     effectiveDate: RATE_CARD_EFFECTIVE_DATE,
     sourceUrl:
       "https://aistudio.google.com/docs/pricing#gemini-nano-banana-2.1",
+  },
+  "gemini-nano-banana-3": {
+    inputPerMillionMicros: 1_500_000, // $1.50 / 1M input tokens
+    outputPerMillionMicros: 7_500_000, // $7.50 / 1M text output tokens
+    thinkingPerMillionMicros: 7_500_000, // $7.50 / 1M thinking tokens
+    imageOutputMicros: {
+      "1K": 33_600, // $0.0336 / 1K image
+      "2K": 50_400, // $0.0504 / 2K image (2 candidates = $0.1008)
+      "4K": 113_000, // $0.1130 / 4K image
+    },
+    effectiveDate: "2026-12-09",
+    sourceUrl: "https://aistudio.google.com/docs/pricing#gemini-nano-banana-3",
   },
   "gemini-3.8-flash": {
     inputPerMillionMicros: 300_000, // $0.30 / 1M input tokens

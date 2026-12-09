@@ -8,12 +8,17 @@ import {
 } from "./config/providers.js";
 import { createLogger } from "./io/logger.js";
 import { runPrototype } from "./runPrototype.js";
+import {
+  isStylePackVersion,
+  STYLE_PACK_VERSIONS,
+  type StylePackVersion,
+} from "./style/stylePacks.js";
 
 type CliArgs = {
   input?: string;
   inputDir?: string;
   out?: string;
-  style: "pictobook-preschool-v0.1";
+  style: StylePackVersion;
   provider?: ProviderName;
   envFile?: string;
   catalog?: string;
@@ -42,8 +47,10 @@ const parseArgs = (argv: string[]): CliArgs => {
       args.out = value;
       index += 1;
     } else if (arg === "--style") {
-      if (value !== "pictobook-preschool-v0.1") {
-        throw new Error(`Unsupported style: ${value}`);
+      if (!isStylePackVersion(value)) {
+        throw new Error(
+          `Unsupported style: ${value}. Expected one of: ${STYLE_PACK_VERSIONS.join(", ")}.`
+        );
       }
       args.style = value;
       index += 1;
@@ -71,8 +78,8 @@ const parseArgs = (argv: string[]): CliArgs => {
 
 const printUsage = () => {
   console.log(`Usage:
-  pnpm --filter pipeline prototype -- --input <path> --out <dir> [--style pictobook-preschool-v0.1] [--provider mock] [--env-file apps/pipeline/.env.development]
-  pnpm --filter pipeline prototype -- --input-dir <dir> --out <dir> [--style pictobook-preschool-v0.1] [--provider mock] [--catalog ./catalog] [--resume] [--env-file apps/pipeline/.env.development]
+  pnpm --filter pipeline prototype -- --input <path> --out <dir> [--style pictobook-preschool-v0.1|pictobook-elementary-v0.1] [--provider mock] [--env-file apps/pipeline/.env.development]
+  pnpm --filter pipeline prototype -- --input-dir <dir> --out <dir> [--style pictobook-preschool-v0.1|pictobook-elementary-v0.1] [--provider mock] [--catalog ./catalog] [--resume] [--env-file apps/pipeline/.env.development]
 
 Example:
   pnpm --filter pipeline prototype -- --input ./samples/mock-family-photo.jpg --out ./runs/mock-001 --provider mock
