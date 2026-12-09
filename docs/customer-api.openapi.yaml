@@ -964,6 +964,105 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /v1/admin/alpha-invites:
+    get:
+      tags: [Admin]
+      operationId: listAdminAlphaInvites
+      summary: List D1-backed alpha invite emails
+      description: >-
+        Internal admin screen: `admin-costs` (`/admin`). Requires a verified
+        Clerk JWT whose `email` claim matches `ADMIN_ALLOWED_EMAILS` (fail-closed
+        with `403 admin_access_required`). Returns invited emails ordered newest
+        first along with `envAllowlistConfigured` without exposing secret values.
+      responses:
+        "200":
+          description: Current D1-backed alpha invites
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAlphaInvitesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags: [Admin]
+      operationId: addAdminAlphaInvite
+      summary: Add or update an alpha invite email
+      description: >-
+        Internal admin screen: `admin-costs` (`/admin`). Trims and lowercases
+        `email`, validates basic email format (`400 invalid_email`), trims
+        optional `note` (max 120 characters, `400 invalid_note`), and performs
+        an idempotent upsert into D1 `alpha_invites`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAdminAlphaInviteRequest"
+      responses:
+        "201":
+          description: Alpha invite created or updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAlphaInviteCreatedResponse"
+        "400":
+          description: Invalid email (`invalid_email`) or note (`invalid_note`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/admin/alpha-invites/{email}:
+    delete:
+      tags: [Admin]
+      operationId: removeAdminAlphaInvite
+      summary: Remove an alpha invite email
+      description: >-
+        Internal admin screen: `admin-costs` (`/admin`). URL-decodes and
+        normalizes `email` and deletes the corresponding row from D1
+        `alpha_invites`.
+      parameters:
+        - name: email
+          in: path
+          required: true
+          description: URL-encoded email address to revoke
+          schema:
+            type: string
+            format: email
+      responses:
+        "200":
+          description: Alpha invite removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAlphaInviteDeletedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Invite not found (`invite_not_found`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   securitySchemes:
     clerkBearer:
@@ -1682,3 +1781,56 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AdminBookCostSummary"
+    AdminAlphaInvite:
+      type: object
+      required: [email, note, invitedBy, createdAt]
+      properties:
+        email:
+          type: string
+          format: email
+        note:
+          type: string
+          nullable: true
+          maxLength: 120
+        invitedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    AdminAlphaInvitesResponse:
+      type: object
+      required: [invites, envAllowlistConfigured]
+      properties:
+        invites:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminAlphaInvite"
+        envAllowlistConfigured:
+          type: boolean
+    CreateAdminAlphaInviteRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+        note:
+          type: string
+          nullable: true
+          maxLength: 120
+    AdminAlphaInviteCreatedResponse:
+      type: object
+      required: [invite]
+      properties:
+        invite:
+          $ref: "#/components/schemas/AdminAlphaInvite"
+    AdminAlphaInviteDeletedResponse:
+      type: object
+      required: [deleted, email]
+      properties:
+        deleted:
+          type: boolean
+          enum: [true]
+        email:
+          type: string
+          format: email
