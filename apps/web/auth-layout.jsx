@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "@tanstack/react-router";
 import "./login.css";
 import "./clerk-overrides.css";
 import "./tokens.css";
@@ -144,9 +145,9 @@ export function AuthLayout({
           {toggleText && (
             <p className={styles.toggleRow}>
               {toggleText}{" "}
-              <a href={toggleHref} className={styles.toggleLink}>
+              <Link to={toggleHref} className={styles.toggleLink}>
                 {toggleLinkText}
-              </a>
+              </Link>
             </p>
           )}
           <p className={`login-legal ${styles.legal}`}>

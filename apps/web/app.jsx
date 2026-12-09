@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import {
   ClerkProvider,
   RedirectToSignIn,
@@ -17,6 +17,8 @@ import { BookPreviewPage } from "./pages/book-preview-page.jsx";
 import { BookResumePage } from "./pages/book-resume-page.jsx";
 import { AdminCostsPage } from "./pages/admin-costs-page.jsx";
 import { AuthLayout, clerkAppearance } from "./auth-layout.jsx";
+import { createClerkRouterNavigators } from "./clerk-navigation.js";
+import { resolveTitleFromMatches } from "./page-title.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -25,6 +27,7 @@ import {
   RouterProvider,
   Outlet,
   redirect,
+  useMatches,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 
@@ -36,6 +39,16 @@ if (!PUBLISHABLE_KEY) {
   );
 }
 
+function RootLayout() {
+  const matches = useMatches();
+
+  useEffect(() => {
+    document.title = resolveTitleFromMatches(matches);
+  }, [matches]);
+
+  return <Outlet />;
+}
+
 function AuthedLayout() {
   const { isSignedIn, isLoaded } = useAuth();
   if (!isLoaded) return null;
@@ -43,7 +56,9 @@ function AuthedLayout() {
   return <Outlet />;
 }
 
-const rootRoute = createRootRoute();
+const rootRoute = createRootRoute({
+  component: RootLayout,
+});
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -56,6 +71,7 @@ const indexRoute = createRoute({
 const signInLayout = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sign-in",
+  staticData: { title: "Sign in" },
   component: () => (
     <AuthLayout
       kicker="Welcome back"
@@ -78,12 +94,13 @@ const signInLayout = createRoute({
 
 const signInSubRoute = createRoute({
   getParentRoute: () => signInLayout,
-  path: "$step",
+  path: "$",
 });
 
 const signUpLayout = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sign-up",
+  staticData: { title: "Sign up" },
   component: () => (
     <AuthLayout
       kicker="Get started"
@@ -106,7 +123,7 @@ const signUpLayout = createRoute({
 
 const signUpSubRoute = createRoute({
   getParentRoute: () => signUpLayout,
-  path: "$step",
+  path: "$",
 });
 
 const authedLayout = createRoute({
@@ -118,6 +135,7 @@ const authedLayout = createRoute({
 const booksRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books",
+  staticData: { title: "Your bookshelf" },
   component: BooksPage,
 });
 
@@ -135,48 +153,56 @@ const booksNewRoute = createRoute({
 const bookDetailsRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/details",
+  staticData: { title: "Book details" },
   component: BookDetailsPage,
 });
 
 const bookPhotosRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/photos",
+  staticData: { title: "Choose photos" },
   component: PhotoSelectionPage,
 });
 
 const bookOrderRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/order",
+  staticData: { title: "Order pages" },
   component: OrderPagesPage,
 });
 
 const bookCreatingRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/creating",
+  staticData: { title: "Creating your book" },
   component: ProcessingPage,
 });
 
 const pageReviewRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/pages",
+  staticData: { title: "Review pages" },
   component: PageReviewPage,
 });
 
 const bookPreviewRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/preview",
+  staticData: { title: "Book preview" },
   component: BookPreviewPage,
 });
 
 const bookResumeRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/$bookId",
+  staticData: { title: "Opening book" },
   component: BookResumePage,
 });
 
 const adminCostsRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/admin",
+  staticData: { title: "Admin" },
   component: AdminCostsPage,
 });
 
@@ -202,6 +228,9 @@ const router = createRouter({
   ]),
 });
 
+const { routerPush: clerkRouterPush, routerReplace: clerkRouterReplace } =
+  createClerkRouterNavigators(router);
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 1000 * 60 * 5 },
@@ -211,6 +240,8 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById("root")).render(
   <ClerkProvider
     publishableKey={PUBLISHABLE_KEY}
+    routerPush={clerkRouterPush}
+    routerReplace={clerkRouterReplace}
     signInUrl="/sign-in"
     signUpUrl="/sign-up"
     afterSignInUrl="/books"
