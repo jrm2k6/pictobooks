@@ -20,8 +20,27 @@ export function reconcilePageSlots({ primaryRun, otherRuns }) {
     );
   };
 
-  const slots = primaryRun.pages.map(originalPage => {
-    let current = { run: primaryRun, page: originalPage };
+  const additionRuns = liveRuns
+    .filter(
+      run =>
+        run.runKind === "page_addition" &&
+        (!run.parentRunId || run.parentRunId === primaryRun.runId)
+    )
+    .sort((left, right) => {
+      const timeDiff =
+        new Date(left.createdAt).getTime() -
+        new Date(right.createdAt).getTime();
+      if (timeDiff !== 0) return timeDiff;
+      return String(left.runId).localeCompare(String(right.runId));
+    });
+
+  const rootSlots = [
+    ...primaryRun.pages.map(page => ({ run: primaryRun, page })),
+    ...additionRuns.flatMap(run => run.pages.map(page => ({ run, page }))),
+  ];
+
+  const slots = rootSlots.map(({ run: rootRun, page: originalPage }) => {
+    let current = { run: rootRun, page: originalPage };
     for (
       let next = resolve(current.page.pageId);
       next;

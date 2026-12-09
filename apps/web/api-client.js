@@ -159,6 +159,13 @@ export function useApiClient() {
         withIdempotency: true,
       }),
 
+    /** POST /v1/books/:bookId/runs/:runId/pages → { bookId, runId, parentRunId, runKind, pages, uploadIntents } */
+    addBookRunPages: (bookId, primaryRunId, data) =>
+      request("POST", `/v1/books/${bookId}/runs/${primaryRunId}/pages`, {
+        body: data,
+        withIdempotency: true,
+      }),
+
     /** PATCH /v1/books/:bookId/runs/:runId/photo-order → { runId, photoIds } */
     updatePhotoOrder: (bookId, runId, photoIds) =>
       request("PATCH", `/v1/books/${bookId}/runs/${runId}/photo-order`, {
@@ -232,6 +239,8 @@ export function useApiClient() {
           runId: run.run_id,
           bookId: run.book_id,
           status: run.status,
+          runKind: run.runKind ?? run.run_kind ?? "primary",
+          parentRunId: run.parentRunId ?? run.parent_run_id ?? null,
           stylePackVersion: run.style_pack_version,
           costCeilingMicros: run.cost_ceiling_micros,
           costSpentMicros: run.cost_spent_micros,

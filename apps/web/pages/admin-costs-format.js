@@ -99,6 +99,8 @@ export function formatRegenerationKind(kind) {
   switch (kind) {
     case "primary":
       return "Primary";
+    case "page_addition":
+      return "Added photos";
     case "candidate_regeneration":
       return "Regeneration";
     case "photo_replacement":

@@ -31,7 +31,7 @@ For screen/component ownership and planned React Query hook names, see the
 | Photo selection                 | Create the draft run's upload intents and upload selected photos                     | `POST /v1/books/{bookId}/runs`; local browser `PUT`s to the authenticated Worker                                                                                | Local path implemented; UI is not connected                          |
 | Arrange pages                   | Persist the chosen page order before starting generation                             | `PATCH /v1/books/{bookId}/runs/{runId}/photo-order`                                                                                                             | Implemented; UI is not connected                                     |
 | Processing / Slow processing    | Read run/page status and progress                                                    | `POST /v1/books/{bookId}/runs/{runId}/start`; poll `GET /v1/books/{bookId}/runs/{runId}`                                                                        | Implemented; UI is not connected                                     |
-| Page review / Needs attention   | Read candidate previews and QA; approve/reject/request changes                       | `GET` run; `POST /v1/books/{bookId}/pages/{pageId}/reviews`; `POST .../regenerations`                                                                           | Implemented; UI is not connected                                     |
+| Page review / Needs attention   | Read candidate previews and QA; approve/reject/request changes; add more photos      | `GET` run; `POST /v1/books/{bookId}/pages/{pageId}/reviews`; `POST .../regenerations`; `POST /v1/books/{bookId}/runs/{runId}/pages`                             | Implemented; UI connected                                            |
 | Book preview                    | Read approved pages, customize cover/back note, and download a private printable PDF | `GET` run, `PATCH /v1/books/{bookId}`, `GET /v1/artifacts/{artifactId}/access`, `GET /v1/books/{bookId}/runs/{runId}/printable-pdf`                             | Preview, cover/note editing, and alpha PDF download connected.       |
 | Edition selection               | Show available formats, current price, and delivery terms                            | `GET /v1/catalog/editions`                                                                                                                                      | Local prototype entries are unavailable and have zero prices         |
 | Checkout                        | Create order and payment session                                                     | `POST /v1/books/{bookId}/orders`                                                                                                                                | Gap; payment provider and fulfillment integration are not selected   |
@@ -99,20 +99,29 @@ or Clerk secret key belongs in the browser or D1.
 - Repeating approval for the same candidate returns the existing approval,
   including when a retry uses a fresh idempotency key. Each page retains a
   single approval record.
-- Customers can remove or restore an original page slot using
+- Customers can remove or restore an original page slot (including pages added
+  via `page_addition` child runs) using
   `PATCH /v1/books/{bookId}/runs/{runId}/pages/{pageId}/inclusion`.
   The slot's `included` flag persists across its generated versions.
   Removed pages remain available in review and are excluded from preview,
   PDF generation, and the approval requirement. An empty selection cannot
   continue to preview or produce a PDF.
+- Customers can add more photos during review using
+  `POST /v1/books/{bookId}/runs/{runId}/pages` on a primary run. This creates a
+  `page_addition` child run linked via `parentRunId`, enforces
+  `currentIncludedCount + photos.length <= maxPhotosPerRun` (`400 too_many_photos`),
+  and returns signed `uploadIntents`; after uploading, the client starts the
+  child run with `POST /v1/books/{bookId}/runs/{childRunId}/start`.
 - `regeneratePage` (reuses the existing source artifact) caps at 3 per book per
   customer; a capped call returns `403` with `regeneration_limit_reached`.
   `createPhotoReplacement` (uploads a fresh photo for an `intake_rejected` or
   `intake_needs_review` page) is not capped at 3 per book because intake
   failures occur before any coloring page is generated, and it does not count
-  against `regeneratePage`'s cap. `GET` run exposes the run's lineage as
-  `regenerationKind` (`candidate_regeneration` | `photo_replacement` | `null`)
-  and each page's `replacesPageId`, and flags `uploadExpired: true` on a run
+  against `regeneratePage`'s cap. `GET` run exposes explicit `runKind`
+  (`primary` | `page_addition` | `candidate_regeneration` | `photo_replacement`)
+  and `parentRunId`, keeps `regenerationKind`
+  (`candidate_regeneration` | `photo_replacement` | `null`) backward-compatible,
+  exposes each page's `replacesPageId`, and flags `uploadExpired: true` on a run
   whose required photo upload never completed before its upload intent expired
   — such a run is a dead end and should be skipped when resolving a page slot's
   current page.

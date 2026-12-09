@@ -67,7 +67,7 @@
   gap: 10px 14px;
 }
 
-.bulkApproval:has(button, [role="alert"], .bulkMessage:not(:empty)) {
+.bulkApproval:has(button, label, [role="alert"], .bulkMessage:not(:empty)) {
   margin-bottom: 14px;
 }
 
@@ -460,6 +460,32 @@
 }
 
 .uploadBtnDisabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.addPhotosBtn {
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  color: var(--color-navy);
+  border: 1.5px solid var(--color-navy);
+  border-radius: var(--radius-md);
+  padding: 10px 20px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s;
+
+  &:hover {
+    background: oklch(from var(--color-navy) l c h / 0.06);
+  }
+}
+
+.addPhotosBtnDisabled {
   opacity: 0.5;
   cursor: not-allowed;
   pointer-events: none;

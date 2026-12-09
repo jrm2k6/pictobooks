@@ -404,6 +404,79 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /v1/books/{bookId}/runs/{runId}/pages:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+      - $ref: "#/components/parameters/RunId"
+    post:
+      tags: [Review]
+      operationId: addBookRunPages
+      summary: Add additional photos to a primary book run during review
+      description: >-
+        Creates a `page_addition` child run linked to `parentRunId` (`runId`),
+        enforcing that currently included live pages across the primary run and
+        its non-expired `page_addition` child runs plus the new photos do not
+        exceed `maxPhotosPerRun`. Returns signed upload intents; the client
+        uploads each photo and calls `POST /v1/books/{bookId}/runs/{childRunId}/start`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photos]
+              properties:
+                photos:
+                  type: array
+                  minItems: 1
+                  maxItems: 24
+                  items:
+                    $ref: "#/components/schemas/PhotoUploadMetadata"
+      responses:
+        "201":
+          description: Child page_addition run and upload intents created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  [bookId, runId, parentRunId, runKind, pages, uploadIntents]
+                properties:
+                  bookId:
+                    type: string
+                  runId:
+                    type: string
+                  parentRunId:
+                    type: string
+                  runKind:
+                    type: string
+                    const: page_addition
+                  pages:
+                    type: array
+                    items:
+                      type: object
+                      required: [pageId, photoId, state]
+                      properties:
+                        pageId:
+                          type: string
+                        photoId:
+                          type: string
+                        state:
+                          type: string
+                  uploadIntents:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/UploadIntent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /v1/books/{bookId}/runs/{runId}/pages/{pageId}/inclusion:
     parameters:
       - $ref: "#/components/parameters/BookId"
@@ -414,7 +487,8 @@ paths:
       operationId: setPageInclusion
       summary: Remove or restore a page in the book
       description: >-
-        Applies to an original page in a primary run owned by the customer.
+        Applies to an original page in a primary run owned by the customer, or
+        to a page added via a `page_addition` child run of that primary run.
         Generated versions inherit the original slot's inclusion. Removed
         pages retain their candidates and reviews for later restoration.
       parameters:
@@ -1205,6 +1279,12 @@ components:
               failed,
               cancelled,
             ]
+        runKind:
+          type: string
+          enum:
+            [primary, page_addition, candidate_regeneration, photo_replacement]
+        parentRunId:
+          type: [string, "null"]
         createdAt:
           type: string
           format: date-time
@@ -1561,7 +1641,8 @@ components:
             ]
         regenerationKind:
           type: string
-          enum: [primary, candidate_regeneration, photo_replacement]
+          enum:
+            [primary, page_addition, candidate_regeneration, photo_replacement]
         costSpentMicros:
           type: integer
           minimum: 0

@@ -36,6 +36,8 @@ function statusTone(status) {
 
 function kindTone(kind) {
   switch (kind) {
+    case "page_addition":
+      return "addition";
     case "candidate_regeneration":
       return "regen";
     case "photo_replacement":

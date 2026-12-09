@@ -215,6 +215,137 @@ describe("reconcilePageSlots", () => {
     // has to match or the "X of 3 used" banner would lie.
     expect(result.replacementsUsed).toBe(0);
   });
+
+  it("appends live page_addition child-run pages as slots after the primary run's slots", () => {
+    const primaryRun = {
+      ...run("run-primary", "2026-11-21T00:00:00Z", [
+        page("page-1", { photoId: "photo-1" }),
+      ]),
+      runKind: "primary",
+      photos: [{ photoId: "photo-1", sourceArtifactId: "source:photo-1" }],
+    };
+    const secondAddition = {
+      ...run("run-add-2", "2026-11-21T02:00:00Z", [
+        page("add-2-page-1", { photoId: "add-2-photo-1", state: "generating" }),
+      ]),
+      runKind: "page_addition",
+      parentRunId: "run-primary",
+      photos: [
+        { photoId: "add-2-photo-1", sourceArtifactId: "source:add-2-photo-1" },
+      ],
+    };
+    const firstAddition = {
+      ...run("run-add-1", "2026-11-21T01:00:00Z", [
+        page("add-1-page-1", { photoId: "add-1-photo-1", state: "approved" }),
+        page("add-1-page-2", {
+          photoId: "add-1-photo-2",
+          state: "approved",
+          included: false,
+        }),
+      ]),
+      runKind: "page_addition",
+      parentRunId: "run-primary",
+      photos: [
+        { photoId: "add-1-photo-1", sourceArtifactId: "source:add-1-photo-1" },
+        { photoId: "add-1-photo-2", sourceArtifactId: "source:add-1-photo-2" },
+      ],
+    };
+
+    const result = reconcilePageSlots({
+      primaryRun,
+      otherRuns: [secondAddition, firstAddition],
+    });
+    expect(
+      result.slots.map(s => ({
+        originalPageId: s.originalPageId,
+        currentRunId: s.currentRunId,
+        included: s.included,
+        sourceArtifactId: s.sourceArtifactId,
+      }))
+    ).toEqual([
+      {
+        originalPageId: "page-1",
+        currentRunId: "run-primary",
+        included: true,
+        sourceArtifactId: "source:photo-1",
+      },
+      {
+        originalPageId: "add-1-page-1",
+        currentRunId: "run-add-1",
+        included: true,
+        sourceArtifactId: "source:add-1-photo-1",
+      },
+      {
+        originalPageId: "add-1-page-2",
+        currentRunId: "run-add-1",
+        included: false,
+        sourceArtifactId: "source:add-1-photo-2",
+      },
+      {
+        originalPageId: "add-2-page-1",
+        currentRunId: "run-add-2",
+        included: true,
+        sourceArtifactId: "source:add-2-photo-1",
+      },
+    ]);
+    expect(result.regenerationsUsed).toBe(0);
+    expect(result.replacementsUsed).toBe(0);
+  });
+
+  it("follows regeneration/replacement lineage on an added slot and skips expired page_addition runs", () => {
+    const primaryRun = {
+      ...run("run-primary", "2026-11-21T00:00:00Z", [page("page-1")]),
+      runKind: "primary",
+    };
+    const liveAddition = {
+      ...run("run-add-live", "2026-11-21T01:00:00Z", [
+        page("add-page-1", { photoId: "add-photo-1" }),
+      ]),
+      runKind: "page_addition",
+      parentRunId: "run-primary",
+      photos: [{ photoId: "add-photo-1", sourceArtifactId: "source:add-1" }],
+    };
+    const expiredAddition = {
+      ...run("run-add-expired", "2026-11-21T01:30:00Z", [
+        page("expired-add-page", { photoId: "expired-photo" }),
+      ]),
+      runKind: "page_addition",
+      parentRunId: "run-primary",
+      uploadExpired: true,
+    };
+    const regenOfAdded = {
+      ...run(
+        "run-regen-added",
+        "2026-11-21T02:00:00Z",
+        [
+          page("regen-add-page-1", {
+            replacesPageId: "add-page-1",
+            photoId: "regen-photo-1",
+            state: "approved",
+          }),
+        ],
+        "candidate_regeneration"
+      ),
+      runKind: "candidate_regeneration",
+      parentRunId: "run-add-live",
+      photos: [{ photoId: "regen-photo-1", sourceArtifactId: "source:add-1" }],
+    };
+
+    const result = reconcilePageSlots({
+      primaryRun,
+      otherRuns: [liveAddition, expiredAddition, regenOfAdded],
+    });
+    expect(result.slots).toHaveLength(2);
+    expect(result.slots[1]).toMatchObject({
+      originalPageId: "add-page-1",
+      included: true,
+      currentRunId: "run-regen-added",
+      currentPageId: "regen-add-page-1",
+      sourceArtifactId: "source:add-1",
+    });
+    expect(result.regenerationsUsed).toBe(1);
+    expect(result.replacementsUsed).toBe(0);
+  });
 });
 
 describe("canContinueReview", () => {
