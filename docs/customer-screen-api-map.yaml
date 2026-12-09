@@ -93,6 +93,21 @@ operationStatus:
     reactClient: connected
     hook: useAdminBookCosts (apps/web/hooks/use-admin-book-costs.js)
     details: Admin-gated (`ADMIN_ALLOWED_EMAILS`) per-book, per-run, and per-model estimated cost breakdown.
+  listAdminAlphaInvites:
+    worker: implemented
+    reactClient: connected
+    hook: useAdminAlphaInvites (apps/web/hooks/use-admin-alpha-invites.js)
+    details: Admin-gated (`ADMIN_ALLOWED_EMAILS`) list of D1-backed alpha invite emails plus `envAllowlistConfigured` flag.
+  addAdminAlphaInvite:
+    worker: implemented
+    reactClient: connected
+    hook: useAddAdminAlphaInvite (apps/web/hooks/use-admin-alpha-invites.js)
+    details: Admin-gated idempotent upsert of a normalized alpha invite email and optional note (max 120 chars).
+  removeAdminAlphaInvite:
+    worker: implemented
+    reactClient: connected
+    hook: useRemoveAdminAlphaInvite (apps/web/hooks/use-admin-alpha-invites.js)
+    details: Admin-gated deletion of an alpha invite email from D1 `alpha_invites`.
 integrationRules:
   networkOwner: Route-level integration hooks; do not issue fetch calls from presentational screen components.
   screenBoundary: Existing screen components receive data and callbacks as props; keep that contract while connecting API operations.
@@ -107,6 +122,7 @@ integrationRules:
     editions: [editions]
     order: [order, orderId]
     adminBookCosts: [admin, book-costs]
+    adminAlphaInvites: [admin, alpha-invites]
   invalidateAfterMutation:
     createBook: [[books]]
     updateBook: [[books], [book, bookId]]
@@ -116,6 +132,8 @@ integrationRules:
     reviewCandidate: [[books], [book-run, bookId, runId]]
     regeneratePage: [[books], [book-runs, bookId], [book-run, bookId, runId]]
     createOrder: [[books], [order, orderId]]
+    addAdminAlphaInvite: [[admin, alpha-invites]]
+    removeAdminAlphaInvite: [[admin, alpha-invites]]
 
 screens:
   - id: library
@@ -441,9 +459,20 @@ screens:
       - operationId: getAdminBookCosts
         hook: useAdminBookCosts
         when: Load per-book, per-run, and per-model estimated costs across all books (fails closed with 403 admin_access_required for non-admin accounts).
+      - operationId: listAdminAlphaInvites
+        hook: useAdminAlphaInvites
+        when: Load D1-backed alpha invite emails and `envAllowlistConfigured` once admin access is verified.
     actions:
       - event: Refresh cost breakdown
         operationId: getAdminBookCosts
+        nextScreen: admin-costs
+      - event: Add alpha invite
+        operationId: addAdminAlphaInvite
+        mutationHook: useAddAdminAlphaInvite
+        nextScreen: admin-costs
+      - event: Remove alpha invite
+        operationId: removeAdminAlphaInvite
+        mutationHook: useRemoveAdminAlphaInvite
         nextScreen: admin-costs
       - event: Return to My books
         operationId: listBooks

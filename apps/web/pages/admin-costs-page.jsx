@@ -3,6 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { AppShell } from "../app-shell.jsx";
 import { useAdminBookCosts } from "../hooks/use-admin-book-costs.js";
 import {
+  useAddAdminAlphaInvite,
+  useAdminAlphaInvites,
+  useRemoveAdminAlphaInvite,
+} from "../hooks/use-admin-alpha-invites.js";
+import {
   computeAverageCostMicros,
   formatBookLabel,
   formatBudgetUtilization,
@@ -179,6 +184,190 @@ function BookRunsPanel({ runs }) {
   );
 }
 
+function formatInviteError(error) {
+  if (!error) return null;
+  if (error.code === "invalid_email") {
+    return "Enter a valid email address.";
+  }
+  if (error.code === "invalid_note") {
+    return "Note must be 120 characters or fewer.";
+  }
+  if (error.code === "invite_not_found") {
+    return "That invite was already removed.";
+  }
+  return error.message || "Could not update alpha invites.";
+}
+
+function AlphaInvitesSection({ invitesQuery }) {
+  const [email, setEmail] = React.useState("");
+  const [note, setNote] = React.useState("");
+  const [formError, setFormError] = React.useState(null);
+  const [removingEmail, setRemovingEmail] = React.useState(null);
+
+  const addInvite = useAddAdminAlphaInvite();
+  const removeInvite = useRemoveAdminAlphaInvite();
+
+  const invites = invitesQuery.data?.invites ?? [];
+  const envAllowlistConfigured = Boolean(
+    invitesQuery.data?.envAllowlistConfigured
+  );
+
+  const handleSubmit = async event => {
+    event.preventDefault();
+    setFormError(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setFormError("Enter a valid email address.");
+      return;
+    }
+    try {
+      await addInvite.mutateAsync({
+        email: trimmedEmail,
+        note: note.trim() || undefined,
+      });
+      setEmail("");
+      setNote("");
+    } catch (err) {
+      setFormError(formatInviteError(err));
+    }
+  };
+
+  const handleRemove = async targetEmail => {
+    setFormError(null);
+    setRemovingEmail(targetEmail);
+    try {
+      await removeInvite.mutateAsync(targetEmail);
+    } catch (err) {
+      setFormError(formatInviteError(err));
+    } finally {
+      setRemovingEmail(null);
+    }
+  };
+
+  return (
+    <section className={styles.tableCard} aria-label="Alpha invites">
+      <div className={styles.tableHeader}>
+        <h2 className={styles.sectionTitle}>Alpha invites</h2>
+        <span className={styles.stripMeta}>
+          {invites.length} {invites.length === 1 ? "email" : "emails"} invited
+        </span>
+      </div>
+
+      {envAllowlistConfigured && (
+        <p className={styles.inviteSecretNote}>
+          Also allowing emails from the{" "}
+          <code className={styles.inlineCode}>ALPHA_ALLOWED_EMAILS</code>{" "}
+          secret.
+        </p>
+      )}
+
+      <form className={styles.inviteForm} onSubmit={handleSubmit} noValidate>
+        <input
+          type="email"
+          name="email"
+          className={styles.inviteInput}
+          placeholder="name@example.com"
+          aria-label="Email address"
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+          disabled={addInvite.isPending}
+          autoComplete="off"
+          required
+        />
+        <input
+          type="text"
+          name="note"
+          className={styles.inviteNoteInput}
+          placeholder="e.g. Sarah — Mia's mom"
+          aria-label="Optional note"
+          maxLength={120}
+          value={note}
+          onChange={e => setNote(e.target.value)}
+          disabled={addInvite.isPending}
+          autoComplete="off"
+        />
+        <button
+          type="submit"
+          className={styles.inviteAddBtn}
+          disabled={addInvite.isPending}
+        >
+          {addInvite.isPending ? "Adding…" : "Add invite"}
+        </button>
+      </form>
+
+      {formError && (
+        <p className={styles.inviteError} role="alert">
+          {formError}
+        </p>
+      )}
+
+      {invitesQuery.isLoading ? (
+        <div className={styles.emptyTable}>Loading alpha invites…</div>
+      ) : invitesQuery.isError ? (
+        <div className={styles.inviteError} role="alert">
+          {invitesQuery.error?.message || "Could not load alpha invites."}
+        </div>
+      ) : invites.length === 0 ? (
+        <div className={styles.emptyTable}>
+          No alpha invites added yet. Add an email above to grant alpha access.
+        </div>
+      ) : (
+        <div className={styles.tableScroll}>
+          <table className={styles.invitesTable}>
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Note</th>
+                <th>Invited</th>
+                <th className={styles.numCol}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invites.map(invite => {
+                const isRemoving = removingEmail === invite.email;
+                return (
+                  <tr key={invite.email} className={styles.inviteRow}>
+                    <td>
+                      <span className={styles.inviteEmail}>{invite.email}</span>
+                    </td>
+                    <td>
+                      {invite.note ? (
+                        <span className={styles.inviteNoteText}>
+                          {invite.note}
+                        </span>
+                      ) : (
+                        <span className={styles.mutedText}>—</span>
+                      )}
+                    </td>
+                    <td className={styles.dateCell}>
+                      <div>{formatShortDate(invite.createdAt)}</div>
+                      {invite.invitedBy && (
+                        <div className={styles.subMeta}>
+                          by {invite.invitedBy}
+                        </div>
+                      )}
+                    </td>
+                    <td className={styles.numCol}>
+                      <button
+                        type="button"
+                        className={styles.inviteRemoveBtn}
+                        onClick={() => handleRemove(invite.email)}
+                        disabled={isRemoving}
+                      >
+                        {isRemoving ? "Removing…" : "Remove"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function AdminCostsPage() {
   const { data, isLoading, isError, error, refetch, isFetching } =
     useAdminBookCosts();
@@ -199,6 +388,17 @@ export function AdminCostsPage() {
   const isAdminDenied =
     error?.code === "admin_access_required" ||
     (error?.status === 403 && error?.code !== "alpha_access_required");
+
+  const invitesQuery = useAdminAlphaInvites({
+    enabled: !isAdminDenied && Boolean(data),
+  });
+
+  const handleRefresh = () => {
+    refetch();
+    if (!isAdminDenied && data) {
+      invitesQuery.refetch();
+    }
+  };
 
   const summary = data?.summary ?? {
     totalBooks: 0,
@@ -247,10 +447,12 @@ export function AdminCostsPage() {
             <button
               type="button"
               className={styles.refreshBtn}
-              onClick={() => refetch()}
-              disabled={isFetching}
+              onClick={handleRefresh}
+              disabled={isFetching || invitesQuery.isFetching}
             >
-              {isFetching ? "Refreshing…" : "Refresh"}
+              {isFetching || invitesQuery.isFetching
+                ? "Refreshing…"
+                : "Refresh"}
             </button>
           )}
         </header>
@@ -523,6 +725,8 @@ export function AdminCostsPage() {
                 </div>
               )}
             </section>
+
+            <AlphaInvitesSection invitesQuery={invitesQuery} />
           </>
         )}
       </div>
