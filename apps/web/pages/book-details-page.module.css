@@ -105,6 +105,97 @@
   line-height: 1.4;
 }
 
+.styleFieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.styleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .styleGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.styleCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background-color 0.15s;
+
+  &:hover {
+    border-color: oklch(from var(--color-coral) l c h / 0.5);
+  }
+
+  &:has(:focus-visible) {
+    border-color: var(--color-coral);
+    box-shadow: 0 0 0 3px oklch(from var(--color-coral) l c h / 0.16);
+  }
+}
+
+.styleCardSelected {
+  border-color: var(--color-coral);
+  background: oklch(from var(--color-coral) l c h / 0.05);
+}
+
+.styleRadio {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+
+.styleCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.styleCardTitle {
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.styleCardBadge {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-coral);
+  background: oklch(from var(--color-coral) l c h / 0.12);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.styleCardDesc {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+}
+
 .errorMsg {
   font-family: var(--font-body);
   font-size: 14px;

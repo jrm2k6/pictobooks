@@ -6,6 +6,7 @@ import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useApiClient } from "../api-client.js";
 import { formatApiError } from "../alpha-limits.js";
 import { sha256Hex } from "../sha256.js";
+import { normalizeStylePackVersion } from "../style-packs.js";
 import styles from "./photo-selection-page.module.css";
 
 const ACCEPTED_TYPES = "image/jpeg,image/png,image/webp";
@@ -18,7 +19,10 @@ const MAX_BYTES = 26_214_400; // 25 MB per photo
  * each file to its returned uploadUrl, then navigates to /books/new/order.
  */
 export function PhotoSelectionPage() {
-  const { bookId } = useSearch({ strict: false });
+  const { bookId, stylePackVersion: rawStylePackVersion } = useSearch({
+    strict: false,
+  });
+  const stylePackVersion = normalizeStylePackVersion(rawStylePackVersion);
   const navigate = useNavigate();
   const api = useApiClient();
   const { mutateAsync: createBookRun } = useCreateBookRun();
@@ -80,6 +84,7 @@ export function PhotoSelectionPage() {
       const { runId, uploads } = await createBookRun({
         bookId,
         photos: photoInputs,
+        stylePackVersion,
       });
 
       // 3. Upload each file directly to its signed URL

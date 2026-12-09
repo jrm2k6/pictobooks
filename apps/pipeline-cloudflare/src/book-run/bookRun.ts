@@ -13,6 +13,10 @@ import {
   resolvePageConcurrency,
 } from "../domain/generationPolicy.js";
 import { calculateUsageCostMicros } from "../domain/rateCard.js";
+import {
+  buildGenerationPromptForStylePack,
+  shouldUseCanonicalReferencesForStylePack,
+} from "../domain/stylePacks.js";
 import { R2ArtifactStore } from "../storage/r2ArtifactStore.js";
 import {
   analyzeGeminiPhotoIntake,
@@ -741,32 +745,32 @@ export class ProductionBookRun {
     const normalizedArtifactId = `normalized:${page.page_id}`;
     const source = await this.artifacts.read(normalizedArtifactId);
     const sourceBytes = await source.object.arrayBuffer();
-    const refs = await this.loadCanonicalReferenceImages(
-      run.style_pack_version,
-      Math.max(0, 14 * 1024 * 1024 - sourceBytes.byteLength)
-    );
+    const refs = shouldUseCanonicalReferencesForStylePack(
+      run.style_pack_version
+    )
+      ? await this.loadCanonicalReferenceImages(
+          run.style_pack_version,
+          Math.max(0, 14 * 1024 * 1024 - sourceBytes.byteLength)
+        )
+      : [];
     const styleBible = await this.requireStyleBible(run.style_pack_version);
     const corrections = await this.loadGenerationFeedback(
       run.run_id,
       page.page_id,
       semanticAttempt
     );
-    const prompt = [
-      "Create a printable black-and-white coloring-book line illustration based on the source photo.",
-      "Preserve the main subject and recognizable traits. Use confident clean outlines, simple faces, large open coloring areas, and a restrained or empty background. Do not add captions, lettering, gray fills, hatching, frames, decorative textures, or tiny enclosed coloring zones.",
-      `Generate candidate variation ${slot + 1}; vary the composition slightly while preserving the same subject and style.`,
+    const prompt = buildGenerationPromptForStylePack(
+      run.style_pack_version,
+      slot,
       corrections
-        ? `CORRECTIONS FROM PRIOR JUDGE AND REVIEW\n${corrections}`
-        : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    );
     const result = await generateGeminiImage({
       apiKey: this.providerConfig.apiKey,
       model: run.model,
       prompt,
       source: { mimeType: source.record.mime_type, bytes: sourceBytes },
       styleBible,
+      stylePackVersion: run.style_pack_version,
       references: refs.map(ref => ({
         mimeType: ref.mimeType,
         bytes: ref.bytes,

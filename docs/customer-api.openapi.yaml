@@ -309,6 +309,11 @@ paths:
                     $ref: "#/components/schemas/PhotoUploadInput"
                 stylePackVersion:
                   type: string
+                  default: pictobook-preschool-v0.1
+                  description: >-
+                    Style pack for generated pages. Supported built-in values are
+                    `pictobook-preschool-v0.1` (ages 3-6, default) and
+                    `pictobook-elementary-v0.1` (ages 7-11).
                 costCeilingMicros:
                   type: integer
                   minimum: 0

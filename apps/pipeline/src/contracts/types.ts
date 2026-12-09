@@ -1,3 +1,5 @@
+import type { StylePackVersion } from "../style/stylePacks.js";
+
 export type PhotoStatus = "accepted" | "rejected" | "needs_review";
 
 export type RejectionReason =
@@ -98,7 +100,7 @@ export type FinalArtConstraints = {
   background: "white";
   allow_grayscale: false;
   allow_text: false;
-  complexity: "simple";
+  complexity: "simple" | "medium";
 };
 
 export type SubjectBrief = {
@@ -115,7 +117,7 @@ export type PageBrief = {
   page_id: string;
   photo_id: string;
   source_uri: string;
-  style_pack_version: "pictobook-preschool-v0.1";
+  style_pack_version: StylePackVersion;
   scene_summary: string;
   subject_briefs: SubjectBrief[];
   keep: string[];
@@ -140,7 +142,7 @@ export type GenerationRequest = {
   page_id: string;
   photo_id: string;
   attempt: number;
-  style_pack_version: "pictobook-preschool-v0.1";
+  style_pack_version: StylePackVersion;
   output: {
     format: "png";
     width_px: 2480;
@@ -332,7 +334,7 @@ export type PageQaResult = {
   candidate_id: string;
   page_brief_id: string;
   generated_image_uri: string;
-  style_pack_version: "pictobook-preschool-v0.1";
+  style_pack_version: StylePackVersion;
   status: "passed" | "failed" | "needs_review";
   overall_score?: number;
   scores: QaScore[];

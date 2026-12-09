@@ -18,12 +18,13 @@ import { runPagePipeline } from "./core/pagePipeline.js";
 import { deterministicIds, systemClock } from "./core/ports.js";
 import { selectGenerationStyleReferences } from "./style/generationReferences.js";
 import { loadCanonicalReferences } from "./style/styleJudge.js";
+import { getStylePack, type StylePackVersion } from "./style/stylePacks.js";
 
 export type PrototypeOptions = {
   input?: string;
   inputDir?: string;
   out: string;
-  style: "pictobook-preschool-v0.1";
+  style: StylePackVersion;
   provider: ProviderName;
   catalog?: string;
   resume?: boolean;
@@ -50,13 +51,15 @@ export const runPrototype = async (
   const invocationCwd = process.env.INIT_CWD ?? process.cwd();
   const outDir = resolve(invocationCwd, options.out);
   const inputPaths = await resolveInputs(options, invocationCwd);
-  const providers = createProviderBundle(options.provider);
+  const stylePack = getStylePack(options.style);
+  const providers = createProviderBundle(options.provider, options.style);
   const catalogRoot = options.catalog
     ? resolve(invocationCwd, options.catalog)
     : undefined;
-  const canonicalReferences = catalogRoot
-    ? await loadCanonicalReferences(catalogRoot, options.style)
-    : [];
+  const canonicalReferences =
+    catalogRoot && stylePack.useCanonicalReferencesForGeneration
+      ? await loadCanonicalReferences(catalogRoot, options.style)
+      : [];
   const generationStyleReferences =
     selectGenerationStyleReferences(canonicalReferences);
   const styleReferenceUris = generationStyleReferences.map(reference =>
@@ -96,7 +99,7 @@ export const runPrototype = async (
     resumed_at: options.resume ? startedAt : undefined,
   });
 
-  await snapshotStyleBible(outDir, logger);
+  await snapshotStyleBible(outDir, options.style, logger);
 
   const photoResults: PhotoRunResult[] = [];
 
@@ -124,6 +127,7 @@ export const runPrototype = async (
       photoDir,
       candidateDir,
       providers,
+      stylePackVersion: options.style,
       styleReferenceUris,
       logger,
     });
@@ -172,6 +176,7 @@ export const runPhoto = async ({
   photoDir,
   candidateDir,
   providers,
+  stylePackVersion = "pictobook-preschool-v0.1",
   styleReferenceUris,
   logger,
 }: {
@@ -180,6 +185,7 @@ export const runPhoto = async ({
   photoDir: string;
   candidateDir: string;
   providers: ReturnType<typeof createProviderBundle>;
+  stylePackVersion?: StylePackVersion;
   styleReferenceUris: string[];
   logger: Logger;
 }): Promise<PhotoRunResult> => {
@@ -192,6 +198,7 @@ export const runPhoto = async ({
   const result = await runPagePipeline({
     photoId,
     sourceUri: pathToFileURL(inputPath).toString(),
+    stylePackVersion,
     styleReferenceUris,
     providerConfig: providers.config,
     visionProvider: providers.visionProvider,
@@ -223,12 +230,16 @@ export const runPhoto = async ({
   };
 };
 
-const snapshotStyleBible = async (outDir: string, logger: Logger) => {
+const snapshotStyleBible = async (
+  outDir: string,
+  stylePackVersion: StylePackVersion,
+  logger: Logger
+) => {
   const invocationCwd = process.env.INIT_CWD ?? process.cwd();
+  const stylePack = getStylePack(stylePackVersion);
   const styleBiblePath = resolve(
     invocationCwd,
-    "docs",
-    "pictobook-preschool-style-bible.md"
+    stylePack.styleBibleRelativePath
   );
 
   try {
@@ -240,7 +251,7 @@ const snapshotStyleBible = async (outDir: string, logger: Logger) => {
   } catch {
     await writeText(
       join(outDir, "style-bible.snapshot.md"),
-      "# Pictobook Preschool Style Bible\n\nSnapshot unavailable.\n"
+      `# ${stylePackVersion} Style Bible\n\nSnapshot unavailable.\n`
     );
     logger.warn("Style bible snapshot unavailable", {
       expected: styleBiblePath,

@@ -4,6 +4,10 @@ import { WizardShell } from "./wizard-shell.jsx";
 import { useCreateBook } from "../hooks/use-create-book.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { formatApiError } from "../alpha-limits.js";
+import {
+  DEFAULT_STYLE_PACK_VERSION,
+  STYLE_PACK_OPTIONS,
+} from "../style-packs.js";
 import styles from "./book-details-page.module.css";
 
 /**
@@ -20,6 +24,7 @@ export function BookDetailsPage() {
   const [form, setForm] = useState({
     childName: "",
     title: "",
+    stylePackVersion: DEFAULT_STYLE_PACK_VERSION,
   });
 
   function update(patch) {
@@ -33,7 +38,10 @@ export function BookDetailsPage() {
         title: form.title || undefined,
         childName: form.childName || undefined,
       });
-      navigate({ to: "/books/new/photos", search: { bookId } });
+      navigate({
+        to: "/books/new/photos",
+        search: { bookId, stylePackVersion: form.stylePackVersion },
+      });
     } catch {
       // Surfaced via mutation error state
     }
@@ -87,6 +95,43 @@ export function BookDetailsPage() {
             You can edit the title before ordering.
           </span>
         </div>
+
+        <fieldset className={styles.styleFieldset}>
+          <legend className={styles.label}>Coloring style</legend>
+          <div className={styles.styleGrid}>
+            {STYLE_PACK_OPTIONS.map(option => {
+              const selected = form.stylePackVersion === option.version;
+              return (
+                <label
+                  key={option.version}
+                  className={`${styles.styleCard} ${selected ? styles.styleCardSelected : ""}`}
+                >
+                  <input
+                    type="radio"
+                    name="stylePackVersion"
+                    value={option.version}
+                    checked={selected}
+                    onChange={() =>
+                      update({ stylePackVersion: option.version })
+                    }
+                    className={styles.styleRadio}
+                  />
+                  <span className={styles.styleCardHeader}>
+                    <span className={styles.styleCardTitle}>
+                      {option.label}
+                    </span>
+                    <span className={styles.styleCardBadge}>
+                      {option.ageRange}
+                    </span>
+                  </span>
+                  <span className={styles.styleCardDesc}>
+                    {option.description}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
         {error && (
           <p className={styles.errorMsg} role="alert">

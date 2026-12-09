@@ -4,6 +4,7 @@ import { createGeminiImageProvider } from "../providers/image/geminiImageProvide
 import type { VisionProvider } from "../providers/vision/VisionProvider.js";
 import { createGeminiVisionProvider } from "../providers/vision/geminiVisionProvider.js";
 import { mockVisionProvider } from "../providers/vision/mockVisionProvider.js";
+import { getStylePack, type StylePackVersion } from "../style/stylePacks.js";
 
 export type ProviderName =
   | "mock"
@@ -43,7 +44,10 @@ export const isProviderName = (value: string): value is ProviderName =>
 export const providerNameFromEnv = (): ProviderName =>
   providerNameOrDefault(process.env.PICTOBOOK_PIPELINE_PROVIDER, "mock");
 
-export const createProviderBundle = (name: ProviderName): ProviderBundle => {
+export const createProviderBundle = (
+  name: ProviderName,
+  stylePackVersion: StylePackVersion = "pictobook-preschool-v0.1"
+): ProviderBundle => {
   if (name === "mock") {
     return {
       config: {
@@ -58,9 +62,10 @@ export const createProviderBundle = (name: ProviderName): ProviderBundle => {
 
   if (name === "gemini") {
     assertProviderEnv(name);
+    const stylePack = getStylePack(stylePackVersion);
     const visionModel = process.env.GEMINI_VISION_MODEL ?? "gemini-3.8-flash";
     const imageModel =
-      process.env.GEMINI_IMAGE_MODEL ?? "gemini-nano-banana-2.1";
+      process.env.GEMINI_IMAGE_MODEL ?? stylePack.defaultGeminiImageModel;
     return {
       config: {
         name,

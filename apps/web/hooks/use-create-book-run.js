@@ -18,7 +18,11 @@ export function useCreateBookRun() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ bookId, photos }) => api.createBookRun(bookId, { photos }),
+    mutationFn: ({ bookId, photos, stylePackVersion }) =>
+      api.createBookRun(bookId, {
+        photos,
+        ...(stylePackVersion ? { stylePackVersion } : {}),
+      }),
     onSuccess: data => {
       queryClient.invalidateQueries({ queryKey: ["books"] });
       queryClient.invalidateQueries({ queryKey: ["book-runs", data.bookId] });

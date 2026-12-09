@@ -3,7 +3,7 @@ import type {
   PhotoAnalysis,
   SubjectBrief,
 } from "../contracts/types.js";
-import { STYLE_PACK_VERSION } from "../style/pictobookPreschoolV01.js";
+import { getStylePack, type StylePackVersion } from "../style/stylePacks.js";
 
 const subjectToBrief = (
   subject: NonNullable<PhotoAnalysis["subjects"]>[number]
@@ -28,11 +28,15 @@ const subjectToBrief = (
   return brief;
 };
 
-export const createPageBrief = (analysis: PhotoAnalysis): PageBrief => {
+export const createPageBrief = (
+  analysis: PhotoAnalysis,
+  stylePackVersion: StylePackVersion = "pictobook-preschool-v0.1"
+): PageBrief => {
   if (analysis.status !== "accepted") {
     throw new Error(`Cannot create PageBrief for ${analysis.status} photo`);
   }
 
+  const stylePack = getStylePack(stylePackVersion);
   const pageId = analysis.photo_id.replace(/^photo_/, "page_");
   const subjects = analysis.subjects ?? [];
   const subjectBriefs = subjects
@@ -50,7 +54,7 @@ export const createPageBrief = (analysis: PhotoAnalysis): PageBrief => {
     page_id: pageId,
     photo_id: analysis.photo_id,
     source_uri: analysis.source_uri,
-    style_pack_version: STYLE_PACK_VERSION,
+    style_pack_version: stylePack.version,
     scene_summary: analysis.scene_summary ?? "simple family photo scene",
     subject_briefs: subjectBriefs,
     keep: analysis.keep ?? [],
@@ -66,14 +70,14 @@ export const createPageBrief = (analysis: PhotoAnalysis): PageBrief => {
       background: "white",
       allow_grayscale: false,
       allow_text: false,
-      complexity: "simple",
+      complexity: stylePack.briefComplexity,
     },
     final_brief: [
-      `Create a simple coloring-book page showing ${analysis.scene_summary}.`,
+      `Create a coloring-book page showing ${analysis.scene_summary}.`,
       subjectSentence ? `Subjects: ${subjectSentence}.` : undefined,
       keepSentence ? `Keep: ${keepSentence}.` : undefined,
       removeSentence ? `Remove: ${removeSentence}.` : undefined,
-      "Reinterpret the photo cleanly with sparse background and large closed shapes.",
+      stylePack.briefClosingLine,
     ]
       .filter(Boolean)
       .join(" "),

@@ -113,11 +113,15 @@ for the route and security contracts.
 ## WP8 Gemini image generation and Style QA
 
 Production book runs use Nano Banana 2.1 (`gemini-nano-banana-2.1`) for
-candidate images and a Gemini Flash vision model (`GEMINI_VISION_MODEL`,
-defaulting to `gemini-3.8-flash`) for photo intake and Style QA. The Worker first
-normalizes the source photo to PNG, then provides the image provider with the
-source, the style bible stored in R2, and up to two approved canonical
-references. Gemini Style QA scores line weight, facial vocabulary, detail
+preschool (`pictobook-preschool-v0.1`) candidate images, Nano Banana 3
+(`gemini-nano-banana-3`) for elementary (`pictobook-elementary-v0.1`) candidate
+images, and a Gemini Flash vision model (`GEMINI_VISION_MODEL`, defaulting to
+`gemini-3.8-flash`) for photo intake and Style QA. The Worker first normalizes
+the source photo to PNG, then provides the image provider with the source, the
+style bible stored in R2 (`style-packs/<stylePackVersion>/style-bible.md`), and
+— for preschool runs — up to two approved canonical references (elementary runs
+generate prompt-only). Gemini Style QA scores line weight, facial vocabulary,
+detail
 density, proportions, background restraint, and coloring-area size. Failed
 scores produce findings and a correction prompt that are passed into bounded
 automatic repair attempts.

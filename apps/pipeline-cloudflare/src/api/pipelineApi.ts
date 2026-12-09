@@ -1,4 +1,5 @@
 import { objectKeys } from "../domain/objectKeys.js";
+import { resolveImageModelForStylePack } from "../domain/stylePacks.js";
 import type { BookRunKind } from "../domain/records.js";
 import {
   DEFAULT_INITIAL_CANDIDATE_COUNT,
@@ -1025,7 +1026,11 @@ export class PipelineApi {
             .bind(
               runId,
               this.generation.provider,
-              this.generation.model,
+              resolveImageModelForStylePack(
+                stylePackVersion,
+                this.generation.provider,
+                this.generation.model
+              ),
               this.generation.styleJudgeModel,
               this.generation.candidateCostMicros,
               this.generation.styleJudgeCostMicros,
@@ -1212,7 +1217,11 @@ export class PipelineApi {
             .bind(
               childRunId,
               this.generation.provider,
-              this.generation.model,
+              resolveImageModelForStylePack(
+                primaryRun.style_pack_version,
+                this.generation.provider,
+                this.generation.model
+              ),
               this.generation.styleJudgeModel,
               this.generation.candidateCostMicros,
               this.generation.styleJudgeCostMicros,
@@ -2036,7 +2045,11 @@ export class PipelineApi {
           .bind(
             runId,
             this.generation.provider,
-            this.generation.model,
+            resolveImageModelForStylePack(
+              source.style_pack_version,
+              this.generation.provider,
+              this.generation.model
+            ),
             this.generation.styleJudgeModel,
             this.generation.candidateCostMicros,
             this.generation.styleJudgeCostMicros,
@@ -2183,7 +2196,11 @@ export class PipelineApi {
             .bind(
               runId,
               this.generation.provider,
-              this.generation.model,
+              resolveImageModelForStylePack(
+                source.style_pack_version,
+                this.generation.provider,
+                this.generation.model
+              ),
               this.generation.styleJudgeModel,
               this.generation.candidateCostMicros,
               this.generation.styleJudgeCostMicros,
