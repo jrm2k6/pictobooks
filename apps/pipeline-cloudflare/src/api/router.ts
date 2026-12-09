@@ -2,6 +2,7 @@ import {
   AuthenticationError,
   JwtAuthenticator,
   SessionAuthenticator,
+  type Principal,
 } from "./auth.js";
 import {
   ApiProblem,
@@ -73,24 +74,53 @@ export const handleApiRequest = async (
       : await new JwtAuthenticator(env.CLERK_JWKS_URL).authenticate(request);
     const alphaAllowedUserIds = parseAllowlist(env.ALPHA_ALLOWED_USER_IDS);
     const alphaAllowedEmails = parseEmailAllowlist(env.ALPHA_ALLOWED_EMAILS);
-    if (alphaAllowedUserIds.size > 0 || alphaAllowedEmails.size > 0) {
-      const allowedById = alphaAllowedUserIds.has(principal.userId);
-      const allowedByEmail =
-        principal.email !== undefined &&
-        alphaAllowedEmails.has(principal.email);
-      if (!allowedById && !allowedByEmail) {
-        throw new ApiProblem(403, "alpha_access_required");
-      }
-    }
+    const envAlphaAllowlistConfigured =
+      alphaAllowedUserIds.size > 0 || alphaAllowedEmails.size > 0;
+    const adminAllowedEmails = parseEmailAllowlist(env.ADMIN_ALLOWED_EMAILS);
+    const principalEmail = principal.email?.trim().toLowerCase();
+    const isAdmin =
+      adminAllowedEmails.size > 0 &&
+      principalEmail !== undefined &&
+      adminAllowedEmails.has(principalEmail);
+
     if (url.pathname.startsWith("/v1/admin/")) {
-      const adminAllowedEmails = parseEmailAllowlist(env.ADMIN_ALLOWED_EMAILS);
-      const principalEmail = principal.email?.trim().toLowerCase();
-      if (
-        adminAllowedEmails.size === 0 ||
-        !principalEmail ||
-        !adminAllowedEmails.has(principalEmail)
-      ) {
+      if (!isAdmin) {
         throw new ApiProblem(403, "admin_access_required");
+      }
+    } else if (!isAdmin) {
+      if (envAlphaAllowlistConfigured) {
+        const allowedById = alphaAllowedUserIds.has(principal.userId);
+        const allowedByEmail =
+          principalEmail !== undefined &&
+          alphaAllowedEmails.has(principalEmail);
+        if (!allowedById && !allowedByEmail) {
+          const invited = principalEmail
+            ? await env.PIPELINE_DB.prepare(
+                "SELECT 1 FROM alpha_invites WHERE email = ?"
+              )
+                .bind(principalEmail)
+                .first()
+            : null;
+          if (!invited) {
+            throw new ApiProblem(403, "alpha_access_required");
+          }
+        }
+      } else {
+        const hasInvites = await env.PIPELINE_DB.prepare(
+          "SELECT 1 FROM alpha_invites LIMIT 1"
+        ).first();
+        if (hasInvites) {
+          const invited = principalEmail
+            ? await env.PIPELINE_DB.prepare(
+                "SELECT 1 FROM alpha_invites WHERE email = ?"
+              )
+                .bind(principalEmail)
+                .first()
+            : null;
+          if (!invited) {
+            throw new ApiProblem(403, "alpha_access_required");
+          }
+        }
       }
     }
     const printablePdfEnabled = env.PRINTABLE_PDF_ENABLED === "true";
@@ -132,7 +162,13 @@ export const handleApiRequest = async (
       printablePdfEnabled,
       parsePositiveInteger(env.MAX_BOOKS_PER_USER)
     );
-    const response = await route(request, url, principal, api);
+    const response = await route(
+      request,
+      url,
+      principal,
+      api,
+      envAlphaAllowlistConfigured
+    );
     if (response instanceof Response) return addCors(response, cors);
     return addCors(
       Response.json(response.body, { status: response.status }),
@@ -160,8 +196,9 @@ export const handleApiRequest = async (
 const route = async (
   request: Request,
   url: URL,
-  principal: { userId: string; sessionId: string },
-  api: PipelineApi
+  principal: Principal,
+  api: PipelineApi,
+  envAlphaAllowlistConfigured: boolean
 ): Promise<ApiResponse | Response> => {
   if (request.method === "GET" && url.pathname === "/v1/pipeline-config") {
     return api.getPipelineConfig();
@@ -169,6 +206,22 @@ const route = async (
 
   if (request.method === "GET" && url.pathname === "/v1/admin/books/costs") {
     return api.getAdminBookCosts();
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/admin/alpha-invites") {
+    return api.listAdminAlphaInvites(envAlphaAllowlistConfigured);
+  }
+
+  if (request.method === "POST" && url.pathname === "/v1/admin/alpha-invites") {
+    const body = await readJson<{ email?: unknown; note?: unknown }>(request);
+    return api.addAdminAlphaInvite(principal, body);
+  }
+
+  const alphaInviteDelete = url.pathname.match(
+    /^\/v1\/admin\/alpha-invites\/([^/]+)$/
+  );
+  if (request.method === "DELETE" && alphaInviteDelete) {
+    return api.removeAdminAlphaInvite(decodePathValue(alphaInviteDelete[1]));
   }
 
   if (request.method === "GET" && url.pathname === "/v1/catalog/editions") {

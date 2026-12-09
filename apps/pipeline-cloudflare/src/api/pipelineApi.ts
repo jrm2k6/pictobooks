@@ -447,6 +447,91 @@ export class PipelineApi {
     };
   }
 
+  async listAdminAlphaInvites(
+    envAllowlistConfigured: boolean
+  ): Promise<ApiResponse> {
+    const result = await this.database
+      .prepare(
+        `SELECT email, note, invited_by, created_at
+         FROM alpha_invites
+         ORDER BY created_at DESC, rowid DESC`
+      )
+      .all<{
+        email: string;
+        note: string | null;
+        invited_by: string;
+        created_at: string;
+      }>();
+
+    return {
+      status: 200,
+      body: {
+        invites: result.results.map(row => ({
+          email: row.email,
+          note: row.note,
+          invitedBy: row.invited_by,
+          createdAt: row.created_at,
+        })),
+        envAllowlistConfigured,
+      },
+    };
+  }
+
+  async addAdminAlphaInvite(
+    principal: Principal,
+    input: { email?: unknown; note?: unknown }
+  ): Promise<ApiResponse> {
+    const email = normalizeInviteEmail(input.email);
+    const note = normalizeInviteNote(input.note);
+    const invitedBy = principal.email?.trim().toLowerCase() || principal.userId;
+    const createdAt = this.isoNow();
+
+    await this.database
+      .prepare(
+        `INSERT INTO alpha_invites (email, note, invited_by, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET
+           note = excluded.note,
+           invited_by = excluded.invited_by,
+           created_at = excluded.created_at`
+      )
+      .bind(email, note, invitedBy, createdAt)
+      .run();
+
+    return {
+      status: 201,
+      body: {
+        invite: {
+          email,
+          note,
+          invitedBy,
+          createdAt,
+        },
+      },
+    };
+  }
+
+  async removeAdminAlphaInvite(rawEmail: string): Promise<ApiResponse> {
+    const email = rawEmail.trim().toLowerCase();
+    if (!email) {
+      throw new ApiProblem(404, "invite_not_found");
+    }
+    const result = await this.database
+      .prepare(`DELETE FROM alpha_invites WHERE email = ?`)
+      .bind(email)
+      .run();
+    if ((result.meta.changes ?? 0) === 0) {
+      throw new ApiProblem(404, "invite_not_found");
+    }
+    return {
+      status: 200,
+      body: {
+        deleted: true,
+        email,
+      },
+    };
+  }
+
   createBook(
     principal: Principal,
     key: string,
@@ -2827,6 +2912,35 @@ const normalizeNotes = (notes: string | undefined): string | null => {
   if (notes === undefined || notes.trim() === "") return null;
   if (notes.length > 2_000) throw new ApiProblem(400, "notes_too_long");
   return notes.trim();
+};
+
+const BASIC_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const normalizeInviteEmail = (value: unknown): string => {
+  if (typeof value !== "string") {
+    throw new ApiProblem(400, "invalid_email");
+  }
+  const normalized = value.trim().toLowerCase();
+  if (
+    normalized.length === 0 ||
+    normalized.length > 254 ||
+    !BASIC_EMAIL_PATTERN.test(normalized)
+  ) {
+    throw new ApiProblem(400, "invalid_email");
+  }
+  return normalized;
+};
+
+const normalizeInviteNote = (value: unknown): string | null => {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new ApiProblem(400, "invalid_note");
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > 120) {
+    throw new ApiProblem(400, "invalid_note");
+  }
+  return trimmed.length > 0 ? trimmed : null;
 };
 
 const isReviewDecision = (

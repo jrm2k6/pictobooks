@@ -2,10 +2,18 @@ import React, { useEffect } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useBookRun } from "../hooks/use-book-run.js";
+import { computeRunProgress } from "./processing-progress.js";
 import styles from "./processing-page.module.css";
 
 const TERMINAL_COMPLETE = new Set(["completed", "partially_completed"]);
 const TERMINAL_FAILED = new Set(["failed", "cancelled"]);
+
+const TONE_CLASS = {
+  queued: styles.toneQueued,
+  active: styles.toneActive,
+  done: styles.toneDone,
+  attention: styles.toneAttention,
+};
 
 /**
  * Step 4 of 4 — Processing.
@@ -27,10 +35,21 @@ export function ProcessingPage() {
     }
   }, [run?.status]);
 
-  const totalPages = run?.totalPageCount ?? 0;
-  const readyPages = run?.readyPageCount ?? 0;
-  const progress = totalPages > 0 ? readyPages / totalPages : 0;
+  const {
+    totalPages,
+    completedCount,
+    attentionCount,
+    weightedProgress,
+    summaryText,
+    pages,
+  } = computeRunProgress(run);
+  const progressPercent = Math.round(weightedProgress * 100);
   const isFailed = run ? TERMINAL_FAILED.has(run.status) : false;
+
+  const footerCopy =
+    attentionCount > 0
+      ? "We’ll take you to review as soon as all pages finish — you can swap any flagged photos there."
+      : "We’ll take you to review as soon as all pages finish.";
 
   return (
     <WizardShell step={4}>
@@ -68,29 +87,30 @@ export function ProcessingPage() {
           <div
             className={styles.progressSummary}
             role="group"
-            aria-label={`${readyPages} of ${totalPages || "?"} pages created`}
+            aria-label={`${completedCount} of ${totalPages || "?"} pages finished`}
           >
             <div className={styles.progressCount}>
-              {readyPages}
+              {completedCount}
               <span className={styles.progressTotal}>
                 {" "}
                 / {totalPages || "…"}
               </span>
             </div>
             <div className={styles.progressInfo}>
-              <strong>Pages created</strong>
-              <small>Your photos stay attached to the right page.</small>
+              <strong>Pages finished</strong>
+              <small aria-live="polite">{summaryText}</small>
               <div
                 className={styles.progressTrack}
                 role="progressbar"
                 aria-label="Book creation progress"
                 aria-valuemin={0}
-                aria-valuemax={totalPages || undefined}
-                aria-valuenow={totalPages ? readyPages : undefined}
+                aria-valuemax={100}
+                aria-valuenow={totalPages ? progressPercent : undefined}
+                aria-valuetext={summaryText}
               >
                 <div
                   className={styles.progressFill}
-                  style={{ transform: `scaleX(${progress})` }}
+                  style={{ transform: `scaleX(${weightedProgress})` }}
                 />
               </div>
             </div>
@@ -99,6 +119,25 @@ export function ProcessingPage() {
               In progress
             </span>
           </div>
+
+          {pages.length > 0 && (
+            <ul className={styles.pageGrid} aria-label="Per-page progress">
+              {pages.map(page => (
+                <li
+                  key={page.pageId}
+                  className={`${styles.pageChip} ${TONE_CLASS[page.tone] ?? styles.toneQueued}`}
+                >
+                  <span className={styles.pageChipNumber}>
+                    Page {page.pageNumber}
+                  </span>
+                  <span className={styles.pageChipStage}>
+                    <span className={styles.pageChipDot} aria-hidden="true" />
+                    <span className={styles.pageChipLabel}>{page.label}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
 
           <div className={styles.callout} role="status">
             <span className={styles.calloutIcon} aria-hidden="true">
@@ -111,9 +150,7 @@ export function ProcessingPage() {
           </div>
 
           <div className={styles.footer}>
-            <span className={styles.footerNote}>
-              About 3 minutes remaining · we'll redirect you when done
-            </span>
+            <span className={styles.footerNote}>{footerCopy}</span>
             <button
               type="button"
               className={styles.secondaryBtn}

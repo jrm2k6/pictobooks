@@ -546,6 +546,144 @@
   opacity: 0.4;
 }
 
+.inviteSecretNote {
+  margin: -4px 0 14px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.inviteForm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.inviteInput,
+.inviteNoteInput {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  min-width: 0;
+}
+
+.inviteInput {
+  flex: 1.2 1 220px;
+}
+
+.inviteNoteInput {
+  flex: 1.5 1 240px;
+}
+
+.inviteInput:focus,
+.inviteNoteInput:focus {
+  outline: none;
+  border-color: var(--color-navy);
+  background: var(--color-surface);
+}
+
+.inviteAddBtn {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: var(--color-coral);
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.inviteAddBtn:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.inviteAddBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.inviteError {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #9b1c1c;
+}
+
+.invitesTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.invitesTable th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.invitesTable td {
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.invitesTable tr:last-child td {
+  border-bottom: none;
+}
+
+.inviteRow:hover {
+  background: var(--color-bg);
+}
+
+.inviteEmail {
+  font-weight: 600;
+  color: var(--color-navy);
+  word-break: break-word;
+}
+
+.inviteNoteText {
+  color: var(--color-text);
+  word-break: break-word;
+}
+
+.inviteRemoveBtn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: #9b1c1c;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.inviteRemoveBtn:hover:not(:disabled) {
+  border-color: #9b1c1c;
+  background: #fde8e8;
+}
+
+.inviteRemoveBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 @media (max-width: 820px) {
   .kpiGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -553,5 +691,9 @@
 
   .detailRow td {
     padding-left: 12px;
+  }
+
+  .inviteAddBtn {
+    width: 100%;
   }
 }

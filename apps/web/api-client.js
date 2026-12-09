@@ -135,6 +135,26 @@ export function useApiClient() {
     /** GET /v1/admin/books/costs → AdminBookCostsResponse (admin-gated) */
     getAdminBookCosts: () => request("GET", "/v1/admin/books/costs"),
 
+    /** GET /v1/admin/alpha-invites → { invites, envAllowlistConfigured } (admin-gated) */
+    listAdminAlphaInvites: () => request("GET", "/v1/admin/alpha-invites"),
+
+    /** POST /v1/admin/alpha-invites → { invite } (admin-gated) */
+    addAdminAlphaInvite: ({ email, note }) =>
+      request("POST", "/v1/admin/alpha-invites", {
+        body: { email, ...(note !== undefined ? { note } : {}) },
+        withIdempotency: true,
+      }),
+
+    /** DELETE /v1/admin/alpha-invites/:email → { deleted: true, email } (admin-gated) */
+    removeAdminAlphaInvite: email =>
+      request(
+        "DELETE",
+        `/v1/admin/alpha-invites/${encodeURIComponent(email)}`,
+        {
+          withIdempotency: true,
+        }
+      ),
+
     /** GET /v1/books → { books: BookSummary[] } */
     listBooks: () => request("GET", "/v1/books"),
 
