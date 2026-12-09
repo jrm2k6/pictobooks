@@ -92,13 +92,7 @@
   background: var(--color-coral);
   border-radius: var(--radius-pill);
   transform-origin: left center;
-  transition: transform 250ms cubic-bezier(0.77, 0, 0.175, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .progressFill {
-    transition: none;
-  }
+  transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .statusPill {
@@ -121,6 +115,146 @@
   height: 7px;
   border-radius: 50%;
   background: var(--color-coral);
+  animation: pulseDot 1.6s ease-in-out infinite;
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+/* ── Per-page status grid ─────────────────────────────────────────────── */
+
+.pageGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 399px) {
+  .pageGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pageChip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  transition:
+    border-color 200ms ease,
+    background-color 200ms ease;
+}
+
+.pageChipNumber {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.2;
+}
+
+.pageChipStage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pageChipDot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.pageChipLabel {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toneQueued {
+  background: var(--color-bg);
+  border-color: var(--color-border);
+}
+
+.toneQueued .pageChipDot {
+  background: var(--color-text-muted);
+}
+
+.toneQueued .pageChipLabel {
+  color: var(--color-text-muted);
+}
+
+.toneActive {
+  background: oklch(from var(--color-coral) l c h / 0.06);
+  border-color: oklch(from var(--color-coral) l c h / 0.35);
+}
+
+.toneActive .pageChipDot {
+  background: var(--color-coral);
+  animation: pulseDot 1.4s ease-in-out infinite;
+}
+
+.toneActive .pageChipLabel {
+  color: var(--color-text);
+}
+
+.toneDone {
+  background: oklch(0.6 0.14 148 / 0.07);
+  border-color: oklch(0.6 0.14 148 / 0.35);
+}
+
+.toneDone .pageChipDot {
+  background: oklch(0.56 0.15 148);
+}
+
+.toneDone .pageChipLabel {
+  color: oklch(0.38 0.1 148);
+}
+
+.toneAttention {
+  background: oklch(from var(--color-gold) l c h / 0.16);
+  border-color: oklch(from var(--color-gold) l c h / 0.65);
+}
+
+.toneAttention .pageChipDot {
+  background: oklch(0.72 0.16 78);
+}
+
+.toneAttention .pageChipLabel {
+  color: oklch(0.42 0.1 72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressFill,
+  .pageChip {
+    transition: none;
+  }
+
+  .statusDot,
+  .toneActive .pageChipDot {
+    animation: none;
+  }
 }
 
 /* ── Callout ──────────────────────────────────────────────────────────── */
