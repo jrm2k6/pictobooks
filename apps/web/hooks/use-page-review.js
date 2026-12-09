@@ -27,6 +27,34 @@ export async function replacePhotoSequence({
   await api.startBookRun(bookId, runId);
 }
 
+/** Plain async function, no React — hashes, registers, uploads, and starts a page_addition run. */
+export async function addPhotosSequence({
+  api,
+  bookId,
+  primaryRunId,
+  files,
+  sha256Hex: hashFn,
+}) {
+  const hashes = await Promise.all(files.map(file => hashFn(file)));
+  const { runId, uploadIntents } = await api.addBookRunPages(
+    bookId,
+    primaryRunId,
+    {
+      photos: files.map((file, index) => ({
+        contentType: file.type,
+        byteSize: file.size,
+        sha256: hashes[index],
+      })),
+    }
+  );
+  await Promise.all(
+    uploadIntents.map((intent, index) =>
+      api.uploadPhoto(intent.uploadUrl, intent.requiredHeaders, files[index])
+    )
+  );
+  await api.startBookRun(bookId, runId);
+}
+
 export function usePageReview(bookId, primaryRunId) {
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -114,6 +142,12 @@ export function usePageReview(bookId, primaryRunId) {
     onSettled: invalidate,
   });
 
+  const addPhotosMutation = useMutation({
+    mutationFn: files =>
+      addPhotosSequence({ api, bookId, primaryRunId, files, sha256Hex }),
+    onSettled: invalidate,
+  });
+
   const canContinue = canContinueReview(slots);
   const readyPageIds = new Set(readyApprovals.map(target => target.pageId));
   const unresolvedBulkFailures =
@@ -142,6 +176,8 @@ export function usePageReview(bookId, primaryRunId) {
     tryAgain: pageId => tryAgainMutation.mutateAsync(pageId),
     replacePhoto: (pageId, file) =>
       replaceMutation.mutateAsync({ pageId, file }),
+    addPhotos: files => addPhotosMutation.mutateAsync(files),
+    isAddingPhotos: addPhotosMutation.isPending,
   };
 }
 

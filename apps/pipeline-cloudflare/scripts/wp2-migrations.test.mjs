@@ -125,7 +125,9 @@ try {
   execute(
     emptyState,
     `INSERT INTO books (book_id, owner_id, status, created_at, updated_at) VALUES ('book_1','owner_1','processing','${now}','${now}');
-     INSERT INTO book_runs VALUES ('run_1','book_1','running','pictobook-preschool-v0.1',100,0,'${now}','${now}',NULL);
+     INSERT INTO book_runs
+       (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+       VALUES ('run_1','book_1','running','pictobook-preschool-v0.1',100,0,'${now}','${now}',NULL);
      INSERT INTO photos VALUES ('photo_1','run_1',1,NULL,'accepted','${now}');
      INSERT INTO pages
        (page_id,run_id,photo_id,state,initial_candidate_count,repair_round_count,approved_candidate_id,approval_source,terminal_reason,created_at,updated_at)

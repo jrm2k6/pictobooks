@@ -90,6 +90,11 @@ export function sanitizeWinAnsi(
 
 type PageRow = {
   run_id: string;
+  run_kind: string;
+  parent_run_id: string | null;
+  run_created_at: string;
+  run_order: number;
+  photo_ordinal: number | null;
   book_title: string | null;
   book_child_name: string | null;
   book_cover_page_id: string | null;
@@ -175,11 +180,12 @@ export async function createPrintablePdf(
          FROM book_runs r
          JOIN books b ON b.book_id = r.book_id
          WHERE b.owner_id = ?1 AND r.book_id = ?2 AND r.run_id = ?3
+         AND r.run_kind = 'primary'
          AND NOT EXISTS (
            SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
          )
        ), eligible_runs AS (
-         SELECT r.run_id, r.created_at, r.rowid AS run_order,
+         SELECT r.run_id, r.run_kind, r.parent_run_id, r.created_at, r.rowid AS run_order,
                 l.source_page_id, l.source_run_id,
                 EXISTS (
                   SELECT 1 FROM upload_intents ui JOIN photos up ON up.photo_id = ui.photo_id
@@ -188,9 +194,14 @@ export async function createPrintablePdf(
          FROM book_runs r
          LEFT JOIN book_run_regenerations l ON l.new_run_id = r.run_id
          WHERE r.book_id = (SELECT book_id FROM owned_primary)
-         AND (r.run_id = ?3 OR l.new_run_id IS NOT NULL)
+         AND (
+           r.run_id = ?3
+           OR (r.run_kind = 'page_addition' AND r.parent_run_id = ?3)
+           OR l.new_run_id IS NOT NULL
+         )
        )
-       SELECT r.run_id,
+       SELECT r.run_id, r.run_kind, r.parent_run_id,
+         r.created_at AS run_created_at, r.run_order, ph.ordinal AS photo_ordinal,
          op.book_title, op.book_child_name, op.book_cover_page_id,
          op.book_dedication_note, op.book_dedication_from,
          p.page_id, p.included, r.source_page_id, r.source_run_id, r.upload_expired,
@@ -212,7 +223,23 @@ export async function createPrintablePdf(
 
   const rootRows = results.filter(row => row.run_id === runId);
   if (!rootRows.length) throw new PrintablePdfError(404, "run_not_found");
-  const primary = rootRows.filter(row => row.included === 1);
+  const additionRows = results
+    .filter(
+      row =>
+        row.run_kind === "page_addition" &&
+        row.parent_run_id === runId &&
+        !row.upload_expired &&
+        row.page_id !== null
+    )
+    .sort(
+      (left, right) =>
+        left.run_created_at.localeCompare(right.run_created_at) ||
+        left.run_order - right.run_order ||
+        (left.photo_ordinal ?? 0) - (right.photo_ordinal ?? 0)
+    );
+  const primary = [...rootRows, ...additionRows].filter(
+    row => row.included === 1
+  );
   if (
     !primary.length ||
     primary.length > MAX_PAGES ||

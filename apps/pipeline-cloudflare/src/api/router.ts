@@ -365,6 +365,28 @@ const route = async (
     return api.getBookRun(principal, safePathId(run[1]), safePathId(run[2]));
   }
 
+  const runPages = url.pathname.match(
+    /^\/v1\/books\/([^/]+)\/runs\/([^/]+)\/pages$/
+  );
+  if (request.method === "POST" && runPages) {
+    const body = await readJson<{
+      photos?: Array<{
+        contentType: "image/jpeg" | "image/png" | "image/webp";
+        byteSize: number;
+        sha256: string;
+      }>;
+    }>(request);
+    return api.addBookRunPages(
+      principal,
+      idempotencyKey(request),
+      safePathId(runPages[1]),
+      safePathId(runPages[2]),
+      {
+        photos: body.photos ?? [],
+      }
+    );
+  }
+
   const pageInclusion = url.pathname.match(
     /^\/v1\/books\/([^/]+)\/runs\/([^/]+)\/pages\/([^/]+)\/inclusion$/
   );

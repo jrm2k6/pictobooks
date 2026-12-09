@@ -50,6 +50,7 @@ describe("computeAverageCostMicros", () => {
 describe("formatRegenerationKind", () => {
   it("maps known regeneration kinds to readable labels", () => {
     expect(formatRegenerationKind("primary")).toBe("Primary");
+    expect(formatRegenerationKind("page_addition")).toBe("Added photos");
     expect(formatRegenerationKind("candidate_regeneration")).toBe(
       "Regeneration"
     );

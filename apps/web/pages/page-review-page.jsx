@@ -9,6 +9,7 @@ import {
 } from "../hooks/use-page-review.js";
 import { includedPageSlots } from "../hooks/reconcile-page-slots.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
+import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import {
   ACTIVE_PAGE_STATES,
   formatTerminalReason,
@@ -20,6 +21,7 @@ import styles from "./page-review-page.module.css";
 const SUPPORT_LINK = "mailto:support@pictobook.com";
 
 const ACCEPTED_TYPES = "image/jpeg,image/png,image/webp";
+const ACCEPTED_TYPE_SET = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const PILL_TONE_CLASS = {
   ready: styles.pillReady,
@@ -39,8 +41,10 @@ export function PageReviewPage() {
   const { bookId, runId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const review = usePageReview(bookId, runId);
+  const { maxPhotosPerRun } = usePipelineConfig();
   const [selectedOriginalPageId, setSelectedOriginalPageId] = useState(null);
   const [selection, setSelection] = useState(null);
+  const [addError, setAddError] = useState(null);
   const readyBySlot = new Map(
     review.readyApprovals.map(target => [target.originalPageId, target])
   );
@@ -56,6 +60,7 @@ export function PageReviewPage() {
 
   const includedSlots = includedPageSlots(review.slots);
   const includedCount = includedSlots.length;
+  const remainingSlots = Math.max(0, maxPhotosPerRun - includedCount);
   const remaining = includedSlots.filter(
     ({ currentPage }) =>
       currentPage.state !== "approved" || currentPage.approvalSource !== "human"
@@ -67,6 +72,28 @@ export function PageReviewPage() {
       : includedCount === 0
         ? "Keep at least one page to continue."
         : `Approve or remove the remaining ${remaining} ${remaining === 1 ? "page" : "pages"} to continue.`;
+
+  async function handleAddPhotos(files) {
+    setAddError(null);
+    if (!files.length) return;
+    if (files.some(file => !ACCEPTED_TYPE_SET.has(file.type))) {
+      setAddError("Please choose JPEG, PNG, or WebP photos.");
+      return;
+    }
+    if (files.length > remainingSlots) {
+      setAddError(
+        `You can add up to ${remainingSlots} more ${remainingSlots === 1 ? "photo" : "photos"} (max ${maxPhotosPerRun} pages per book).`
+      );
+      return;
+    }
+    try {
+      await review.addPhotos(files);
+    } catch (err) {
+      setAddError(
+        err?.message ?? "Couldn’t add those photos. Please try again."
+      );
+    }
+  }
 
   function toggleSelection(target) {
     setSelection(previous => {
@@ -151,6 +178,9 @@ export function PageReviewPage() {
             review={review}
             selecting={selection !== null}
             selectedCount={selectedTargets.length}
+            remainingSlots={remainingSlots}
+            addError={addError}
+            onAddPhotos={handleAddPhotos}
             onStart={() => setSelection(new Map())}
             onCancel={() => setSelection(null)}
             onApprove={approveSelection}
@@ -212,6 +242,9 @@ function BulkApprovalAction({
   review,
   selecting,
   selectedCount,
+  remainingSlots,
+  addError,
+  onAddPhotos,
   onStart,
   onCancel,
   onApprove,
@@ -219,6 +252,7 @@ function BulkApprovalAction({
   const {
     readyApprovals,
     isBulkApproving,
+    isAddingPhotos,
     bulkApprovalResult,
     isBulkApprovalError,
     unresolvedBulkFailures,
@@ -227,6 +261,14 @@ function BulkApprovalAction({
   const approved = bulkApprovalResult?.approved ?? 0;
   const completed =
     bulkApprovalResult && bulkApprovalResult.failedPageIds.length === 0;
+  const addDisabled = isAddingPhotos || isBulkApproving;
+
+  function handleFileChange(event) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (!files.length) return;
+    onAddPhotos(files);
+  }
 
   return (
     <div className={styles.bulkApproval}>
@@ -252,15 +294,37 @@ function BulkApprovalAction({
           </button>
         </>
       ) : (
-        readyApprovals.length > 0 && (
-          <button
-            type="button"
-            className={styles.secondaryBtn}
-            onClick={onStart}
-          >
-            Select pages to approve
-          </button>
-        )
+        <>
+          {readyApprovals.length > 0 && (
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={isAddingPhotos}
+              onClick={onStart}
+            >
+              Select pages to approve
+            </button>
+          )}
+          {remainingSlots > 0 && (
+            <label
+              className={
+                addDisabled
+                  ? `${styles.addPhotosBtn} ${styles.addPhotosBtnDisabled}`
+                  : styles.addPhotosBtn
+              }
+            >
+              {isAddingPhotos ? "Adding photos…" : "+ Add photos"}
+              <input
+                type="file"
+                accept={ACCEPTED_TYPES}
+                multiple
+                hidden
+                disabled={addDisabled}
+                onChange={handleFileChange}
+              />
+            </label>
+          )}
+        </>
       )}
       <p className={styles.bulkMessage} role="status">
         {isBulkApproving
@@ -274,6 +338,11 @@ function BulkApprovalAction({
           {skipped === 1
             ? "One selected page was skipped because it changed."
             : `${skipped} selected pages were skipped because they changed.`}
+        </p>
+      )}
+      {addError && (
+        <p className={styles.errorMsg} role="alert">
+          {addError}
         </p>
       )}
       {isBulkApprovalError && !review.isError && (

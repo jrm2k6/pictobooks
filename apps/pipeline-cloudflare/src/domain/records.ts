@@ -34,6 +34,15 @@ export type BookRecord = {
   updated_at: string;
 };
 
+export const BOOK_RUN_KINDS = [
+  "primary",
+  "page_addition",
+  "candidate_regeneration",
+  "photo_replacement",
+] as const;
+
+export type BookRunKind = (typeof BOOK_RUN_KINDS)[number];
+
 export type BookRunRecord = {
   run_id: string;
   book_id: string;
@@ -44,6 +53,8 @@ export type BookRunRecord = {
     | "completed"
     | "failed"
     | "cancelled";
+  run_kind: BookRunKind;
+  parent_run_id: string | null;
   style_pack_version: string;
   cost_ceiling_micros: number;
   cost_spent_micros: number;

@@ -1,4 +1,5 @@
 import { objectKeys } from "../domain/objectKeys.js";
+import type { BookRunKind } from "../domain/records.js";
 import {
   DEFAULT_INITIAL_CANDIDATE_COUNT,
   MAX_INITIAL_CANDIDATE_COUNT,
@@ -156,7 +157,10 @@ export class PipelineApi {
           `SELECT r.run_id,
                   r.book_id,
                   r.status,
-                  coalesce(reg.kind, 'primary') AS regeneration_kind,
+                  CASE
+                    WHEN r.run_kind <> 'primary' THEN r.run_kind
+                    ELSE coalesce(reg.kind, r.run_kind)
+                  END AS regeneration_kind,
                   r.cost_spent_micros,
                   r.cost_ceiling_micros,
                   r.created_at,
@@ -170,10 +174,7 @@ export class PipelineApi {
           run_id: string;
           book_id: string;
           status: string;
-          regeneration_kind:
-            | "primary"
-            | "candidate_regeneration"
-            | "photo_replacement";
+          regeneration_kind: BookRunKind;
           cost_spent_micros: number;
           cost_ceiling_micros: number;
           created_at: string;
@@ -319,10 +320,7 @@ export class PipelineApi {
       Array<{
         runId: string;
         status: string;
-        regenerationKind:
-          | "primary"
-          | "candidate_regeneration"
-          | "photo_replacement";
+        regenerationKind: BookRunKind;
         costSpentMicros: number;
         costCeilingMicros: number;
         usageCostMicros: number | null;
@@ -714,6 +712,7 @@ export class PipelineApi {
                     ) AS rn
              FROM book_runs r
              WHERE r.book_id IN (SELECT book_id FROM owner_books)
+               AND r.run_kind = 'primary'
                AND NOT EXISTS (
                  SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
                )
@@ -733,6 +732,7 @@ export class PipelineApi {
                     NULL AS source_page_id,
                     NULL AS source_run_id,
                     1 AS is_primary,
+                    1 AS is_slot_root,
                     EXISTS (
                       SELECT 1
                       FROM upload_intents ui
@@ -749,9 +749,33 @@ export class PipelineApi {
                     r.created_at,
                     r.completed_at,
                     r.rowid AS run_order,
+                    NULL AS source_page_id,
+                    NULL AS source_run_id,
+                    0 AS is_primary,
+                    1 AS is_slot_root,
+                    0 AS upload_expired
+             FROM book_runs r
+             JOIN latest_primary_runs lp ON lp.run_id = r.parent_run_id
+             WHERE r.run_kind = 'page_addition'
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM upload_intents ui
+                 JOIN photos up ON up.photo_id = ui.photo_id
+                 WHERE ui.run_id = r.run_id
+                   AND up.source_artifact_id IS NULL
+                   AND ui.expires_at <= ?2
+               )
+             UNION ALL
+             SELECT r.run_id,
+                    r.book_id,
+                    r.status,
+                    r.created_at,
+                    r.completed_at,
+                    r.rowid AS run_order,
                     l.source_page_id,
                     l.source_run_id,
                     0 AS is_primary,
+                    0 AS is_slot_root,
                     0 AS upload_expired
              FROM book_runs r
              JOIN latest_primary_runs lp ON lp.book_id = r.book_id
@@ -771,6 +795,7 @@ export class PipelineApi {
                   r.created_at,
                   r.completed_at,
                   r.is_primary,
+                  r.is_slot_root,
                   r.upload_expired,
                   r.source_page_id,
                   r.source_run_id,
@@ -811,15 +836,19 @@ export class PipelineApi {
     await this.requireOwnedBook(principal.userId, bookId);
     const runs = await this.database
       .prepare(
-        `SELECT r.run_id, r.book_id, r.status, r.style_pack_version, r.cost_ceiling_micros,
+        `SELECT r.run_id, r.book_id, r.status, r.run_kind, r.parent_run_id,
+                r.style_pack_version, r.cost_ceiling_micros,
                 r.cost_spent_micros, r.created_at, r.updated_at, r.completed_at
          FROM book_runs r
          WHERE r.book_id = ?
          ${
            liveLineageOnly
              ? `
-           AND EXISTS (
-             SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
+           AND (
+             r.run_kind IN ('page_addition', 'candidate_regeneration', 'photo_replacement')
+             OR EXISTS (
+               SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
+             )
            )
            AND NOT EXISTS (
              SELECT 1 FROM upload_intents ui JOIN photos up ON up.photo_id = ui.photo_id
@@ -832,8 +861,17 @@ export class PipelineApi {
          ${liveLineageOnly ? "" : "LIMIT 100"}`
       )
       .bind(...(liveLineageOnly ? [bookId, this.isoNow()] : [bookId]))
-      .all();
-    return { status: 200, body: { runs: runs.results } };
+      .all<Record<string, unknown>>();
+    return {
+      status: 200,
+      body: {
+        runs: runs.results.map(run => ({
+          ...run,
+          runKind: run["run_kind"] as BookRunKind,
+          parentRunId: (run["parent_run_id"] as string | null) ?? null,
+        })),
+      },
+    };
   }
 
   updatePhotoOrder(
@@ -969,9 +1007,9 @@ export class PipelineApi {
           this.database
             .prepare(
               `INSERT INTO book_runs
-             (run_id, book_id, status, style_pack_version, cost_ceiling_micros,
+             (run_id, book_id, status, run_kind, parent_run_id, style_pack_version, cost_ceiling_micros,
               cost_spent_micros, created_at, updated_at, completed_at)
-             VALUES (?, ?, 'created', ?, ?, 0, ?, ?, NULL)
+             VALUES (?, ?, 'created', 'primary', NULL, ?, ?, 0, ?, ?, NULL)
              ON CONFLICT(run_id) DO NOTHING`
             )
             .bind(runId, bookId, stylePackVersion, costCeiling, now, now),
@@ -1073,6 +1111,211 @@ export class PipelineApi {
           intents.map(intent => this.signIntent(intent))
         );
         return { status: 201, body: { bookId, runId, uploads } };
+      }
+    );
+  }
+
+  addBookRunPages(
+    principal: Principal,
+    key: string,
+    bookId: string,
+    primaryRunId: string,
+    input: {
+      photos: PhotoUploadInput[];
+    }
+  ): Promise<ApiResponse> {
+    return this.mutate(
+      principal,
+      key,
+      `add_book_run_pages:${primaryRunId}`,
+      async stable => {
+        const primaryRun = await this.database
+          .prepare(
+            `SELECT r.run_id, r.run_kind, r.style_pack_version
+             FROM book_runs r
+             JOIN books b ON b.book_id = r.book_id
+             WHERE r.run_id = ? AND r.book_id = ? AND b.owner_id = ?`
+          )
+          .bind(primaryRunId, bookId, principal.userId)
+          .first<{
+            run_id: string;
+            run_kind: BookRunKind;
+            style_pack_version: string;
+          }>();
+        if (!primaryRun) throw new ApiProblem(404, "run_not_found");
+        if (primaryRun.run_kind !== "primary") {
+          throw new ApiProblem(409, "run_not_primary");
+        }
+        this.assertGenerationProviderAvailable();
+        validatePhotos(input.photos);
+
+        const now = this.isoNow();
+        const countRow = await this.database
+          .prepare(
+            `SELECT count(*) AS count
+             FROM pages p
+             JOIN book_runs r ON r.run_id = p.run_id
+             WHERE p.included = 1
+               AND (
+                 r.run_id = ?1
+                 OR (
+                   r.run_kind = 'page_addition'
+                   AND r.parent_run_id = ?1
+                   AND NOT EXISTS (
+                     SELECT 1
+                     FROM upload_intents ui
+                     JOIN photos up ON up.photo_id = ui.photo_id
+                     WHERE ui.run_id = r.run_id
+                       AND up.source_artifact_id IS NULL
+                       AND ui.expires_at <= ?2
+                   )
+                 )
+               )`
+          )
+          .bind(primaryRunId, now)
+          .first<{ count: number }>();
+        const currentIncludedCount = Number(countRow?.count ?? 0);
+        if (currentIncludedCount + input.photos.length > this.maxPhotosPerRun) {
+          throw new ApiProblem(400, "too_many_photos");
+        }
+
+        const childRunId = `run-${stable}`;
+        const costCeiling =
+          input.photos.length * this.maximumCostPerPageMicros();
+        const statements: D1PreparedStatement[] = [
+          this.database
+            .prepare(
+              `INSERT INTO book_runs
+             (run_id, book_id, status, run_kind, parent_run_id, style_pack_version, cost_ceiling_micros,
+              cost_spent_micros, created_at, updated_at, completed_at)
+             VALUES (?, ?, 'created', 'page_addition', ?, ?, ?, 0, ?, ?, NULL)
+             ON CONFLICT(run_id) DO NOTHING`
+            )
+            .bind(
+              childRunId,
+              bookId,
+              primaryRunId,
+              primaryRun.style_pack_version,
+              costCeiling,
+              now,
+              now
+            ),
+          this.database
+            .prepare(
+              `INSERT INTO book_run_execution_configs
+             (run_id, provider, model, style_judge_model, execution_profile,
+              candidate_cost_micros, style_judge_cost_micros,
+              initial_candidate_count, created_at)
+             VALUES (?, ?, ?, ?, 'mock_pass_after_repair', ?, ?, ?, ?)
+             ON CONFLICT(run_id) DO NOTHING`
+            )
+            .bind(
+              childRunId,
+              this.generation.provider,
+              this.generation.model,
+              this.generation.styleJudgeModel,
+              this.generation.candidateCostMicros,
+              this.generation.styleJudgeCostMicros,
+              this.generation.initialCandidateCount,
+              now
+            ),
+        ];
+
+        const intents: UploadIntentRow[] = [];
+        const createdPages: Array<{
+          pageId: string;
+          photoId: string;
+          state: string;
+        }> = [];
+        for (let index = 0; index < input.photos.length; index += 1) {
+          const photo = input.photos[index]!;
+          const ordinal = index + 1;
+          const photoId = `photo-${ordinal}-${stable}`;
+          const pageId = `page-${ordinal}-${stable}`;
+          const artifactId = `source:${photoId}`;
+          const objectKey = objectKeys.sourcePhoto({
+            bookId,
+            runId: childRunId,
+            photoId,
+            revision: "v1",
+          });
+          const intent: UploadIntentRow = {
+            upload_intent_id: `upload-${ordinal}-${stable}`,
+            book_id: bookId,
+            run_id: childRunId,
+            photo_id: photoId,
+            artifact_id: artifactId,
+            object_key: objectKey,
+            content_type: photo.contentType,
+            byte_size: photo.byteSize,
+            sha256: photo.sha256,
+            expires_at: new Date(
+              this.now().getTime() + UPLOAD_EXPIRY_SECONDS * 1000
+            ).toISOString(),
+            completed_at: null,
+            created_at: now,
+          };
+          intents.push(intent);
+          createdPages.push({ pageId, photoId, state: "created" });
+          statements.push(
+            this.database
+              .prepare(
+                `INSERT INTO photos
+               (photo_id, run_id, ordinal, source_artifact_id, intake_status, created_at)
+               VALUES (?, ?, ?, NULL, 'pending', ?) ON CONFLICT(photo_id) DO NOTHING`
+              )
+              .bind(photoId, childRunId, ordinal, now),
+            this.database
+              .prepare(
+                `INSERT INTO pages
+               (page_id, run_id, photo_id, state, initial_candidate_count,
+                repair_round_count, approved_candidate_id, approval_source,
+                terminal_reason, created_at, updated_at)
+               VALUES (?, ?, ?, 'created', 0, 0, NULL, NULL, NULL, ?, ?)
+               ON CONFLICT(page_id) DO NOTHING`
+              )
+              .bind(pageId, childRunId, photoId, now, now),
+            this.database
+              .prepare(
+                `INSERT INTO upload_intents
+               (upload_intent_id, owner_id, book_id, run_id, photo_id, artifact_id,
+                object_key, content_type, byte_size, sha256, expires_at,
+                completed_at, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+               ON CONFLICT(upload_intent_id) DO NOTHING`
+              )
+              .bind(
+                intent.upload_intent_id,
+                principal.userId,
+                bookId,
+                childRunId,
+                photoId,
+                artifactId,
+                objectKey,
+                photo.contentType,
+                photo.byteSize,
+                photo.sha256,
+                intent.expires_at,
+                now
+              )
+          );
+        }
+
+        await this.database.batch(statements);
+        const uploadIntents = await Promise.all(
+          intents.map(intent => this.signIntent(intent))
+        );
+        return {
+          status: 201,
+          body: {
+            bookId,
+            runId: childRunId,
+            parentRunId: primaryRunId,
+            runKind: "page_addition",
+            pages: createdPages,
+            uploadIntents,
+          },
+        };
       }
     );
   }
@@ -1272,18 +1515,27 @@ export class PipelineApi {
       };
     });
 
+    const runKind: BookRunKind =
+      (run["run_kind"] as BookRunKind | undefined) ??
+      lineage?.kind ??
+      "primary";
+    const parentRunId = (run["parent_run_id"] as string | null) ?? null;
+
     return {
       status: 200,
       body: {
         runId: run["run_id"],
         bookId: run["book_id"],
         status: run["status"],
+        runKind,
+        parentRunId,
         stylePackVersion: run["style_pack_version"],
         createdAt: run["created_at"],
         completedAt: (run["completed_at"] as string | null) ?? null,
         regenerationKind: lineage?.kind ?? null,
         uploadExpired,
-        printablePdfEnabled: this.printablePdfEnabled && !lineage,
+        printablePdfEnabled:
+          this.printablePdfEnabled && runKind === "primary" && !lineage,
         readyPageCount,
         totalPageCount: pages.length,
         book: bookRow
@@ -1328,13 +1580,24 @@ export class PipelineApi {
         this.database
           .prepare(
             `UPDATE pages SET included = ?1
-             WHERE page_id = ?2 AND run_id = ?3
+             WHERE page_id = ?2
              AND EXISTS (
-               SELECT 1 FROM book_runs r JOIN books b ON b.book_id = r.book_id
-               WHERE r.run_id = ?3 AND r.book_id = ?4 AND b.owner_id = ?5
+               SELECT 1 FROM book_runs pr JOIN books b ON b.book_id = pr.book_id
+               WHERE pr.run_id = ?3 AND pr.book_id = ?4 AND b.owner_id = ?5
+                 AND pr.run_kind = 'primary'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM book_run_regenerations WHERE new_run_id = pr.run_id
+                 )
              )
-             AND NOT EXISTS (
-               SELECT 1 FROM book_run_regenerations WHERE new_run_id = ?3
+             AND (
+               run_id = ?3
+               OR EXISTS (
+                 SELECT 1 FROM book_runs cr
+                 WHERE cr.run_id = pages.run_id
+                   AND cr.book_id = ?4
+                   AND cr.run_kind = 'page_addition'
+                   AND cr.parent_run_id = ?3
+               )
              )
              AND EXISTS (
                SELECT 1 FROM api_idempotency
@@ -1572,6 +1835,7 @@ export class PipelineApi {
         JOIN book_runs r ON r.run_id = p.run_id AND r.book_id = ?8
         JOIN books b ON b.book_id = r.book_id AND b.owner_id = ?4
         WHERE p.page_id = ?7 AND p.included = 1
+          AND r.run_kind IN ('primary', 'page_addition')
           AND NOT EXISTS (
             SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = p.run_id
           )
@@ -1746,14 +2010,15 @@ export class PipelineApi {
         this.database
           .prepare(
             `INSERT INTO book_runs
-             (run_id, book_id, status, style_pack_version, cost_ceiling_micros,
+             (run_id, book_id, status, run_kind, parent_run_id, style_pack_version, cost_ceiling_micros,
               cost_spent_micros, created_at, updated_at, completed_at)
-             VALUES (?, ?, 'created', ?, ?, 0, ?, ?, NULL)
+             VALUES (?, ?, 'created', 'candidate_regeneration', ?, ?, ?, 0, ?, ?, NULL)
              ON CONFLICT(run_id) DO NOTHING`
           )
           .bind(
             runId,
             bookId,
+            source.source_run_id,
             source.style_pack_version,
             costCeilingMicros,
             now,
@@ -1892,14 +2157,15 @@ export class PipelineApi {
           this.database
             .prepare(
               `INSERT INTO book_runs
-               (run_id, book_id, status, style_pack_version, cost_ceiling_micros,
+               (run_id, book_id, status, run_kind, parent_run_id, style_pack_version, cost_ceiling_micros,
                 cost_spent_micros, created_at, updated_at, completed_at)
-               VALUES (?, ?, 'created', ?, ?, 0, ?, ?, NULL)
+               VALUES (?, ?, 'created', 'photo_replacement', ?, ?, ?, 0, ?, ?, NULL)
                ON CONFLICT(run_id) DO NOTHING`
             )
             .bind(
               runId,
               bookId,
+              source.source_run_id,
               source.style_pack_version,
               costCeilingMicros,
               now,
@@ -2787,6 +3053,7 @@ type BookLatestRunLineageRow = {
   created_at: string;
   completed_at: string | null;
   is_primary: number;
+  is_slot_root: number;
   upload_expired: number;
   source_page_id: string | null;
   source_run_id: string | null;
@@ -2810,6 +3077,7 @@ const buildLatestRunSummaries = (
       slots: BookLatestRunLineageRow[];
     }
   >();
+  const additionSlotsByBookId = new Map<string, BookLatestRunLineageRow[]>();
   const latestByTarget = new Map<string, BookLatestRunLineageRow>();
 
   for (const row of rows) {
@@ -2829,6 +3097,12 @@ const buildLatestRunSummaries = (
       if (row.page_id !== null) {
         entry.slots.push(row);
       }
+    } else if (row.is_slot_root === 1) {
+      if (row.page_id !== null) {
+        const list = additionSlotsByBookId.get(row.book_id) ?? [];
+        list.push(row);
+        additionSlotsByBookId.set(row.book_id, list);
+      }
     } else if (
       row.page_id &&
       row.source_page_id &&
@@ -2840,8 +3114,12 @@ const buildLatestRunSummaries = (
 
   const summaries = new Map<string, LatestRunSummary>();
   primaryRunMeta.forEach((entry, bookId) => {
-    const totalPageCount = entry.slots.length;
-    const includedSlots = entry.slots.filter(slot => slot.included === 1);
+    const allSlots = [
+      ...entry.slots,
+      ...(additionSlotsByBookId.get(bookId) ?? []),
+    ];
+    const totalPageCount = allSlots.length;
+    const includedSlots = allSlots.filter(slot => slot.included === 1);
     const includedPageCount = includedSlots.length;
     let readyPageCount = 0;
     let humanApprovedPageCount = 0;

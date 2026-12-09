@@ -519,9 +519,19 @@ describe("WP6 authenticated pipeline API", () => {
       [grandchild, child, child, "2026-11-10T11:30:00.000Z", false],
     ] as const) {
       await env.PIPELINE_DB.prepare(
-        "INSERT INTO book_runs VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?)"
+        `INSERT INTO book_runs
+         (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at, run_kind, parent_run_id)
+         VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?, ?, ?)`
       )
-        .bind(id, bookId, timestamp, timestamp, timestamp)
+        .bind(
+          id,
+          bookId,
+          timestamp,
+          timestamp,
+          timestamp,
+          expired ? "photo_replacement" : "candidate_regeneration",
+          sourceRunId
+        )
         .run();
       await seedPrintablePage({ runId: id, pageId: id, ordinal: 1 });
       await env.PIPELINE_DB.prepare(
@@ -564,6 +574,7 @@ describe("WP6 authenticated pipeline API", () => {
          SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 105
        )
        INSERT INTO book_runs
+         (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
        SELECT 'unrelated-draft-' || n, ?, 'created', 'pictobook-preschool-v0.1',
          7000, 0, ?, ?, NULL
        FROM seq`
@@ -1392,10 +1403,14 @@ describe("WP6 authenticated pipeline API", () => {
          VALUES ('book-kind-test', 'user-owner', 'review', ?, ?)`
       ).bind(timestamp, timestamp),
       env.PIPELINE_DB.prepare(
-        `INSERT INTO book_runs VALUES ('run-kind-a', 'book-kind-test', 'completed', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, ?)`
+        `INSERT INTO book_runs
+         (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+         VALUES ('run-kind-a', 'book-kind-test', 'completed', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, ?)`
       ).bind(timestamp, timestamp, timestamp),
       env.PIPELINE_DB.prepare(
-        `INSERT INTO book_runs VALUES ('run-kind-b', 'book-kind-test', 'created', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, NULL)`
+        `INSERT INTO book_runs
+         (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at, run_kind, parent_run_id)
+         VALUES ('run-kind-b', 'book-kind-test', 'created', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, NULL, 'candidate_regeneration', 'run-kind-a')`
       ).bind(timestamp, timestamp),
       env.PIPELINE_DB.prepare(
         `INSERT INTO photos (photo_id, run_id, ordinal, intake_status, created_at)
@@ -1538,7 +1553,9 @@ describe("WP6 authenticated pipeline API", () => {
     const timestamp = new Date("2026-11-10T12:00:00.000Z").toISOString();
     await env.PIPELINE_DB.batch([
       env.PIPELINE_DB.prepare(
-        "INSERT INTO book_runs VALUES ('run-indep-intake', ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, ?)"
+        `INSERT INTO book_runs
+         (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+         VALUES ('run-indep-intake', ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, ?)`
       ).bind(reviewable.bookId, timestamp, timestamp, timestamp),
       env.PIPELINE_DB.prepare(
         "INSERT INTO photos VALUES ('photo-indep-intake', 'run-indep-intake', 1, 'source:photo-indep-intake', 'pending', ?)"
@@ -2051,14 +2068,17 @@ describe("WP6 authenticated pipeline API", () => {
     const liveChildId = "page-bookshelf-live-child";
     const expiredChildId = "page-bookshelf-expired-child";
     await env.PIPELINE_DB.prepare(
-      "INSERT INTO book_runs VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?)"
+      `INSERT INTO book_runs
+       (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at, run_kind, parent_run_id)
+       VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?, 'photo_replacement', ?)`
     )
       .bind(
         liveChildId,
         lineageSeeded.bookId,
         "2026-11-10T12:05:00.000Z",
         "2026-11-10T12:05:00.000Z",
-        "2026-11-10T12:05:00.000Z"
+        "2026-11-10T12:05:00.000Z",
+        lineageSeeded.runId
       )
       .run();
     const liveChildCandidateId = await seedPrintablePage({
@@ -2087,13 +2107,16 @@ describe("WP6 authenticated pipeline API", () => {
 
     // Add a newer replacement whose upload intent expired unresolved — must be ignored
     await env.PIPELINE_DB.prepare(
-      "INSERT INTO book_runs VALUES (?, ?, 'created', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, NULL)"
+      `INSERT INTO book_runs
+       (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at, run_kind, parent_run_id)
+       VALUES (?, ?, 'created', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, NULL, 'photo_replacement', ?)`
     )
       .bind(
         expiredChildId,
         lineageSeeded.bookId,
         "2026-11-10T12:10:00.000Z",
-        "2026-11-10T12:10:00.000Z"
+        "2026-11-10T12:10:00.000Z",
+        lineageSeeded.runId
       )
       .run();
     await seedPrintablePage({
@@ -2499,6 +2522,367 @@ describe("WP6 authenticated pipeline API", () => {
     expect(created.status).toBe(201);
     expect(created.body.uploads).toHaveLength(5);
   });
+
+  it("adds photos during review via POST /pages, enforces maxPhotosPerRun, starts 1-photo additions, toggles inclusion, and includes approved added pages in printable PDF", async () => {
+    const sha256 = await digest(photoBytes);
+    const makePhotos = (count: number) =>
+      Array.from({ length: count }, () => ({
+        contentType: "image/jpeg" as const,
+        byteSize: photoBytes.byteLength,
+        sha256,
+      }));
+
+    // Create a primary run with 5 photos and maxPhotosPerRun = 6
+    const hostedApi = new PipelineApi(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      new FakeSigner(),
+      launcher,
+      () => now,
+      undefined,
+      false,
+      5,
+      6,
+      true
+    );
+    const createdBook = await hostedApi.createBook(
+      owner,
+      "add-photos-review-book"
+    );
+    const bookId = String(createdBook.body.bookId);
+    const createdRun = await hostedApi.createBookRun(
+      owner,
+      "add-photos-primary-run",
+      bookId,
+      { photos: makePhotos(5) }
+    );
+    const primaryRunId = String(createdRun.body.runId);
+
+    // Adding 2 photos when 5/6 slots are used fails with 400 too_many_photos
+    await expect(
+      hostedApi.addBookRunPages(
+        owner,
+        "add-photos-too-many",
+        bookId,
+        primaryRunId,
+        { photos: makePhotos(2) }
+      )
+    ).rejects.toMatchObject({ status: 400, code: "too_many_photos" });
+
+    // Adding 1 photo succeeds via router (POST /v1/books/{bookId}/runs/{runId}/pages)
+    const runtime = {
+      ...env,
+      LOCAL_CUSTOMER_API: "true",
+      PRINTABLE_PDF_ENABLED: "true",
+      MIN_PHOTOS_PER_RUN: "5",
+      MAX_PHOTOS_PER_RUN: "6",
+    } as unknown as RuntimeEnv;
+    const jwt = await signJwt(owner.userId);
+    const addRes = await handleApiRequest(
+      new Request(
+        `https://api.invalid/v1/books/${bookId}/runs/${primaryRunId}/pages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${jwt}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": "add-photos-happy-1",
+          },
+          body: JSON.stringify({ photos: makePhotos(1) }),
+        }
+      ),
+      runtime
+    );
+    expect(addRes?.status).toBe(201);
+    const addBody = (await addRes?.json()) as {
+      bookId: string;
+      runId: string;
+      parentRunId: string;
+      runKind: string;
+      pages: Array<{ pageId: string; photoId: string; state: string }>;
+      uploadIntents: Array<{
+        uploadIntentId: string;
+        photoId: string;
+        artifactId: string;
+        uploadUrl: string;
+        requiredHeaders: Record<string, string>;
+      }>;
+    };
+    expect(addBody).toMatchObject({
+      bookId,
+      parentRunId: primaryRunId,
+      runKind: "page_addition",
+    });
+    expect(addBody.pages).toHaveLength(1);
+    expect(addBody.uploadIntents).toHaveLength(1);
+    const addedRunId = addBody.runId;
+    const addedPageId = addBody.pages[0]!.pageId;
+
+    // Adding to a non-primary run (the page_addition child run) is rejected with 409
+    await expect(
+      hostedApi.addBookRunPages(
+        owner,
+        "add-photos-non-primary",
+        bookId,
+        addedRunId,
+        { photos: makePhotos(1) }
+      )
+    ).rejects.toMatchObject({ status: 409, code: "run_not_primary" });
+
+    // Upload the 1 added photo and start the child run even though minPhotosPerRun = 5
+    const uploadRes = await handleApiRequest(
+      new Request(`https://api.invalid${addBody.uploadIntents[0]!.uploadUrl}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          "Content-Type": "image/jpeg",
+        },
+        body: photoBytes,
+      }),
+      runtime
+    );
+    expect(uploadRes?.status).toBe(201);
+
+    const startRes = await hostedApi.startBookRun(
+      owner,
+      "start-added-run-1",
+      bookId,
+      addedRunId
+    );
+    expect(startRes.status).toBe(202);
+    expect(launcher.started).toContain(addedRunId);
+
+    // listBookRuns(?lineage=live) and getBookRun expose runKind and parentRunId
+    const { body: liveRuns } = await hostedApi.listBookRuns(
+      owner,
+      bookId,
+      true
+    );
+    expect(liveRuns.runs).toMatchObject([
+      {
+        run_id: addedRunId,
+        runKind: "page_addition",
+        parentRunId: primaryRunId,
+      },
+    ]);
+    const { body: childDetail } = await hostedApi.getBookRun(
+      owner,
+      bookId,
+      addedRunId
+    );
+    expect(childDetail).toMatchObject({
+      runId: addedRunId,
+      runKind: "page_addition",
+      parentRunId: primaryRunId,
+      regenerationKind: null,
+      printablePdfEnabled: false,
+    });
+
+    // Now 6/6 slots are used; adding 1 more fails with 400 too_many_photos
+    await expect(
+      hostedApi.addBookRunPages(
+        owner,
+        "add-photos-at-cap",
+        bookId,
+        primaryRunId,
+        { photos: makePhotos(1) }
+      )
+    ).rejects.toMatchObject({ status: 400, code: "too_many_photos" });
+
+    // Toggling inclusion on the added page (via primaryRunId) frees a slot!
+    const excludeAdded = await hostedApi.setPageInclusion(
+      owner,
+      "exclude-added-page",
+      bookId,
+      primaryRunId,
+      addedPageId,
+      false
+    );
+    expect(excludeAdded.status).toBe(200);
+    expect(excludeAdded.body).toEqual({
+      pageId: addedPageId,
+      included: false,
+    });
+
+    // With 1 slot freed, adding another photo now succeeds!
+    const secondAdd = await hostedApi.addBookRunPages(
+      owner,
+      "add-photos-after-freeing-slot",
+      bookId,
+      primaryRunId,
+      { photos: makePhotos(1) }
+    );
+    expect(secondAdd.status).toBe(201);
+    const secondAddedRunId = String(secondAdd.body.runId);
+    const secondAddedPageId = (
+      secondAdd.body.pages as Array<{ pageId: string }>
+    )[0]!.pageId;
+
+    // Exclude the second unstarted addition and re-include the first added page
+    // so we can test printable PDF with primary + approved added pages
+    await hostedApi.setPageInclusion(
+      owner,
+      "exclude-second-added",
+      bookId,
+      primaryRunId,
+      secondAddedPageId,
+      false
+    );
+    await hostedApi.setPageInclusion(
+      owner,
+      "reinclude-first-added",
+      bookId,
+      primaryRunId,
+      addedPageId,
+      true
+    );
+
+    // Exclude 4 of the 5 primary pages so we only need to approve 1 primary + 1 added page
+    const primaryDetail = await hostedApi.getBookRun(
+      owner,
+      bookId,
+      primaryRunId
+    );
+    const primaryPages = primaryDetail.body.pages as Array<{ pageId: string }>;
+    for (const p of primaryPages.slice(1)) {
+      await hostedApi.setPageInclusion(
+        owner,
+        `exclude-primary-${p.pageId}`,
+        bookId,
+        primaryRunId,
+        p.pageId,
+        false
+      );
+    }
+
+    // Seed clean PNG candidates & human-approve primaryPages[0] and addedPageId
+    const approveWithPng = async (
+      targetRunId: string,
+      targetPageId: string,
+      pngBytes: Uint8Array
+    ) => {
+      const candidateId = `cand-${targetPageId}`;
+      const artifactId = `clean:${candidateId}`;
+      const objectKey = `books/${bookId}/runs/${targetRunId}/pages/${targetPageId}/candidates/${candidateId}/clean.png`;
+      const pngSha = await digest(pngBytes);
+      await env.PIPELINE_ARTIFACTS.put(objectKey, pngBytes, {
+        httpMetadata: { contentType: "image/png" },
+      });
+      await env.PIPELINE_DB.batch([
+        env.PIPELINE_DB.prepare(
+          `INSERT INTO operations
+           (operation_id, run_id, page_id, operation_kind, status, semantic_attempt, infrastructure_retry_count, created_at, updated_at, completed_at)
+           VALUES (?, ?, ?, 'generate_initial', 'completed', 0, 0, ?, ?, ?)`
+        ).bind(
+          `op-${targetPageId}`,
+          targetRunId,
+          targetPageId,
+          now.toISOString(),
+          now.toISOString(),
+          now.toISOString()
+        ),
+        env.PIPELINE_DB.prepare(
+          `INSERT INTO artifacts
+           (artifact_id, run_id, page_id, producing_operation_id, object_key, artifact_kind, schema_version, sha256, byte_size, mime_type, retention_class, created_at)
+           VALUES (?, ?, ?, ?, ?, 'candidate_clean', '2026-11-10', ?, ?, 'image/png', 'derived', ?)`
+        ).bind(
+          artifactId,
+          targetRunId,
+          targetPageId,
+          `op-${targetPageId}`,
+          objectKey,
+          pngSha,
+          pngBytes.byteLength,
+          now.toISOString()
+        ),
+        env.PIPELINE_DB.prepare(
+          `INSERT INTO candidates
+           (candidate_id, page_id, operation_id, repair_round_id, generation_kind, ordinal, raw_artifact_id, clean_artifact_id, created_at)
+           VALUES (?, ?, ?, NULL, 'initial', 1, NULL, ?, ?)`
+        ).bind(
+          candidateId,
+          targetPageId,
+          `op-${targetPageId}`,
+          artifactId,
+          now.toISOString()
+        ),
+        env.PIPELINE_DB.prepare(
+          `UPDATE pages SET state = 'analyzing' WHERE page_id = ?`
+        ).bind(targetPageId),
+        env.PIPELINE_DB.prepare(
+          `UPDATE pages SET state = 'generating' WHERE page_id = ?`
+        ).bind(targetPageId),
+        env.PIPELINE_DB.prepare(
+          `UPDATE pages SET state = 'print_qa' WHERE page_id = ?`
+        ).bind(targetPageId),
+        env.PIPELINE_DB.prepare(
+          `UPDATE pages SET state = 'style_qa' WHERE page_id = ?`
+        ).bind(targetPageId),
+        env.PIPELINE_DB.prepare(
+          `UPDATE pages SET state = 'needs_human_review' WHERE page_id = ?`
+        ).bind(targetPageId),
+      ]);
+      await hostedApi.reviewCandidate(
+        owner,
+        `approve-${targetPageId}`,
+        bookId,
+        targetPageId,
+        {
+          candidateId,
+          decision: "approved",
+          originalPageId: targetPageId,
+        }
+      );
+    };
+
+    await approveWithPng(primaryRunId, primaryPages[0]!.pageId, MINI_PNGS[0]);
+    await approveWithPng(addedRunId, addedPageId, MINI_PNGS[1]);
+
+    // Printable PDF should include 1 cover + 2 interior (primary + added) + 1 back = 4 pages
+    const pdfResponse = await hostedApi.downloadPrintablePdf(
+      owner,
+      bookId,
+      primaryRunId
+    );
+    expect(pdfResponse.status).toBe(200);
+    const pdfDoc = await PDFDocument.load(await pdfResponse.arrayBuffer());
+    expect(pdfDoc.getPageCount()).toBe(4);
+
+    // listBooks latestRun summary counts the added page and marks reviewComplete = true
+    const booksRes = await hostedApi.listBooks(owner);
+    const bookEntry = (
+      booksRes.body.books as Array<{
+        bookId: string;
+        latestRun: {
+          runId: string;
+          includedPageCount: number;
+          humanApprovedPageCount: number;
+          reviewComplete: boolean;
+        };
+      }>
+    ).find(b => b.bookId === bookId);
+    expect(bookEntry?.latestRun).toMatchObject({
+      runId: primaryRunId,
+      includedPageCount: 2,
+      humanApprovedPageCount: 2,
+      reviewComplete: true,
+    });
+
+    // getAdminBookCosts reports page_addition runs cleanly
+    const adminRes = await hostedApi.getAdminBookCosts();
+    const adminBook = (
+      adminRes.body.books as Array<{
+        bookId: string;
+        runs: Array<{ runId: string; regenerationKind: string }>;
+      }>
+    ).find(b => b.bookId === bookId);
+    expect(
+      adminBook?.runs.find(r => r.runId === addedRunId)?.regenerationKind
+    ).toBe("page_addition");
+    expect(
+      adminBook?.runs.find(r => r.runId === secondAddedRunId)?.regenerationKind
+    ).toBe("page_addition");
+  });
 });
 
 const seedReviewablePage = async () => {
@@ -2519,7 +2903,9 @@ const seedReviewablePage = async () => {
        VALUES (?, ?, 'review', ?, ?)`
     ).bind(bookId, "user-owner", timestamp, timestamp),
     env.PIPELINE_DB.prepare(
-      "INSERT INTO book_runs VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?)"
+      `INSERT INTO book_runs
+       (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+       VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?)`
     ).bind(runId, bookId, timestamp, timestamp, timestamp),
     env.PIPELINE_DB.prepare(
       "INSERT INTO photos VALUES (?, ?, 1, ?, 'accepted', ?)"
@@ -2614,7 +3000,9 @@ const seedAutoApprovedPage = async () => {
        VALUES (?, ?, 'review', ?, ?)`
     ).bind(bookId, "user-owner", timestamp, timestamp),
     env.PIPELINE_DB.prepare(
-      "INSERT INTO book_runs VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?)"
+      `INSERT INTO book_runs
+       (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+       VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 3000, ?, ?, ?)`
     ).bind(runId, bookId, timestamp, timestamp, timestamp),
     env.PIPELINE_DB.prepare(
       "INSERT INTO photos VALUES (?, ?, 1, ?, 'accepted', ?)"
@@ -2725,7 +3113,9 @@ const seedIntakeRejectedPage = async () => {
        VALUES (?, ?, 'review', ?, ?)`
     ).bind(bookId, "user-owner", timestamp, timestamp),
     env.PIPELINE_DB.prepare(
-      "INSERT INTO book_runs VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, ?)"
+      `INSERT INTO book_runs
+       (run_id, book_id, status, style_pack_version, cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+       VALUES (?, ?, 'partially_completed', 'pictobook-preschool-v0.1', 7000, 0, ?, ?, ?)`
     ).bind(runId, bookId, timestamp, timestamp, timestamp),
     env.PIPELINE_DB.prepare(
       "INSERT INTO photos VALUES (?, ?, 1, ?, 'rejected', ?)"

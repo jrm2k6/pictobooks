@@ -29,12 +29,17 @@ operationStatus:
     worker: implemented
     reactClient: connected
     hook: useBookPages (apps/web/hooks/use-book-pages.js)
-    details: Review and preview request live lineage to discover current regeneration and photo replacement runs across the book's history.
+    details: Review and preview request live lineage to discover page additions, regenerations, and photo replacement runs across the book's history.
   createBookRun:
     worker: implemented
     reactClient: connected
     hook: useCreateBookRun (apps/web/hooks/use-create-book-run.js)
     details: Creates the run and upload intents. Local mode returns authenticated Worker upload URLs backed by local R2; PhotoSelectionPage performs the direct PUT uploads.
+  addBookRunPages:
+    worker: implemented
+    reactClient: connected
+    hook: usePageReview (apps/web/hooks/use-page-review.js)
+    details: Creates a page_addition child run linked to the primary run and returns upload intents; followed by uploadPhoto + startBookRun.
   startBookRun:
     worker: implemented
     reactClient: connected
@@ -127,6 +132,7 @@ integrationRules:
     createBook: [[books]]
     updateBook: [[books], [book, bookId]]
     createBookRun: [[books], [book-runs, bookId], [book-run, bookId, runId]]
+    addBookRunPages: [[book-pages, bookId, primaryRunId]]
     updatePhotoOrder: [[book-run, bookId, runId]]
     startBookRun: [[books], [book-run, bookId, runId]]
     reviewCandidate: [[books], [book-run, bookId, runId]]
@@ -327,6 +333,10 @@ screens:
         operationId: createPhotoReplacement
         mutationHook: usePageReview().replacePhoto
         note: Shown only for intake_rejected/intake_needs_review pages (the source photo itself was unusable, so there is no candidate to keep). Followed by the existing uploadPhoto + startBookRun sequence. Disabled (replaced by a contact-support link) once the book's separate 3-replacement cap is reached.
+      - event: Add photos
+        operationId: addBookRunPages
+        mutationHook: usePageReview().addPhotos
+        note: Shown when included page count is below maxPhotosPerRun. Allows selecting up to remainingSlots photos, creates a page_addition child run, uploads each file, and calls startBookRun so new slots appear immediately in the grid.
       - event: Continue
         operationId: getBookRun
         note: Enabled when at least one slot is included and every included slot has explicit human approval.
