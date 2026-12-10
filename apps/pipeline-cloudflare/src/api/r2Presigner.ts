@@ -1,4 +1,8 @@
 import { AwsClient } from "aws4fetch";
+import { IMMUTABLE_ARTIFACT_CACHE_CONTROL } from "../storage/r2ArtifactStore.js";
+
+const DOWNLOAD_URL_BUCKET_MS = 15 * 60 * 1000;
+const MIN_DOWNLOAD_EXPIRES_SECONDS = 30 * 60;
 
 export type SignedArtifactRequest = {
   url: string;
@@ -89,17 +93,31 @@ export class R2Presigner implements ArtifactSigner {
     expiresInSeconds: number;
   }): Promise<SignedArtifactRequest> {
     const now = this.now();
+    const bucketStartMs =
+      Math.floor(now.getTime() / DOWNLOAD_URL_BUCKET_MS) *
+      DOWNLOAD_URL_BUCKET_MS;
+    const effectiveExpiresSeconds = Math.max(
+      input.expiresInSeconds,
+      MIN_DOWNLOAD_EXPIRES_SECONDS
+    );
+    const datetime = new Date(bucketStartMs)
+      .toISOString()
+      .replace(/[:-]|\.\d{3}/g, "");
     const url = new URL(this.objectUrl(input.objectKey));
-    url.searchParams.set("X-Amz-Expires", String(input.expiresInSeconds));
+    url.searchParams.set(
+      "response-cache-control",
+      IMMUTABLE_ARTIFACT_CACHE_CONTROL
+    );
+    url.searchParams.set("X-Amz-Expires", String(effectiveExpiresSeconds));
     const signed = await this.client.sign(new Request(url), {
-      aws: { signQuery: true },
+      aws: { signQuery: true, datetime },
     });
     return {
       url: signed.url.toString(),
       method: "GET",
       headers: {},
       expiresAt: new Date(
-        now.getTime() + input.expiresInSeconds * 1000
+        bucketStartMs + effectiveExpiresSeconds * 1000
       ).toISOString(),
     };
   }
