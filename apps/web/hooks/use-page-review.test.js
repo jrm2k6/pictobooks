@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { addPhotosSequence, replacePhotoSequence } from "./use-page-review.js";
+import {
+  addPhotosSequence,
+  applyOptimisticInclusion,
+  applyOptimisticKeep,
+  replacePhotoSequence,
+} from "./use-page-review.js";
 
 describe("replacePhotoSequence", () => {
   it("uploads then starts the run, in order", async () => {
@@ -108,5 +113,154 @@ describe("addPhotosSequence", () => {
     expect(api.startBookRun).toHaveBeenCalledWith("book-1", "run-add-1");
     expect(calls[0]).toBe("addBookRunPages");
     expect(calls[calls.length - 1]).toBe("startBookRun");
+  });
+});
+
+function makeBookPagesData() {
+  return {
+    book: { bookId: "book-1", title: "Summer Trip" },
+    printablePdfEnabled: true,
+    regenerationsUsed: 1,
+    replacementsUsed: 0,
+    slots: [
+      {
+        originalPageId: "orig-1",
+        included: true,
+        currentRunId: "run-1",
+        currentPageId: "page-1",
+        sourceArtifactId: "art-1",
+        currentPage: {
+          pageId: "page-1",
+          state: "needs_human_review",
+          approvalSource: null,
+          approvedCandidateId: null,
+          candidates: [{ candidateId: "cand-1" }, { candidateId: "cand-2" }],
+        },
+      },
+      {
+        originalPageId: "orig-2",
+        included: true,
+        currentRunId: "run-2",
+        currentPageId: "page-2-regen",
+        sourceArtifactId: "art-2",
+        currentPage: {
+          pageId: "page-2-regen",
+          state: "approved",
+          approvalSource: "qa",
+          approvedCandidateId: "cand-a",
+          candidates: [{ candidateId: "cand-a" }],
+        },
+      },
+    ],
+  };
+}
+
+describe("applyOptimisticKeep", () => {
+  it("marks the matching slot as human-approved with the chosen candidate without mutating input", () => {
+    const data = makeBookPagesData();
+    const originalSlot0 = data.slots[0];
+    const originalPage0 = data.slots[0].currentPage;
+    const originalSlot1 = data.slots[1];
+
+    const next = applyOptimisticKeep(data, {
+      pageId: "page-1",
+      candidateId: "cand-2",
+    });
+
+    expect(next).not.toBe(data);
+    expect(next.slots).not.toBe(data.slots);
+    expect(next.book).toBe(data.book);
+    expect(next.regenerationsUsed).toBe(1);
+    expect(next.printablePdfEnabled).toBe(true);
+
+    expect(next.slots[0]).not.toBe(originalSlot0);
+    expect(next.slots[0].currentPage).not.toBe(originalPage0);
+    expect(next.slots[0].currentPage).toEqual({
+      pageId: "page-1",
+      state: "approved",
+      approvalSource: "human",
+      approvedCandidateId: "cand-2",
+      candidates: [{ candidateId: "cand-1" }, { candidateId: "cand-2" }],
+    });
+
+    // Preserves other slots and leaves input untouched
+    expect(next.slots[1]).toBe(originalSlot1);
+    expect(originalPage0.state).toBe("needs_human_review");
+    expect(originalPage0.approvalSource).toBeNull();
+    expect(originalPage0.approvedCandidateId).toBeNull();
+  });
+
+  it("is a no-op when data is undefined or null", () => {
+    expect(
+      applyOptimisticKeep(undefined, {
+        pageId: "page-1",
+        candidateId: "cand-1",
+      })
+    ).toBeUndefined();
+    expect(
+      applyOptimisticKeep(null, { pageId: "page-1", candidateId: "cand-1" })
+    ).toBeNull();
+  });
+
+  it("is a no-op when no slot matches pageId", () => {
+    const data = makeBookPagesData();
+    const next = applyOptimisticKeep(data, {
+      pageId: "missing-page",
+      candidateId: "cand-1",
+    });
+    expect(next).toBe(data);
+  });
+});
+
+describe("applyOptimisticInclusion", () => {
+  it("updates included on the matching slot without mutating input or other slots", () => {
+    const data = makeBookPagesData();
+    const originalSlot0 = data.slots[0];
+    const originalSlot1 = data.slots[1];
+
+    const removed = applyOptimisticInclusion(data, {
+      originalPageId: "orig-2",
+      included: false,
+    });
+
+    expect(removed).not.toBe(data);
+    expect(removed.slots).not.toBe(data.slots);
+    expect(removed.book).toBe(data.book);
+    expect(removed.slots[0]).toBe(originalSlot0);
+    expect(removed.slots[1]).not.toBe(originalSlot1);
+    expect(removed.slots[1].included).toBe(false);
+    expect(removed.slots[1].currentPage).toBe(originalSlot1.currentPage);
+    expect(originalSlot1.included).toBe(true);
+
+    const restored = applyOptimisticInclusion(removed, {
+      originalPageId: "orig-2",
+      included: true,
+    });
+    expect(restored.slots[1].included).toBe(true);
+    expect(removed.slots[1].included).toBe(false);
+  });
+
+  it("is a no-op when data is undefined or null", () => {
+    expect(
+      applyOptimisticInclusion(undefined, {
+        originalPageId: "orig-1",
+        included: false,
+      })
+    ).toBeUndefined();
+    expect(
+      applyOptimisticInclusion(null, {
+        originalPageId: "orig-1",
+        included: false,
+      })
+    ).toBeNull();
+  });
+
+  it("is a no-op when no slot matches originalPageId", () => {
+    const data = makeBookPagesData();
+    const next = applyOptimisticInclusion(data, {
+      originalPageId: "missing-orig",
+      included: false,
+    });
+    expect(next).toBe(data);
   });
 });

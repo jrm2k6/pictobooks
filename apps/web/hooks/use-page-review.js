@@ -55,6 +55,36 @@ export async function addPhotosSequence({
   await api.startBookRun(bookId, runId);
 }
 
+export function applyOptimisticKeep(data, { pageId, candidateId }) {
+  if (!data?.slots) return data;
+  let changed = false;
+  const slots = data.slots.map(slot => {
+    if (slot.currentPageId !== pageId) return slot;
+    changed = true;
+    return {
+      ...slot,
+      currentPage: {
+        ...slot.currentPage,
+        state: "approved",
+        approvalSource: "human",
+        approvedCandidateId: candidateId,
+      },
+    };
+  });
+  return changed ? { ...data, slots } : data;
+}
+
+export function applyOptimisticInclusion(data, { originalPageId, included }) {
+  if (!data?.slots) return data;
+  let changed = false;
+  const slots = data.slots.map(slot => {
+    if (slot.originalPageId !== originalPageId) return slot;
+    changed = true;
+    return { ...slot, included };
+  });
+  return changed ? { ...data, slots } : data;
+}
+
 export function usePageReview(bookId, primaryRunId) {
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -73,7 +103,22 @@ export function usePageReview(bookId, primaryRunId) {
 
   const keepMutation = useMutation({
     mutationFn: approveCandidate,
-    onSettled: invalidate,
+    onMutate: async ({ pageId, candidateId }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData(queryKey);
+      queryClient.setQueryData(queryKey, data =>
+        applyOptimisticKeep(data, { pageId, candidateId })
+      );
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(queryKey, context.previous);
+      }
+    },
+    onSettled: () => {
+      void invalidate();
+    },
   });
 
   const readyApprovals = readyApprovalTargets(slots);
@@ -139,7 +184,22 @@ export function usePageReview(bookId, primaryRunId) {
   const inclusionMutation = useMutation({
     mutationFn: ({ originalPageId, included }) =>
       api.setPageInclusion(bookId, primaryRunId, originalPageId, included),
-    onSettled: invalidate,
+    onMutate: async ({ originalPageId, included }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData(queryKey);
+      queryClient.setQueryData(queryKey, data =>
+        applyOptimisticInclusion(data, { originalPageId, included })
+      );
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(queryKey, context.previous);
+      }
+    },
+    onSettled: () => {
+      void invalidate();
+    },
   });
 
   const addPhotosMutation = useMutation({
