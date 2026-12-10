@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildGeminiImageGuidance,
   buildGenerationPromptForStylePack,
+  buildPhotoIntakePrompt,
+  buildStyleJudgePrompt,
   ELEMENTARY_GEMINI_IMAGE_MODEL,
   ELEMENTARY_STYLE_PACK_VERSION,
   PRESCHOOL_STYLE_PACK_VERSION,
@@ -58,10 +60,62 @@ describe("stylePacks", () => {
     );
     expect(prompt).toContain("elementary-school");
     expect(prompt).toContain("NEVER fill dark hair");
+    expect(prompt).toContain("never invent new people, pets, or characters");
+
+    const preschoolPrompt = buildGenerationPromptForStylePack(
+      PRESCHOOL_STYLE_PACK_VERSION,
+      0,
+      ""
+    );
+    expect(preschoolPrompt).toContain(
+      "never invent new people, pets, or characters"
+    );
 
     const guidance = buildGeminiImageGuidance(ELEMENTARY_STYLE_PACK_VERSION);
     expect(guidance).toContain("elementary storybook");
     expect(guidance).not.toContain("preschool");
+  });
+
+  it("builds style-pack-aware Style QA prompts with source photo fidelity rules", () => {
+    const elementaryJudge = buildStyleJudgePrompt(
+      ELEMENTARY_STYLE_PACK_VERSION,
+      "# Elementary Bible",
+      true
+    );
+    expect(elementaryJudge).toContain(
+      "Image 2 (the candidate coloring-book page)"
+    );
+    expect(elementaryJudge).toContain("Image 1 as the original source photo");
+    expect(elementaryJudge).toContain("elementary-school coloring-book page");
+    expect(elementaryJudge).toContain("ZERO solid-black fills");
+    expect(elementaryJudge).toContain("score facialVocabulary as 1.0");
+    expect(elementaryJudge).not.toContain("preschool");
+
+    const preschoolJudge = buildStyleJudgePrompt(
+      PRESCHOOL_STYLE_PACK_VERSION,
+      "# Preschool Bible",
+      true
+    );
+    expect(preschoolJudge).toContain("preschool coloring-book page");
+    expect(preschoolJudge).toContain("Image 1 as the original source photo");
+    expect(preschoolJudge).toContain("score facialVocabulary as 1.0");
+  });
+
+  it("applies relaxed dining/travel intake rules only to elementary", () => {
+    const elementaryIntake = buildPhotoIntakePrompt(
+      ELEMENTARY_STYLE_PACK_VERSION
+    );
+    expect(elementaryIntake).toContain("elementary-school coloring-book page");
+    expect(elementaryIntake).toContain("cocktails");
+    expect(elementaryIntake).toContain("landmarks, murals");
+    expect(elementaryIntake).not.toContain("preschool");
+
+    const preschoolIntake = buildPhotoIntakePrompt(
+      PRESCHOOL_STYLE_PACK_VERSION
+    );
+    expect(preschoolIntake).toContain("preschool coloring-book page");
+    expect(preschoolIntake).not.toContain("cocktails");
+    expect(preschoolIntake).not.toContain("landmarks, murals");
   });
 
   it("rates gemini-nano-banana-3 usage in the rate card", () => {
