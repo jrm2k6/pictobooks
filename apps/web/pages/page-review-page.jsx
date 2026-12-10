@@ -466,6 +466,8 @@ function PageCard({ slot, pageNumber, selecting, selected, disabled, onOpen }) {
           <img
             src={thumbUrl}
             alt=""
+            loading="lazy"
+            decoding="async"
             className={
               dimThumb ? `${styles.thumb} ${styles.thumbDimmed}` : styles.thumb
             }
@@ -550,16 +552,18 @@ function PageDetail({ slot, review, onBack }) {
   const friendlyReason = formatTerminalReason(page.terminalReason);
 
   const candidate = displayCandidate(page);
+  const hasCandidate = Boolean(candidate);
   const { url: candidateUrl } = useArtifactAccess(
     candidate?.artifactId ?? null
   );
   // sourceArtifactId comes straight from reconcilePageSlots, which looks it
-  // up from the current run's `photos` list by the current page's photoId —
-  // useArtifactAccess's own `enabled: Boolean(artifactId)` guard already
-  // handles a null id (e.g. a lookup miss) the same way it handles any
-  // other missing artifact id.
-  const { url: sourceUrl } = useArtifactAccess(slot.sourceArtifactId);
-  const hasCandidate = Boolean(candidate);
+  // up from the current run's `photos` list by the current page's photoId.
+  // Skip fetching the raw source photo until the user toggles "Compare with
+  // photo" or when no candidate exists yet — useArtifactAccess's own
+  // `enabled: Boolean(artifactId)` guard handles a null id.
+  const { url: sourceUrl } = useArtifactAccess(
+    compare || !hasCandidate ? slot.sourceArtifactId : null
+  );
   const canApprove = canApprovePage(page, candidate);
   const removesPage = included && (isHumanApproved || !canApprove);
 
@@ -627,6 +631,7 @@ function PageDetail({ slot, review, onBack }) {
               <img
                 src={sourceUrl}
                 alt="Your original photo"
+                decoding="async"
                 className={
                   isWorking
                     ? `${styles.detailImage} ${styles.thumbDimmed}`
@@ -638,6 +643,7 @@ function PageDetail({ slot, review, onBack }) {
               <img
                 src={candidateUrl}
                 alt="Coloring page candidate"
+                decoding="async"
                 className={
                   isWorking
                     ? `${styles.detailImage} ${styles.thumbDimmed}`

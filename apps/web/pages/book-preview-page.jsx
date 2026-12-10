@@ -442,6 +442,8 @@ function CoverPickerItem({ slot, pageNumber, selected, onSelect }) {
           <img
             src={artworkUrl}
             alt={`Use page ${pageNumber} as cover`}
+            loading="lazy"
+            decoding="async"
             className={styles.coverThumbImg}
           />
         ) : (
@@ -704,7 +706,7 @@ function ReferencePhoto({ url, alt }) {
 
 function PageArt({ url, alt }) {
   return url ? (
-    <img src={url} alt={alt} className={styles.pageImage} />
+    <img src={url} alt={alt} decoding="async" className={styles.pageImage} />
   ) : (
     <div className={styles.pagePlaceholder} aria-hidden="true" />
   );
