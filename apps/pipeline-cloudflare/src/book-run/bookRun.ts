@@ -55,7 +55,27 @@ export type ImageArtifactResult = {
     sourceArtifactId: string;
     sha256: string;
     byteSize: number;
-    mimeType: "image/jpeg" | "image/png" | "image/svg+xml" | "application/json";
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/webp"
+      | "image/svg+xml"
+      | "application/json";
+    widthPx?: number;
+    heightPx?: number;
+  };
+  thumbnail?: {
+    artifactId: string;
+    objectKey: string;
+    sourceArtifactId: string;
+    sha256: string;
+    byteSize: number;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/webp"
+      | "image/svg+xml"
+      | "application/json";
     widthPx?: number;
     heightPx?: number;
   };
@@ -83,6 +103,7 @@ export type ImageOperationInput = {
   operationId: string;
   input: { artifactId: string; objectKey: string; sha256: string };
   output: { artifactId: string; objectKey: string };
+  thumbnail?: { artifactId: string; objectKey: string; widthPx?: number };
 };
 
 type RunContext = BookRunRecord &
@@ -1014,6 +1035,15 @@ export class ProductionBookRun {
       candidateId,
       variant: "clean",
     });
+    const thumbArtifactId = `thumb:${candidateId}`;
+    const thumbKey = objectKeys.candidate({
+      bookId: page.book_id,
+      runId: run.run_id,
+      pageId: page.page_id,
+      candidateId,
+      variant: "thumb",
+      format: "webp",
+    });
     const cleaned = await this.images.cleanup({
       pageId: page.page_id,
       operationId: `cleanup:${candidateId}`,
@@ -1023,6 +1053,11 @@ export class ProductionBookRun {
         sha256: raw.sha256,
       },
       output: { artifactId: cleanArtifactId, objectKey: cleanKey },
+      thumbnail: {
+        artifactId: thumbArtifactId,
+        objectKey: thumbKey,
+        widthPx: 400,
+      },
     });
     await this.artifacts.registerExternalImmutable({
       artifactId: cleanArtifactId,
@@ -1041,6 +1076,27 @@ export class ProductionBookRun {
       createdAt: now,
       relations: [{ sourceArtifactId: raw.artifact_id, kind: "derived_from" }],
     });
+    if (cleaned.thumbnail) {
+      await this.artifacts.registerExternalImmutable({
+        artifactId: thumbArtifactId,
+        runId: run.run_id,
+        pageId: page.page_id,
+        producingOperationId: operationId,
+        objectKey: thumbKey,
+        artifactKind: "candidate_thumb",
+        schemaVersion: IMAGE_OPERATION_SCHEMA_VERSION,
+        sha256: cleaned.thumbnail.sha256,
+        byteSize: cleaned.thumbnail.byteSize,
+        mimeType: cleaned.thumbnail.mimeType,
+        provider: run.provider,
+        model: run.model,
+        retentionClass: "derived",
+        createdAt: now,
+        relations: [
+          { sourceArtifactId: cleanArtifactId, kind: "derived_from" },
+        ],
+      });
+    }
 
     const qaArtifactId = `print-qa:${candidateId}`;
     const qaKey = objectKeys.candidateQa({
@@ -1079,9 +1135,13 @@ export class ProductionBookRun {
     await this.database.batch([
       this.database
         .prepare(
-          "UPDATE candidates SET clean_artifact_id = ? WHERE candidate_id = ?"
+          "UPDATE candidates SET clean_artifact_id = ?, thumb_artifact_id = ? WHERE candidate_id = ?"
         )
-        .bind(cleanArtifactId, candidateId),
+        .bind(
+          cleanArtifactId,
+          cleaned.thumbnail ? thumbArtifactId : null,
+          candidateId
+        ),
       this.database
         .prepare(
           `INSERT INTO qa_results

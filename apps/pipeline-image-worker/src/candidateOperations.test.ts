@@ -86,8 +86,123 @@ test("cleanup matches the local black-and-white transform and replays", async ()
   const output = await storage.get(request.output.objectKey);
 
   assert.equal(created.status, "created");
+  assert.equal(created.thumbnail, undefined);
   assert.equal(replay.status, "reused");
+  assert.equal(replay.thumbnail, undefined);
   assert.deepEqual(Buffer.from(output?.body ?? []), expected);
+});
+
+test("cleanup generates a WebP thumbnail alongside clean.png and reuses both idempotently", async () => {
+  const input = await sharp({
+    create: {
+      width: 1200,
+      height: 1800,
+      channels: 3,
+      background: { r: 255, g: 255, b: 255 },
+    },
+  })
+    .composite([
+      {
+        input: {
+          create: {
+            width: 200,
+            height: 1800,
+            channels: 3,
+            background: { r: 0, g: 0, b: 0 },
+          },
+        },
+        left: 0,
+        top: 0,
+      },
+    ])
+    .png()
+    .toBuffer();
+  const storage = new MemoryStorage();
+  const request = {
+    ...operation("cleanup-thumb", input, "candidate.png", "clean.png"),
+    thumbnail: {
+      artifactId: "thumb:candidate-1",
+      objectKey: "books/book-001/pages/page-001/thumb.webp",
+      widthPx: 400,
+    },
+  };
+  storage.seed(request.input.objectKey, input);
+
+  const created = await runCleanupOperation(request, storage);
+  assert.equal(created.status, "created");
+  assert.equal(created.artifact.mimeType, "image/png");
+  assert.equal(created.artifact.widthPx, 1200);
+  assert.ok(created.thumbnail);
+  assert.equal(created.thumbnail.artifactId, "thumb:candidate-1");
+  assert.equal(created.thumbnail.objectKey, request.thumbnail.objectKey);
+  assert.equal(created.thumbnail.sourceArtifactId, request.output.artifactId);
+  assert.equal(created.thumbnail.mimeType, "image/webp");
+  assert.equal(created.thumbnail.widthPx, 400);
+  assert.equal(created.thumbnail.heightPx, 600);
+  assert.ok(created.thumbnail.byteSize > 0);
+
+  const storedThumb = await storage.get(request.thumbnail.objectKey);
+  assert.ok(storedThumb);
+  assert.equal(storedThumb.contentType, "image/webp");
+  assert.equal(storedThumb.metadata.operationtype, "cleanup_thumb");
+  assert.equal(storedThumb.metadata.artifactid, "thumb:candidate-1");
+  assert.equal(
+    storedThumb.metadata.sourceartifactid,
+    request.output.artifactId
+  );
+  const thumbInfo = await sharp(storedThumb.body).metadata();
+  assert.equal(thumbInfo.format, "webp");
+  assert.equal(thumbInfo.width, 400);
+  assert.equal(thumbInfo.height, 600);
+
+  const replay = await runCleanupOperation(request, storage);
+  assert.equal(replay.status, "reused");
+  assert.deepEqual(replay.artifact, created.artifact);
+  assert.deepEqual(replay.thumbnail, created.thumbnail);
+});
+
+test("cleanup backfills thumbnail when clean.png already exists without a thumbnail", async () => {
+  const input = await sharp({
+    create: {
+      width: 800,
+      height: 1200,
+      channels: 3,
+      background: { r: 255, g: 255, b: 255 },
+    },
+  })
+    .png()
+    .toBuffer();
+  const storage = new MemoryStorage();
+  const baseRequest = operation(
+    "cleanup-backfill",
+    input,
+    "candidate.png",
+    "clean.png"
+  );
+  storage.seed(baseRequest.input.objectKey, input);
+
+  const first = await runCleanupOperation(baseRequest, storage);
+  assert.equal(first.status, "created");
+  assert.equal(first.thumbnail, undefined);
+
+  const withThumbRequest = {
+    ...baseRequest,
+    thumbnail: {
+      artifactId: "thumb:candidate-backfill",
+      objectKey: "books/book-001/pages/page-001/thumb-backfill.webp",
+    },
+  };
+  const backfilled = await runCleanupOperation(withThumbRequest, storage);
+  assert.equal(backfilled.status, "reused");
+  assert.deepEqual(backfilled.artifact, first.artifact);
+  assert.ok(backfilled.thumbnail);
+  assert.equal(backfilled.thumbnail.mimeType, "image/webp");
+  assert.equal(backfilled.thumbnail.widthPx, 400);
+  assert.equal(backfilled.thumbnail.heightPx, 600);
+  assert.equal(
+    backfilled.thumbnail.sourceArtifactId,
+    baseRequest.output.artifactId
+  );
 });
 
 test("Print QA matches the local metric thresholds and persists its result", async () => {

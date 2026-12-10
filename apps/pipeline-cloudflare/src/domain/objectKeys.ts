@@ -40,7 +40,7 @@ export const objectKeys = {
   candidate(
     input: PageKeyInput & {
       candidateId: string;
-      variant: "raw" | "clean";
+      variant: "raw" | "clean" | "thumb";
       format?: "png" | "jpg" | "webp" | "svg";
     }
   ): string {

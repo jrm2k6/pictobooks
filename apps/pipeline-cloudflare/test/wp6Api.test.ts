@@ -1910,6 +1910,53 @@ describe("WP6 authenticated pipeline API", () => {
     });
   });
 
+  it("exposes thumbnailArtifactId on getBookRun candidates (set when present, null otherwise)", async () => {
+    const seeded = await seedReviewablePage();
+    const beforeResponse = await api.getBookRun(
+      owner,
+      seeded.bookId,
+      seeded.runId
+    );
+    const beforePage = (
+      beforeResponse.body.pages as Array<Record<string, unknown>>
+    ).find(p => p["pageId"] === seeded.pageId);
+    const beforeCandidate = (
+      beforePage?.["candidates"] as Array<Record<string, unknown>>
+    )?.find(c => c["candidateId"] === seeded.candidateId);
+    expect(beforeCandidate?.["thumbnailArtifactId"]).toBeNull();
+
+    const thumbArtifactId = `thumb:${seeded.candidateId}`;
+    const thumbKey = `books/${seeded.bookId}/runs/${seeded.runId}/pages/${seeded.pageId}/candidates/${seeded.candidateId}/thumb.webp`;
+    const nowIso = "2026-11-11T00:00:00.000Z";
+    await env.PIPELINE_DB.batch([
+      env.PIPELINE_DB.prepare(
+        `INSERT INTO artifacts
+         (artifact_id, run_id, page_id, producing_operation_id, object_key,
+          artifact_kind, schema_version, sha256, byte_size, mime_type,
+          provider, model, retention_class, deleted_at, created_at)
+         VALUES (?, ?, ?, NULL, ?, 'candidate_thumb', '2026-11-08',
+                 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+                 42, 'image/webp', 'mock', 'mock-v1', 'derived', NULL, ?)`
+      ).bind(thumbArtifactId, seeded.runId, seeded.pageId, thumbKey, nowIso),
+      env.PIPELINE_DB.prepare(
+        "UPDATE candidates SET thumb_artifact_id = ? WHERE candidate_id = ?"
+      ).bind(thumbArtifactId, seeded.candidateId),
+    ]);
+
+    const afterResponse = await api.getBookRun(
+      owner,
+      seeded.bookId,
+      seeded.runId
+    );
+    const afterPage = (
+      afterResponse.body.pages as Array<Record<string, unknown>>
+    ).find(p => p["pageId"] === seeded.pageId);
+    const afterCandidate = (
+      afterPage?.["candidates"] as Array<Record<string, unknown>>
+    )?.find(c => c["candidateId"] === seeded.candidateId);
+    expect(afterCandidate?.["thumbnailArtifactId"]).toBe(thumbArtifactId);
+  });
+
   it("reuses an approval across concurrent requests and preserves its original notes", async () => {
     const { bookId, pageId, candidateId } = await seedReviewablePage();
     const approve = (key: string, notes: string) =>
@@ -1959,6 +2006,8 @@ describe("WP6 authenticated pipeline API", () => {
     await env.PIPELINE_DB.batch([
       env.PIPELINE_DB.prepare(
         `INSERT INTO candidates
+         (candidate_id, page_id, operation_id, repair_round_id, generation_kind,
+          ordinal, raw_artifact_id, clean_artifact_id, created_at)
          SELECT ?, page_id, operation_id, NULL, 'initial', 2, NULL, clean_artifact_id, created_at
          FROM candidates WHERE candidate_id = ?`
       ).bind(alternative, candidateId),
@@ -2969,6 +3018,8 @@ const seedReviewablePage = async () => {
     .run();
   await env.PIPELINE_DB.prepare(
     `INSERT INTO candidates
+     (candidate_id, page_id, operation_id, repair_round_id, generation_kind,
+      ordinal, raw_artifact_id, clean_artifact_id, created_at)
      VALUES (?, ?, 'generate-review-owner', NULL, 'initial', 1, NULL, ?, ?)`
   )
     .bind(candidateId, pageId, artifactId, timestamp)
@@ -3066,6 +3117,8 @@ const seedAutoApprovedPage = async () => {
     .run();
   await env.PIPELINE_DB.prepare(
     `INSERT INTO candidates
+     (candidate_id, page_id, operation_id, repair_round_id, generation_kind,
+      ordinal, raw_artifact_id, clean_artifact_id, created_at)
      VALUES (?, ?, 'generate-auto-approved', NULL, 'initial', 1, NULL, ?, ?)`
   )
     .bind(candidateId, pageId, artifactId, timestamp)
@@ -3224,7 +3277,7 @@ async function seedPrintablePage({
       .bind(operationId, runId, pageId, time, time, time),
     db
       .prepare(
-        "INSERT INTO candidates VALUES (?, ?, ?, NULL, 'initial', 1, NULL, ?, ?)"
+        "INSERT INTO candidates (candidate_id, page_id, operation_id, repair_round_id, generation_kind, ordinal, raw_artifact_id, clean_artifact_id, created_at) VALUES (?, ?, ?, NULL, 'initial', 1, NULL, ?, ?)"
       )
       .bind(candidateId, pageId, operationId, artifactId, time),
     db

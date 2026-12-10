@@ -36,6 +36,7 @@ export class ContainerImageProcessor implements ImageProcessor {
           operationId: input.operationId,
           input: input.input,
           output: input.output,
+          ...(input.thumbnail ? { thumbnail: input.thumbnail } : {}),
         }),
         signal: AbortSignal.timeout(90_000),
       }
@@ -55,6 +56,18 @@ export class ContainerImageProcessor implements ImageProcessor {
       throw new Error(
         `Image Container ${operation} returned mismatched metadata`
       );
+    }
+    if (result.thumbnail) {
+      if (
+        !input.thumbnail ||
+        result.thumbnail.artifactId !== input.thumbnail.artifactId ||
+        result.thumbnail.objectKey !== input.thumbnail.objectKey ||
+        result.thumbnail.sourceArtifactId !== input.output.artifactId
+      ) {
+        throw new Error(
+          `Image Container ${operation} returned mismatched thumbnail metadata`
+        );
+      }
     }
     return result;
   }

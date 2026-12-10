@@ -125,6 +125,7 @@ export type CandidateRecord = {
   ordinal: number;
   raw_artifact_id: string | null;
   clean_artifact_id: string | null;
+  thumb_artifact_id: string | null;
   created_at: string;
 };
 
@@ -214,6 +215,7 @@ export type ArtifactRecord = {
     | "page_brief"
     | "candidate_raw"
     | "candidate_clean"
+    | "candidate_thumb"
     | "print_qa"
     | "style_qa"
     | "style_bible"

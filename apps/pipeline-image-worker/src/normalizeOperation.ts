@@ -19,20 +19,22 @@ export type NormalizeOperationRequest = {
   };
 };
 
+export type ImageArtifactMetadata = {
+  artifactId: string;
+  objectKey: string;
+  sourceArtifactId: string;
+  sha256: string;
+  byteSize: number;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  widthPx: number;
+  heightPx: number;
+};
+
 export type NormalizeOperationResult = {
   schemaVersion: typeof NORMALIZE_SCHEMA_VERSION;
   operationId: string;
   status: "created" | "reused";
-  artifact: {
-    artifactId: string;
-    objectKey: string;
-    sourceArtifactId: string;
-    sha256: string;
-    byteSize: number;
-    mimeType: "image/jpeg" | "image/png";
-    widthPx: number;
-    heightPx: number;
-  };
+  artifact: ImageArtifactMetadata;
 };
 
 export class OperationConflictError extends Error {

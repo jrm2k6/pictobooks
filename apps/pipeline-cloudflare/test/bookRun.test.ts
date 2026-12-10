@@ -828,6 +828,71 @@ describe("Durable Book Run workflow", () => {
       );
     });
   });
+
+  it("registers candidate_thumb artifacts and sets thumb_artifact_id on candidates", async () => {
+    const created = await createSyntheticBookRun(env, {
+      pageCount: 1,
+      executionProfile: "mock_pass_initial",
+    });
+    const pipeline = new ProductionBookRun(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      new LocalMockImageProcessor(env.PIPELINE_ARTIFACTS),
+      () => "2026-11-10T12:00:00.000Z"
+    );
+    const result = await pipeline.run(created.runId, new ImmediateSteps());
+    expect(result.status).toBe("completed");
+
+    const candidates = await env.PIPELINE_DB.prepare(
+      `SELECT c.candidate_id, c.clean_artifact_id, c.thumb_artifact_id
+       FROM candidates c
+       JOIN pages p ON p.page_id = c.page_id
+       WHERE p.run_id = ?`
+    )
+      .bind(created.runId)
+      .all<{
+        candidate_id: string;
+        clean_artifact_id: string | null;
+        thumb_artifact_id: string | null;
+      }>();
+    expect(candidates.results.length).toBeGreaterThan(0);
+
+    for (const candidate of candidates.results) {
+      expect(candidate.thumb_artifact_id).toBe(
+        `thumb:${candidate.candidate_id}`
+      );
+      const thumbArtifact = await env.PIPELINE_DB.prepare(
+        `SELECT artifact_id, artifact_kind, retention_class, object_key
+         FROM artifacts WHERE artifact_id = ?`
+      )
+        .bind(candidate.thumb_artifact_id)
+        .first<{
+          artifact_id: string;
+          artifact_kind: string;
+          retention_class: string;
+          object_key: string;
+        }>();
+      expect(thumbArtifact).toMatchObject({
+        artifact_id: `thumb:${candidate.candidate_id}`,
+        artifact_kind: "candidate_thumb",
+        retention_class: "derived",
+      });
+      expect(thumbArtifact?.object_key).toMatch(
+        new RegExp(`/candidates/${candidate.candidate_id}/thumb\\.webp$`)
+      );
+      const relation = await env.PIPELINE_DB.prepare(
+        `SELECT relation_kind FROM artifact_relations
+         WHERE artifact_id = ? AND source_artifact_id = ?`
+      )
+        .bind(candidate.thumb_artifact_id, candidate.clean_artifact_id)
+        .first<{ relation_kind: string }>();
+      expect(relation?.relation_kind).toBe("derived_from");
+      const r2Object = await env.PIPELINE_ARTIFACTS.head(
+        thumbArtifact!.object_key
+      );
+      expect(r2Object).not.toBeNull();
+    }
+  });
 });
 
 const createMockBookRun = async (
