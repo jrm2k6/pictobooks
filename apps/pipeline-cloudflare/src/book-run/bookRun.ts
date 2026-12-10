@@ -457,6 +457,7 @@ export class ProductionBookRun {
       apiKey: this.providerConfig.apiKey,
       model: intakeModel,
       photo: { mimeType: source.record.mime_type, bytes },
+      stylePackVersion: run.style_pack_version,
     });
     const completedAt = this.now();
     const usageCostMicros = calculateUsageCostMicros({
@@ -468,6 +469,8 @@ export class ProductionBookRun {
     const outcome = {
       status: analysis.status,
       reason: analysis.reasons[0] ?? null,
+      reasons: analysis.reasons,
+      message: analysis.message,
     };
     await this.database.batch([
       this.database
@@ -1183,19 +1186,48 @@ export class ProductionBookRun {
         if (!candidate.clean_artifact_id)
           throw new Error(`Clean candidate ${candidateId} is missing`);
         const clean = await this.artifacts.read(candidate.clean_artifact_id);
-        const refs = await this.loadCanonicalReferenceImages(
-          run.style_pack_version,
-          14 * 1024 * 1024 - clean.record.byte_size
+        const cleanBytes = await clean.object.arrayBuffer();
+        let sourcePart: GeminiImagePart | undefined;
+        const normalizedArtifactId = `normalized:${page.page_id}`;
+        if (await this.artifacts.getRecord(normalizedArtifactId)) {
+          const sourceArtifact =
+            await this.artifacts.read(normalizedArtifactId);
+          const sourceBytes = await sourceArtifact.object.arrayBuffer();
+          if (
+            cleanBytes.byteLength + sourceBytes.byteLength <=
+            14 * 1024 * 1024
+          ) {
+            sourcePart = {
+              mimeType: sourceArtifact.record.mime_type,
+              bytes: sourceBytes,
+            };
+          }
+        }
+        const remainingBytes = Math.max(
+          0,
+          14 * 1024 * 1024 -
+            cleanBytes.byteLength -
+            (sourcePart?.bytes.byteLength ?? 0)
         );
+        const refs = shouldUseCanonicalReferencesForStylePack(
+          run.style_pack_version
+        )
+          ? await this.loadCanonicalReferenceImages(
+              run.style_pack_version,
+              remainingBytes
+            )
+          : [];
         const styleBible = await this.requireStyleBible(run.style_pack_version);
         const evaluation = await judgeGeminiStyle({
           apiKey: this.providerConfig.apiKey,
           model,
+          source: sourcePart,
           candidate: {
             mimeType: clean.record.mime_type,
-            bytes: await clean.object.arrayBuffer(),
+            bytes: cleanBytes,
           },
           styleBible,
+          stylePackVersion: run.style_pack_version,
           references: refs.map(ref => ({
             mimeType: ref.mimeType,
             bytes: ref.bytes,
