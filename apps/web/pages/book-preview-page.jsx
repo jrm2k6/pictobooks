@@ -426,8 +426,9 @@ function BackNotePreview({ dedicationNote, dedicationFrom }) {
 }
 
 function CoverPickerItem({ slot, pageNumber, selected, onSelect }) {
+  const candidate = displayCandidate(slot?.currentPage);
   const artworkUrl = useArtifactAccess(
-    displayCandidate(slot?.currentPage)?.artifactId ?? null
+    candidate?.thumbnailArtifactId ?? candidate?.artifactId ?? null
   ).url;
 
   return (

@@ -28,6 +28,29 @@ export class LocalMockImageProcessor implements ImageProcessor {
         sha256,
       },
     });
+    let thumbnail: ImageArtifactResult["thumbnail"];
+    if (input.thumbnail) {
+      const thumbWidth = Math.min(input.thumbnail.widthPx ?? 400, MOCK_WIDTH);
+      const thumbHeight = Math.round((MOCK_HEIGHT * thumbWidth) / MOCK_WIDTH);
+      await this.bucket.put(input.thumbnail.objectKey, body, {
+        httpMetadata: { contentType: mimeType },
+        customMetadata: {
+          artifactId: input.thumbnail.artifactId,
+          sourceArtifactId: input.output.artifactId,
+          sha256,
+        },
+      });
+      thumbnail = {
+        artifactId: input.thumbnail.artifactId,
+        objectKey: input.thumbnail.objectKey,
+        sourceArtifactId: input.output.artifactId,
+        sha256,
+        byteSize: body.byteLength,
+        mimeType: mimeType as ImageArtifactResult["artifact"]["mimeType"],
+        widthPx: thumbWidth,
+        heightPx: thumbHeight,
+      };
+    }
     return {
       operationId: input.operationId,
       status: "created",
@@ -41,6 +64,7 @@ export class LocalMockImageProcessor implements ImageProcessor {
         widthPx: MOCK_WIDTH,
         heightPx: MOCK_HEIGHT,
       },
+      ...(thumbnail ? { thumbnail } : {}),
     };
   }
 

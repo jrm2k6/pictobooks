@@ -1627,6 +1627,8 @@ export class PipelineApi {
             generationKind: candidate["generation_kind"],
             artifactId:
               (candidate["clean_artifact_id"] as string | null) ?? null,
+            thumbnailArtifactId:
+              (candidate["thumb_artifact_id"] as string | null) ?? null,
             printQa: printQaRow
               ? {
                   status: printQaRow["status"],

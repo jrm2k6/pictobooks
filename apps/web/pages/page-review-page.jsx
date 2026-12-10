@@ -433,7 +433,7 @@ function PageCard({ slot, pageNumber, selecting, selected, disabled, onOpen }) {
   const page = slot.currentPage;
   const candidate = displayCandidate(page);
   const { url: candidateUrl } = useArtifactAccess(
-    candidate?.artifactId ?? null
+    candidate?.thumbnailArtifactId ?? candidate?.artifactId ?? null
   );
   const { url: sourceUrl } = useArtifactAccess(
     candidate ? null : slot.sourceArtifactId

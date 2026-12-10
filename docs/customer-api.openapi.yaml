@@ -1622,6 +1622,12 @@ components:
           enum: [initial, repair]
         artifactId:
           type: [string, "null"]
+        thumbnailArtifactId:
+          type: [string, "null"]
+          description: >-
+            Optional WebP thumbnail (~400px wide) derived from the cleaned
+            candidate for grid and cover-picker views; null for legacy
+            candidates without a generated thumbnail.
         printQa:
           $ref: "#/components/schemas/QaResult"
         styleQa:
