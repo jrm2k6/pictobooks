@@ -1142,6 +1142,108 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /v1/admin/book-limits:
+    get:
+      tags: [Admin]
+      operationId: listAdminBookLimits
+      summary: List per-user book limit overrides and the alpha default
+      description: >-
+        Internal admin screen: `admin-book-limits` (`/admin/book-limits`).
+        Requires a verified Clerk JWT whose `email` claim matches
+        `ADMIN_ALLOWED_EMAILS` (fail-closed with `403 admin_access_required`).
+        Returns the configured default cap (`MAX_BOOKS_PER_USER`) and all
+        D1-backed per-user overrides ordered most recently updated first.
+      responses:
+        "200":
+          description: Default cap and current per-user book limit overrides
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBookLimitsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags: [Admin]
+      operationId: setAdminBookLimit
+      summary: Create or update a per-user book limit override
+      description: >-
+        Internal admin screen: `admin-book-limits` (`/admin/book-limits`).
+        Trims and lowercases `email` (`400 invalid_email`), validates integer
+        `maxBooks` in `1..1000` (`400 invalid_max_books`), trims optional
+        `note` (max 120 characters, `400 invalid_note`), and upserts into D1
+        `user_book_limits`. Overrides take effect immediately for both
+        `GET /v1/pipeline-config` and `POST /v1/books`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetAdminBookLimitRequest"
+      responses:
+        "201":
+          description: Per-user book limit created or updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBookLimitSavedResponse"
+        "400":
+          description: Invalid email (`invalid_email`), maxBooks (`invalid_max_books`), or note (`invalid_note`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/admin/book-limits/{email}:
+    delete:
+      tags: [Admin]
+      operationId: removeAdminBookLimit
+      summary: Remove a per-user book limit override
+      description: >-
+        Internal admin screen: `admin-book-limits` (`/admin/book-limits`).
+        Deletes the per-user override from D1 `user_book_limits` so the account
+        reverts to `MAX_BOOKS_PER_USER`.
+      parameters:
+        - name: email
+          in: path
+          required: true
+          description: URL-encoded email address to reset to the alpha default
+          schema:
+            type: string
+            format: email
+      responses:
+        "200":
+          description: Per-user book limit override removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBookLimitDeletedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Book limit override not found (`book_limit_not_found`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   securitySchemes:
     clerkBearer:
@@ -1911,6 +2013,72 @@ components:
         invite:
           $ref: "#/components/schemas/AdminAlphaInvite"
     AdminAlphaInviteDeletedResponse:
+      type: object
+      required: [deleted, email]
+      properties:
+        deleted:
+          type: boolean
+          enum: [true]
+        email:
+          type: string
+          format: email
+    AdminBookLimit:
+      type: object
+      required: [email, maxBooks, note, updatedBy, createdAt, updatedAt]
+      properties:
+        email:
+          type: string
+          format: email
+        maxBooks:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        note:
+          type: string
+          nullable: true
+          maxLength: 120
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AdminBookLimitsResponse:
+      type: object
+      required: [defaultMaxBooksPerUser, limits]
+      properties:
+        defaultMaxBooksPerUser:
+          type: integer
+          minimum: 1
+          nullable: true
+        limits:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminBookLimit"
+    SetAdminBookLimitRequest:
+      type: object
+      required: [email, maxBooks]
+      properties:
+        email:
+          type: string
+          format: email
+        maxBooks:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        note:
+          type: string
+          nullable: true
+          maxLength: 120
+    AdminBookLimitSavedResponse:
+      type: object
+      required: [limit]
+      properties:
+        limit:
+          $ref: "#/components/schemas/AdminBookLimit"
+    AdminBookLimitDeletedResponse:
       type: object
       required: [deleted, email]
       properties:

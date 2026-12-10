@@ -155,6 +155,26 @@ export function useApiClient() {
         }
       ),
 
+    /** GET /v1/admin/book-limits → { defaultMaxBooksPerUser, limits } (admin-gated) */
+    listAdminBookLimits: () => request("GET", "/v1/admin/book-limits"),
+
+    /** POST /v1/admin/book-limits → { limit } (admin-gated) */
+    setAdminBookLimit: ({ email, maxBooks, note }) =>
+      request("POST", "/v1/admin/book-limits", {
+        body: {
+          email,
+          maxBooks,
+          ...(note !== undefined ? { note } : {}),
+        },
+        withIdempotency: true,
+      }),
+
+    /** DELETE /v1/admin/book-limits/:email → { deleted: true, email } (admin-gated) */
+    removeAdminBookLimit: email =>
+      request("DELETE", `/v1/admin/book-limits/${encodeURIComponent(email)}`, {
+        withIdempotency: true,
+      }),
+
     /** GET /v1/books → { books: BookSummary[] } */
     listBooks: () => request("GET", "/v1/books"),
 
