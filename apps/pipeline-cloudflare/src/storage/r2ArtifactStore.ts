@@ -1,5 +1,8 @@
 import type { ArtifactRecord } from "../domain/records.js";
 
+export const IMMUTABLE_ARTIFACT_CACHE_CONTROL =
+  "private, max-age=31536000, immutable";
+
 export type ArtifactRelationKind =
   | "derived_from"
   | "judges"
@@ -82,7 +85,10 @@ export class R2ArtifactStore {
 
     const written = await this.bucket.put(input.objectKey, body, {
       onlyIf: new Headers({ "If-None-Match": "*" }),
-      httpMetadata: { contentType: input.mimeType },
+      httpMetadata: {
+        contentType: input.mimeType,
+        cacheControl: IMMUTABLE_ARTIFACT_CACHE_CONTROL,
+      },
       customMetadata: {
         artifactId: input.artifactId,
         runId: input.runId,

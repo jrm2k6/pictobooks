@@ -5,6 +5,7 @@ import {
   ArtifactConflictError,
   ArtifactIntegrityError,
   ArtifactNotFoundError,
+  IMMUTABLE_ARTIFACT_CACHE_CONTROL,
   R2ArtifactStore,
   type PutArtifactInput,
 } from "../src/storage/r2ArtifactStore.js";
@@ -62,6 +63,10 @@ describe("R2ArtifactStore", () => {
 
     const read = await store.read("artifact_source");
     expect(await read.object.text()).toBe("source bytes");
+    expect(read.object.httpMetadata?.contentType).toBe("image/jpeg");
+    expect(read.object.httpMetadata?.cacheControl).toBe(
+      IMMUTABLE_ARTIFACT_CACHE_CONTROL
+    );
     expect(read.object.customMetadata.sha256).toBe(stored.record.sha256);
 
     const indexed = await env.PIPELINE_DB.prepare(
