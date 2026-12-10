@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
 import { AppShell } from "../app-shell.jsx";
+import { AdminNav } from "./admin-nav.jsx";
 import { useAdminBookCosts } from "../hooks/use-admin-book-costs.js";
 import {
   useAddAdminAlphaInvite,
@@ -458,6 +459,8 @@ export function AdminCostsPage() {
             </button>
           )}
         </header>
+
+        {!isAdminDenied && <AdminNav />}
 
         {isLoading && <AdminSkeleton />}
 

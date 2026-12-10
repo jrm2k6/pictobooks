@@ -201,7 +201,7 @@ const route = async (
   envAlphaAllowlistConfigured: boolean
 ): Promise<ApiResponse | Response> => {
   if (request.method === "GET" && url.pathname === "/v1/pipeline-config") {
-    return api.getPipelineConfig();
+    return api.getPipelineConfig(principal);
   }
 
   if (request.method === "GET" && url.pathname === "/v1/admin/books/costs") {
@@ -222,6 +222,26 @@ const route = async (
   );
   if (request.method === "DELETE" && alphaInviteDelete) {
     return api.removeAdminAlphaInvite(decodePathValue(alphaInviteDelete[1]));
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/admin/book-limits") {
+    return api.listAdminBookLimits();
+  }
+
+  if (request.method === "POST" && url.pathname === "/v1/admin/book-limits") {
+    const body = await readJson<{
+      email?: unknown;
+      maxBooks?: unknown;
+      note?: unknown;
+    }>(request);
+    return api.setAdminBookLimit(principal, body);
+  }
+
+  const bookLimitDelete = url.pathname.match(
+    /^\/v1\/admin\/book-limits\/([^/]+)$/
+  );
+  if (request.method === "DELETE" && bookLimitDelete) {
+    return api.removeAdminBookLimit(decodePathValue(bookLimitDelete[1]));
   }
 
   if (request.method === "GET" && url.pathname === "/v1/catalog/editions") {

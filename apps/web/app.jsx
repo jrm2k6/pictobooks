@@ -16,6 +16,7 @@ import { PageReviewPage } from "./pages/page-review-page.jsx";
 import { BookPreviewPage } from "./pages/book-preview-page.jsx";
 import { BookResumePage } from "./pages/book-resume-page.jsx";
 import { AdminCostsPage } from "./pages/admin-costs-page.jsx";
+import { AdminBookLimitsPage } from "./pages/admin-book-limits-page.jsx";
 import { AuthLayout, clerkAppearance } from "./auth-layout.jsx";
 import { createClerkRouterNavigators } from "./clerk-navigation.js";
 import { resolveTitleFromMatches } from "./page-title.js";
@@ -206,6 +207,12 @@ const adminCostsRoute = createRoute({
   component: AdminCostsPage,
 });
 
+const adminBookLimitsRoute = createRoute({
+  getParentRoute: () => authedLayout,
+  path: "/admin/book-limits",
+  component: AdminBookLimitsPage,
+});
+
 // ── Router ─────────────────────────────────────────────────────────────
 
 const router = createRouter({
@@ -224,6 +231,7 @@ const router = createRouter({
       bookPreviewRoute,
       bookResumeRoute,
       adminCostsRoute,
+      adminBookLimitsRoute,
     ]),
   ]),
 });

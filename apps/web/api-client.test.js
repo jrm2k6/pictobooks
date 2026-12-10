@@ -194,3 +194,81 @@ describe("updateBook", () => {
     );
   });
 });
+
+describe("admin book limits API client", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("VITE_API_BASE_URL", undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+    getToken.mockReset().mockResolvedValue("clerk-token");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("calls GET, POST, and DELETE /v1/admin/book-limits", async () => {
+    const { useApiClient } = await import("./api-client.js");
+    const client = useApiClient();
+
+    const listPayload = { defaultMaxBooksPerUser: 1, limits: [] };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(listPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await expect(client.listAdminBookLimits()).resolves.toEqual(listPayload);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/admin/book-limits",
+      expect.objectContaining({ method: "GET" })
+    );
+
+    const setPayload = {
+      limit: { email: "tester@example.com", maxBooks: 5, note: "QA" },
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(setPayload), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await expect(
+      client.setAdminBookLimit({
+        email: "tester@example.com",
+        maxBooks: 5,
+        note: "QA",
+      })
+    ).resolves.toEqual(setPayload);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/admin/book-limits",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          email: "tester@example.com",
+          maxBooks: 5,
+          note: "QA",
+        }),
+      })
+    );
+
+    const deletePayload = { deleted: true, email: "tester@example.com" };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(deletePayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await expect(
+      client.removeAdminBookLimit("tester@example.com")
+    ).resolves.toEqual(deletePayload);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/admin/book-limits/tester%40example.com",
+      expect.objectContaining({ method: "DELETE" })
+    );
+  });
+});

@@ -113,6 +113,21 @@ operationStatus:
     reactClient: connected
     hook: useRemoveAdminAlphaInvite (apps/web/hooks/use-admin-alpha-invites.js)
     details: Admin-gated deletion of an alpha invite email from D1 `alpha_invites`.
+  listAdminBookLimits:
+    worker: implemented
+    reactClient: connected
+    hook: useAdminBookLimits (apps/web/hooks/use-admin-book-limits.js)
+    details: Admin-gated (`ADMIN_ALLOWED_EMAILS`) list of D1-backed per-user book limit overrides plus `defaultMaxBooksPerUser`.
+  setAdminBookLimit:
+    worker: implemented
+    reactClient: connected
+    hook: useSetAdminBookLimit (apps/web/hooks/use-admin-book-limits.js)
+    details: Admin-gated upsert of a normalized user email, allowed book count (1..1000), and optional note.
+  removeAdminBookLimit:
+    worker: implemented
+    reactClient: connected
+    hook: useRemoveAdminBookLimit (apps/web/hooks/use-admin-book-limits.js)
+    details: Admin-gated deletion of a per-user book limit override from D1 `user_book_limits`.
 integrationRules:
   networkOwner: Route-level integration hooks; do not issue fetch calls from presentational screen components.
   screenBoundary: Existing screen components receive data and callbacks as props; keep that contract while connecting API operations.
@@ -128,6 +143,7 @@ integrationRules:
     order: [order, orderId]
     adminBookCosts: [admin, book-costs]
     adminAlphaInvites: [admin, alpha-invites]
+    adminBookLimits: [admin, book-limits]
   invalidateAfterMutation:
     createBook: [[books]]
     updateBook: [[books], [book, bookId]]
@@ -140,6 +156,8 @@ integrationRules:
     createOrder: [[books], [order, orderId]]
     addAdminAlphaInvite: [[admin, alpha-invites]]
     removeAdminAlphaInvite: [[admin, alpha-invites]]
+    setAdminBookLimit: [[admin, book-limits], [pipeline-config]]
+    removeAdminBookLimit: [[admin, book-limits], [pipeline-config]]
 
 screens:
   - id: library
@@ -484,6 +502,31 @@ screens:
         operationId: removeAdminAlphaInvite
         mutationHook: useRemoveAdminAlphaInvite
         nextScreen: admin-costs
+      - event: Return to My books
+        operationId: listBooks
+        nextScreen: library
+
+  - id: admin-book-limits
+    title: Admin per-user book limits
+    route: /admin/book-limits
+    component: apps/web/pages/admin-book-limits-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: listAdminBookLimits
+        hook: useAdminBookLimits
+        when: Load the alpha default book cap and all D1-backed per-user overrides (fails closed with 403 admin_access_required for non-admin accounts).
+    actions:
+      - event: Refresh book limits
+        operationId: listAdminBookLimits
+        nextScreen: admin-book-limits
+      - event: Set or adjust user book limit
+        operationId: setAdminBookLimit
+        mutationHook: useSetAdminBookLimit
+        nextScreen: admin-book-limits
+      - event: Reset user to default limit
+        operationId: removeAdminBookLimit
+        mutationHook: useRemoveAdminBookLimit
+        nextScreen: admin-book-limits
       - event: Return to My books
         operationId: listBooks
         nextScreen: library

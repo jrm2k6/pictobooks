@@ -116,10 +116,11 @@ export class PipelineApi {
     this.artifacts = new R2ArtifactStore(bucket, database);
   }
 
-  getPipelineConfig(): ApiResponse {
+  async getPipelineConfig(principal?: Principal): Promise<ApiResponse> {
     const maxCandidatesPerPage = maximumCandidateCount(
       this.generation.initialCandidateCount
     );
+    const maxBooksPerUser = await this.resolveMaxBooksPerUser(principal);
     return {
       status: 200,
       body: {
@@ -133,9 +134,30 @@ export class PipelineApi {
         maxCostPerPageMicros: this.maximumCostPerPageMicros(),
         minPhotosPerRun: this.minPhotosPerRun,
         maxPhotosPerRun: this.maxPhotosPerRun,
-        maxBooksPerUser: this.maxBooksPerUser,
+        maxBooksPerUser,
       },
     };
+  }
+
+  private async resolveMaxBooksPerUser(
+    principal?: Principal
+  ): Promise<number | null> {
+    const email = principal?.email?.trim().toLowerCase();
+    if (email) {
+      const override = await this.database
+        .prepare(`SELECT max_books FROM user_book_limits WHERE email = ?`)
+        .bind(email)
+        .first<{ max_books: number }>();
+      if (
+        override &&
+        typeof override.max_books === "number" &&
+        Number.isInteger(override.max_books) &&
+        override.max_books >= 1
+      ) {
+        return override.max_books;
+      }
+    }
+    return this.maxBooksPerUser;
   }
 
   async getAdminBookCosts(): Promise<ApiResponse> {
@@ -533,6 +555,114 @@ export class PipelineApi {
     };
   }
 
+  async listAdminBookLimits(): Promise<ApiResponse> {
+    const result = await this.database
+      .prepare(
+        `SELECT email, max_books, note, updated_by, created_at, updated_at
+         FROM user_book_limits
+         ORDER BY updated_at DESC, rowid DESC`
+      )
+      .all<{
+        email: string;
+        max_books: number;
+        note: string | null;
+        updated_by: string;
+        created_at: string;
+        updated_at: string;
+      }>();
+
+    return {
+      status: 200,
+      body: {
+        defaultMaxBooksPerUser: this.maxBooksPerUser,
+        limits: result.results.map(row => ({
+          email: row.email,
+          maxBooks: row.max_books,
+          note: row.note,
+          updatedBy: row.updated_by,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        })),
+      },
+    };
+  }
+
+  async setAdminBookLimit(
+    principal: Principal,
+    input: { email?: unknown; maxBooks?: unknown; note?: unknown }
+  ): Promise<ApiResponse> {
+    const email = normalizeInviteEmail(input.email);
+    const maxBooks = normalizeMaxBooks(input.maxBooks);
+    const note = normalizeInviteNote(input.note);
+    const updatedBy = principal.email?.trim().toLowerCase() || principal.userId;
+    const now = this.isoNow();
+
+    await this.database
+      .prepare(
+        `INSERT INTO user_book_limits
+           (email, max_books, note, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET
+           max_books = excluded.max_books,
+           note = excluded.note,
+           updated_by = excluded.updated_by,
+           updated_at = excluded.updated_at`
+      )
+      .bind(email, maxBooks, note, updatedBy, now, now)
+      .run();
+
+    const saved = await this.database
+      .prepare(
+        `SELECT email, max_books, note, updated_by, created_at, updated_at
+         FROM user_book_limits
+         WHERE email = ?`
+      )
+      .bind(email)
+      .first<{
+        email: string;
+        max_books: number;
+        note: string | null;
+        updated_by: string;
+        created_at: string;
+        updated_at: string;
+      }>();
+
+    return {
+      status: 201,
+      body: {
+        limit: {
+          email: saved?.email ?? email,
+          maxBooks: saved?.max_books ?? maxBooks,
+          note: saved?.note ?? note,
+          updatedBy: saved?.updated_by ?? updatedBy,
+          createdAt: saved?.created_at ?? now,
+          updatedAt: saved?.updated_at ?? now,
+        },
+      },
+    };
+  }
+
+  async removeAdminBookLimit(rawEmail: string): Promise<ApiResponse> {
+    const email = rawEmail.trim().toLowerCase();
+    if (!email) {
+      throw new ApiProblem(404, "book_limit_not_found");
+    }
+    const result = await this.database
+      .prepare(`DELETE FROM user_book_limits WHERE email = ?`)
+      .bind(email)
+      .run();
+    if ((result.meta.changes ?? 0) === 0) {
+      throw new ApiProblem(404, "book_limit_not_found");
+    }
+    return {
+      status: 200,
+      body: {
+        deleted: true,
+        email,
+      },
+    };
+  }
+
   createBook(
     principal: Principal,
     key: string,
@@ -544,14 +674,15 @@ export class PipelineApi {
   ): Promise<ApiResponse> {
     return this.mutate(principal, key, "create_book", async stable => {
       const normalized = normalizeBookPersonalization(input);
-      if (this.maxBooksPerUser !== null) {
+      const effectiveMaxBooks = await this.resolveMaxBooksPerUser(principal);
+      if (effectiveMaxBooks !== null) {
         const existing = await this.database
           .prepare(
             "SELECT count(*) AS count FROM books WHERE owner_id = ? AND status <> 'cancelled'"
           )
           .bind(principal.userId)
           .first<{ count: number }>();
-        if ((existing?.count ?? 0) >= this.maxBooksPerUser) {
+        if ((existing?.count ?? 0) >= effectiveMaxBooks) {
           throw new ApiProblem(403, "book_limit_reached");
         }
       }
@@ -2958,6 +3089,20 @@ const normalizeInviteNote = (value: unknown): string | null => {
     throw new ApiProblem(400, "invalid_note");
   }
   return trimmed.length > 0 ? trimmed : null;
+};
+
+const MAX_BOOKS_OVERRIDE_CEILING = 1_000;
+
+const normalizeMaxBooks = (value: unknown): number => {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > MAX_BOOKS_OVERRIDE_CEILING
+  ) {
+    throw new ApiProblem(400, "invalid_max_books");
+  }
+  return value;
 };
 
 const isReviewDecision = (
