@@ -11,7 +11,6 @@ import {
   maximumPageCostMicros,
 } from "../domain/generationPolicy.js";
 import { R2ArtifactStore } from "../storage/r2ArtifactStore.js";
-import { readBookRunStatus } from "../book-run/syntheticBookRun.js";
 import { createPrintablePdf, PrintablePdfError } from "./printablePdf.js";
 import { sha256Hex, type Principal } from "./auth.js";
 import type { ArtifactSigner, SignedArtifactRequest } from "./r2Presigner.js";
@@ -1526,76 +1525,116 @@ export class PipelineApi {
     bookId: string,
     runId: string
   ): Promise<ApiResponse> {
-    await this.requireOwnedRun(principal.userId, bookId, runId);
-    const statusData = await readBookRunStatus(
-      { PIPELINE_DB: this.database },
-      runId
-    );
-    if (!statusData) throw new ApiProblem(404, "run_not_found");
-
-    const lineage = await this.database
+    const runBookRow = await this.database
       .prepare(
-        `SELECT kind, source_page_id FROM book_run_regenerations WHERE new_run_id = ?`
+        `SELECT r.run_id, r.book_id, r.status, r.run_kind, r.parent_run_id,
+                r.style_pack_version, r.created_at, r.completed_at,
+                b.title AS book_title, b.child_name AS book_child_name,
+                b.child_age AS book_child_age, b.cover_page_id AS book_cover_page_id,
+                b.dedication_note AS book_dedication_note,
+                b.dedication_from AS book_dedication_from
+         FROM book_runs r
+         JOIN books b ON b.book_id = r.book_id
+         WHERE r.run_id = ? AND r.book_id = ? AND b.owner_id = ?`
       )
-      .bind(runId)
+      .bind(runId, bookId, principal.userId)
       .first<{
-        kind: "candidate_regeneration" | "photo_replacement";
-        source_page_id: string;
+        run_id: string;
+        book_id: string;
+        status: string;
+        run_kind: BookRunKind | null;
+        parent_run_id: string | null;
+        style_pack_version: string;
+        created_at: string;
+        completed_at: string | null;
+        book_title: string | null;
+        book_child_name: string | null;
+        book_child_age: number | null;
+        book_cover_page_id: string | null;
+        book_dedication_note: string | null;
+        book_dedication_from: string | null;
       }>();
+    if (!runBookRow) throw new ApiProblem(404, "run_not_found");
 
-    const [bookRow, photosResult, artifactsResult, uploadIntentsResult] =
-      await Promise.all([
-        this.database
-          .prepare(
-            `SELECT book_id, title, child_name, child_age,
-                    cover_page_id, dedication_note, dedication_from
-             FROM books WHERE book_id = ? AND owner_id = ?`
-          )
-          .bind(bookId, principal.userId)
-          .first<{
-            book_id: string;
-            title: string | null;
-            child_name: string | null;
-            child_age: number | null;
-            cover_page_id: string | null;
-            dedication_note: string | null;
-            dedication_from: string | null;
-          }>(),
-        this.database
-          .prepare("SELECT * FROM photos WHERE run_id = ? ORDER BY ordinal")
-          .bind(runId)
-          .all(),
-        this.database
-          .prepare(
-            `SELECT artifact_id, page_id, artifact_kind, mime_type, byte_size, created_at
+    const [
+      pagesResult,
+      candidatesResult,
+      qaResultsResult,
+      lineageResult,
+      photosResult,
+      artifactsResult,
+      uploadIntentsResult,
+    ] = await this.database.batch<Record<string, unknown>>([
+      this.database
+        .prepare(
+          `SELECT page_id, included, photo_id, state, terminal_reason,
+                  approved_candidate_id, approval_source
+           FROM pages WHERE run_id = ? ORDER BY page_id`
+        )
+        .bind(runId),
+      this.database
+        .prepare(
+          `SELECT c.candidate_id, c.page_id, c.generation_kind, c.clean_artifact_id, c.thumb_artifact_id
+           FROM candidates c JOIN pages p ON p.page_id = c.page_id
+           WHERE p.run_id = ? ORDER BY c.page_id, c.ordinal`
+        )
+        .bind(runId),
+      this.database
+        .prepare(
+          `SELECT q.candidate_id, q.qa_kind, q.status, q.overall_score
+           FROM qa_results q
+           JOIN candidates c ON c.candidate_id = q.candidate_id
+           JOIN pages p ON p.page_id = c.page_id
+           WHERE p.run_id = ? ORDER BY q.candidate_id, q.qa_kind`
+        )
+        .bind(runId),
+      this.database
+        .prepare(
+          `SELECT kind, source_page_id FROM book_run_regenerations WHERE new_run_id = ?`
+        )
+        .bind(runId),
+      this.database
+        .prepare("SELECT * FROM photos WHERE run_id = ? ORDER BY ordinal")
+        .bind(runId),
+      this.database
+        .prepare(
+          `SELECT artifact_id, page_id, artifact_kind, mime_type, byte_size, created_at
            FROM artifacts WHERE run_id = ? AND deleted_at IS NULL ORDER BY created_at`
-          )
-          .bind(runId)
-          .all(),
-        this.database
-          .prepare(
-            `SELECT ui.expires_at AS expires_at, ph.source_artifact_id AS source_artifact_id
-             FROM upload_intents ui
-             JOIN photos ph ON ph.photo_id = ui.photo_id
-             WHERE ui.run_id = ?`
-          )
-          .bind(runId)
-          .all<{ expires_at: string; source_artifact_id: string | null }>(),
-      ]);
+        )
+        .bind(runId),
+      this.database
+        .prepare(
+          `SELECT ui.expires_at AS expires_at, ph.source_artifact_id AS source_artifact_id
+           FROM upload_intents ui
+           JOIN photos ph ON ph.photo_id = ui.photo_id
+           WHERE ui.run_id = ?`
+        )
+        .bind(runId),
+    ]);
+
+    const pages = pagesResult.results;
+    const candidates = candidatesResult.results;
+    const qaResults = qaResultsResult.results;
+    const lineage =
+      (lineageResult.results[0] as
+        | {
+            kind: "candidate_regeneration" | "photo_replacement";
+            source_page_id: string;
+          }
+        | undefined) ?? null;
+    const uploadIntents = uploadIntentsResult.results as Array<{
+      expires_at: string;
+      source_artifact_id: string | null;
+    }>;
 
     const nowIso = this.isoNow();
     // A required photo's upload intent expired without ever completing
     // (closed tab, network drop, the 15-minute window passed). startBookRun
     // requires every upload intent to be complete before it can launch, so
     // this run is a dead end once any one of them has expired unresolved.
-    const uploadExpired = uploadIntentsResult.results.some(
+    const uploadExpired = uploadIntents.some(
       row => row.source_artifact_id === null && row.expires_at <= nowIso
     );
-
-    const run = statusData.run as Record<string, unknown>;
-    const pages = statusData.pages as Array<Record<string, unknown>>;
-    const candidates = statusData.candidates as Array<Record<string, unknown>>;
-    const qaResults = statusData.qaResults as Array<Record<string, unknown>>;
 
     const readyPageCount = pages.filter(p => p["state"] === "approved").length;
 
@@ -1658,46 +1697,38 @@ export class PipelineApi {
     });
 
     const runKind: BookRunKind =
-      (run["run_kind"] as BookRunKind | undefined) ??
-      lineage?.kind ??
-      "primary";
-    const parentRunId = (run["parent_run_id"] as string | null) ?? null;
+      runBookRow.run_kind ?? lineage?.kind ?? "primary";
+    const parentRunId = runBookRow.parent_run_id ?? null;
 
     return {
       status: 200,
       body: {
-        runId: run["run_id"],
-        bookId: run["book_id"],
-        status: run["status"],
+        runId: runBookRow.run_id,
+        bookId: runBookRow.book_id,
+        status: runBookRow.status,
         runKind,
         parentRunId,
-        stylePackVersion: run["style_pack_version"],
-        createdAt: run["created_at"],
-        completedAt: (run["completed_at"] as string | null) ?? null,
+        stylePackVersion: runBookRow.style_pack_version,
+        createdAt: runBookRow.created_at,
+        completedAt: runBookRow.completed_at ?? null,
         regenerationKind: lineage?.kind ?? null,
         uploadExpired,
         printablePdfEnabled:
           this.printablePdfEnabled && runKind === "primary" && !lineage,
         readyPageCount,
         totalPageCount: pages.length,
-        book: bookRow
-          ? {
-              bookId: bookRow.book_id,
-              title: bookRow.title,
-              childName: bookRow.child_name,
-              childAge: bookRow.child_age,
-              coverPageId: bookRow.cover_page_id,
-              dedicationNote: bookRow.dedication_note,
-              dedicationFrom: bookRow.dedication_from,
-            }
-          : null,
+        book: {
+          bookId: runBookRow.book_id,
+          title: runBookRow.book_title,
+          childName: runBookRow.book_child_name,
+          childAge: runBookRow.book_child_age,
+          coverPageId: runBookRow.book_cover_page_id,
+          dedicationNote: runBookRow.book_dedication_note,
+          dedicationFrom: runBookRow.book_dedication_from,
+        },
         pages: mappedPages,
-        photos: photosResult.results.map(p =>
-          snakeToCamel(p as Record<string, unknown>)
-        ),
-        artifacts: artifactsResult.results.map(a =>
-          snakeToCamel(a as Record<string, unknown>)
-        ),
+        photos: photosResult.results.map(p => snakeToCamel(p)),
+        artifacts: artifactsResult.results.map(a => snakeToCamel(a)),
       },
     };
   }

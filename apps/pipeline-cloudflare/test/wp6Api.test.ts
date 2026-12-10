@@ -1957,6 +1957,57 @@ describe("WP6 authenticated pipeline API", () => {
     expect(afterCandidate?.["thumbnailArtifactId"]).toBe(thumbArtifactId);
   });
 
+  it("batches getBookRun into 2 D1 round-trips without unused status tables and rejects unauthorized runs before batching", async () => {
+    const seeded = await seedAutoApprovedPage();
+    const preparedSql: string[] = [];
+    let batchCalls = 0;
+    const instrumentedDb = new Proxy(env.PIPELINE_DB, {
+      get(target, prop, receiver) {
+        if (prop === "prepare") {
+          return (query: string) => {
+            preparedSql.push(query);
+            return target.prepare(query);
+          };
+        }
+        if (prop === "batch") {
+          return (statements: D1PreparedStatement[]) => {
+            batchCalls += 1;
+            return target.batch(statements);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const instrumentedApi = new PipelineApi(
+      instrumentedDb,
+      env.PIPELINE_ARTIFACTS,
+      new FakeSigner(),
+      launcher,
+      () => now
+    );
+
+    const response = await instrumentedApi.getBookRun(
+      owner,
+      seeded.bookId,
+      seeded.runId
+    );
+    expect(response.status).toBe(200);
+    expect(batchCalls).toBe(1);
+    expect(preparedSql).toHaveLength(8);
+    for (const sql of preparedSql) {
+      expect(sql).not.toMatch(/\b(provider_attempts|repair_rounds|reviews)\b/i);
+    }
+
+    preparedSql.length = 0;
+    batchCalls = 0;
+    await expect(
+      instrumentedApi.getBookRun(stranger, seeded.bookId, seeded.runId)
+    ).rejects.toMatchObject({ status: 404, code: "run_not_found" });
+    expect(preparedSql).toHaveLength(1);
+    expect(batchCalls).toBe(0);
+  });
+
   it("reuses an approval across concurrent requests and preserves its original notes", async () => {
     const { bookId, pageId, candidateId } = await seedReviewablePage();
     const approve = (key: string, notes: string) =>
