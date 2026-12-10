@@ -30,6 +30,8 @@ const corsHeaders = (origin: string): Record<string, string> => {
     "Access-Control-Allow-Methods": "GET, POST, PATCH, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
       "Authorization, Content-Type, Idempotency-Key",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
   };
 };
 
