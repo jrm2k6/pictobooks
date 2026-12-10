@@ -800,6 +800,40 @@ describe("WP6 authenticated pipeline API", () => {
     expect(noOrigin?.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
+  it("caches CORS preflight with Access-Control-Max-Age and Vary: Origin for allowed origins only", async () => {
+    const allowedPreflight = await handleApiRequest(
+      new Request("https://api.invalid/v1/books", {
+        method: "OPTIONS",
+        headers: { Origin: "https://studio.pictobook.app" },
+      }),
+      env as unknown as RuntimeEnv
+    );
+    expect(allowedPreflight?.status).toBe(204);
+    expect(allowedPreflight?.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://studio.pictobook.app"
+    );
+    expect(allowedPreflight?.headers.get("Access-Control-Max-Age")).toBe(
+      "86400"
+    );
+    expect(allowedPreflight?.headers.get("Vary")).toBe("Origin");
+
+    const disallowedPreflight = await handleApiRequest(
+      new Request("https://api.invalid/v1/books", {
+        method: "OPTIONS",
+        headers: { Origin: "https://evil.example" },
+      }),
+      env as unknown as RuntimeEnv
+    );
+    expect(disallowedPreflight?.status).toBe(204);
+    expect(
+      disallowedPreflight?.headers.get("Access-Control-Allow-Origin")
+    ).toBeNull();
+    expect(
+      disallowedPreflight?.headers.get("Access-Control-Max-Age")
+    ).toBeNull();
+    expect(disallowedPreflight?.headers.get("Vary")).toBeNull();
+  });
+
   it("creates a run with scoped upload intents and replays without duplicates", async () => {
     const book = await api.createBook(owner, "create-book-001");
     const replay = await api.createBook(owner, "create-book-001");
