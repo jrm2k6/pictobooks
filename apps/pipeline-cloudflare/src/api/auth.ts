@@ -14,8 +14,13 @@ type JwkRecord = {
 
 export type JwksFetcher = (url: string) => Promise<JwkRecord[]>;
 
-/** Module-level JWKS cache shared across all requests in the same isolate. */
-const jwksCache = new Map<string, JwkRecord[]>();
+type JwksCacheEntry = {
+  keys: JwkRecord[];
+  importedKeys: Map<string | undefined, CryptoKey>;
+};
+
+/** Module-level JWKS and imported CryptoKey cache shared across requests in the same isolate. */
+const jwksCache = new Map<string, JwksCacheEntry>();
 
 const defaultJwksFetcher: JwksFetcher = async (url: string) => {
   const response = await fetch(url);
@@ -89,20 +94,7 @@ export class JwtAuthenticator {
       throw new AuthenticationError();
     }
 
-    const jwk = await this.findJwk(header.kid);
-
-    let cryptoKey: CryptoKey;
-    try {
-      cryptoKey = await crypto.subtle.importKey(
-        "jwk",
-        jwk as JsonWebKey,
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["verify"]
-      );
-    } catch {
-      throw new AuthenticationError();
-    }
+    const cryptoKey = await this.findCryptoKey(header.kid);
 
     const signedData = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
     const signature = decodeBase64Url(signatureB64);
@@ -132,26 +124,45 @@ export class JwtAuthenticator {
     };
   }
 
-  private async findJwk(kid: string | undefined): Promise<JwkRecord> {
+  private async findCryptoKey(kid: string | undefined): Promise<CryptoKey> {
     if (!this.jwksUrl) throw new AuthenticationError();
-    if (!jwksCache.has(this.jwksUrl)) {
+    let entry = jwksCache.get(this.jwksUrl);
+    if (!entry) {
       const keys = await this.fetcher(this.jwksUrl);
-      jwksCache.set(this.jwksUrl, keys);
+      entry = { keys, importedKeys: new Map() };
+      jwksCache.set(this.jwksUrl, entry);
     }
 
-    let keys = jwksCache.get(this.jwksUrl)!;
-    let jwk = kid ? keys.find(k => k.kid === kid) : keys[0];
+    let jwk = kid ? entry.keys.find(k => k.kid === kid) : entry.keys[0];
 
     if (!jwk && kid) {
       // Unknown kid: re-fetch the JWKS once to pick up key rotation
       const freshKeys = await this.fetcher(this.jwksUrl);
-      jwksCache.set(this.jwksUrl, freshKeys);
-      keys = freshKeys;
-      jwk = keys.find(k => k.kid === kid);
+      entry = { keys: freshKeys, importedKeys: new Map() };
+      jwksCache.set(this.jwksUrl, entry);
+      jwk = entry.keys.find(k => k.kid === kid);
     }
 
     if (!jwk) throw new AuthenticationError();
-    return jwk;
+
+    const cached = entry.importedKeys.get(jwk.kid);
+    if (cached) return cached;
+
+    let cryptoKey: CryptoKey;
+    try {
+      cryptoKey = await crypto.subtle.importKey(
+        "jwk",
+        jwk as JsonWebKey,
+        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+        false,
+        ["verify"]
+      );
+    } catch {
+      throw new AuthenticationError();
+    }
+
+    entry.importedKeys.set(jwk.kid, cryptoKey);
+    return cryptoKey;
   }
 }
 
