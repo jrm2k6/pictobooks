@@ -59,27 +59,54 @@ class MemoryStorage implements ObjectStorage {
   }
 }
 
-test("cleanup matches the local black-and-white transform and replays", async () => {
+test("cleanup emits a lossless 1-bit DeviceGray PNG matching the black-and-white transform and replays", async () => {
+  // Use a non-multiple-of-8 width with mixed black/white regions to exercise bit packing.
   const input = await sharp({
     create: {
-      width: 32,
-      height: 24,
+      width: 37,
+      height: 29,
       channels: 3,
-      background: { r: 170, g: 200, b: 230 },
+      background: { r: 245, g: 245, b: 245 },
     },
   })
+    .composite([
+      {
+        input: {
+          create: {
+            width: 13,
+            height: 17,
+            channels: 3,
+            background: { r: 170, g: 200, b: 230 },
+          },
+        },
+        left: 5,
+        top: 4,
+      },
+      {
+        input: {
+          create: {
+            width: 9,
+            height: 29,
+            channels: 3,
+            background: { r: 10, g: 10, b: 10 },
+          },
+        },
+        left: 28,
+        top: 0,
+      },
+    ])
     .png()
     .toBuffer();
   const storage = new MemoryStorage();
   const request = operation("cleanup", input, "candidate.png", "cleaned.png");
   storage.seed(request.input.objectKey, input);
-  const expected = await sharp(input, { failOn: "none" })
+  const expectedRaw = await sharp(input, { failOn: "none" })
     .rotate()
     .flatten({ background: "#ffffff" })
     .grayscale()
     .threshold(220)
-    .png()
-    .toBuffer();
+    .raw()
+    .toBuffer({ resolveWithObject: true });
 
   const created = await runCleanupOperation(request, storage);
   const replay = await runCleanupOperation(request, storage);
@@ -89,7 +116,99 @@ test("cleanup matches the local black-and-white transform and replays", async ()
   assert.equal(created.thumbnail, undefined);
   assert.equal(replay.status, "reused");
   assert.equal(replay.thumbnail, undefined);
-  assert.deepEqual(Buffer.from(output?.body ?? []), expected);
+  assert.ok(output);
+
+  // Verify PNG header: 1-bit DeviceGray, non-interlaced.
+  assert.equal(output.body[24], 1);
+  assert.equal(output.body[25], 0);
+  assert.equal(output.body[26], 0);
+  assert.equal(output.body[27], 0);
+  assert.equal(output.body[28], 0);
+
+  // Verify lossless pixel equivalence when decoded through sharp.
+  const decodedRaw = await sharp(output.body)
+    .grayscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.equal(decodedRaw.info.width, expectedRaw.info.width);
+  assert.equal(decodedRaw.info.height, expectedRaw.info.height);
+  assert.deepEqual(decodedRaw.data, expectedRaw.data);
+});
+
+test("cleanup 1-bit PNG is smaller than 8-bit, generates a WebP thumbnail, and passes Print QA", async () => {
+  // Build a 2K portrait coloring-page-like synthetic image (~12% black linework).
+  const width = 1696;
+  const height = 2528;
+  const raw = Buffer.alloc(width * height, 255);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const border = x < 40 || x >= width - 40 || y < 40 || y >= height - 40;
+      const grid = (x % 97 < 6 || y % 113 < 6) && (x + y) % 19 < 11;
+      const diag = Math.abs(((x * 7 + y * 5) % 211) - 105) < 4;
+      if (border || grid || diag) {
+        raw[rowStart + x] = 0;
+      }
+    }
+  }
+  const input = await sharp(raw, {
+    raw: { width, height, channels: 1 },
+  })
+    .png()
+    .toBuffer();
+
+  const eightBitPng = await sharp(input, { failOn: "none" })
+    .rotate()
+    .flatten({ background: "#ffffff" })
+    .grayscale()
+    .threshold(220)
+    .png()
+    .toBuffer();
+
+  const storage = new MemoryStorage();
+  const cleanupRequest = {
+    ...operation("cleanup-1bit-qa", input, "candidate.png", "clean.png"),
+    thumbnail: {
+      artifactId: "thumb:1bit-qa",
+      objectKey: "books/book-001/pages/page-001/thumb-1bit.webp",
+      widthPx: 400,
+    },
+  };
+  storage.seed(cleanupRequest.input.objectKey, input);
+
+  const cleaned = await runCleanupOperation(cleanupRequest, storage);
+  const storedClean = await storage.get(cleanupRequest.output.objectKey);
+  assert.ok(storedClean);
+  assert.equal(storedClean.body[24], 1);
+  assert.equal(storedClean.body[25], 0);
+  assert.ok(
+    storedClean.body.byteLength < eightBitPng.byteLength * 0.6,
+    `Expected 1-bit PNG (${storedClean.body.byteLength}B) to be significantly smaller than 8-bit PNG (${eightBitPng.byteLength}B)`
+  );
+
+  // Verify thumbnail decoded cleanly from the 1-bit PNG.
+  assert.ok(cleaned.thumbnail);
+  const storedThumb = await storage.get(cleanupRequest.thumbnail.objectKey);
+  assert.ok(storedThumb);
+  const thumbMeta = await sharp(storedThumb.body).metadata();
+  assert.equal(thumbMeta.format, "webp");
+  assert.equal(thumbMeta.width, 400);
+
+  // Verify Print QA decodes the 1-bit PNG cleanly and passes.
+  const qaRequest = operation(
+    "print-qa-1bit",
+    storedClean.body,
+    "clean.png",
+    "print-qa-1bit.json"
+  );
+  const qaResult = await runPrintQaOperation(qaRequest, storage);
+  assert.equal(qaResult.status, "created");
+  assert.equal(qaResult.assessment.status, "passed");
+  assert.equal(qaResult.assessment.widthPx, width);
+  assert.equal(qaResult.assessment.heightPx, height);
+  assert.equal(qaResult.assessment.grayPixelRatio, 0);
+  assert.equal(qaResult.assessment.isBlackAndWhiteOnly, true);
+  assert.equal(qaResult.assessment.isCorrectAspectRatio, true);
 });
 
 test("cleanup generates a WebP thumbnail alongside clean.png and reuses both idempotently", async () => {
