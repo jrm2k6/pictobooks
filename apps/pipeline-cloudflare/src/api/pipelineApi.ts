@@ -13,8 +13,20 @@ import {
 import { R2ArtifactStore } from "../storage/r2ArtifactStore.js";
 import { createPrintablePdf, PrintablePdfError } from "./printablePdf.js";
 import { sha256Hex, type Principal } from "./auth.js";
+import {
+  BASE_INCLUDED_PAGES,
+  BASE_PRICE_CENTS,
+  EXTRA_PAGE_CENTS,
+  MAX_BOOK_PAGES,
+  calculateBookPriceCents,
+} from "./pricing.js";
 import type { ArtifactSigner, SignedArtifactRequest } from "./r2Presigner.js";
 import { updatePhotoOrder as persistPhotoOrder } from "./photoOrderOperation.js";
+import type {
+  StripeCheckoutLineItem,
+  StripeClient,
+  StripeWebhookEvent,
+} from "./stripe.js";
 import {
   d1UploadIntentRefreshStore,
   refreshLocalUploadIntent,
@@ -24,11 +36,27 @@ import {
 const SCHEMA_VERSION = "2026-11-10";
 const UPLOAD_EXPIRY_SECONDS = 15 * 60;
 const DOWNLOAD_EXPIRY_SECONDS = 5 * 60;
-const MAX_PHOTOS = 24;
+const MAX_PHOTOS = 30;
 export const MIN_PHOTOS = 5;
 // Per-run page count is a product/pricing rule, not a safety limit; MAX_PHOTOS
 // is the hard ceiling that validatePhotos enforces regardless of configuration.
-export const MAX_PHOTOS_PER_RUN = 10;
+export const MAX_PHOTOS_PER_RUN = 30;
+export const PREVIEW_PAGE_COUNT = BASE_INCLUDED_PAGES;
+export { MAX_BOOK_PAGES };
+
+export type OrderMode = "preview_only" | "full_book";
+export type OrderStatus = "pending" | "paid" | "failed" | "refunded";
+
+export type OrderSummary = {
+  orderId: string;
+  mode: OrderMode;
+  status: OrderStatus;
+  paidPageCount: number;
+  totalCents: number;
+  currency: string;
+  remainderRunId: string | null;
+  paidAt: string | null;
+};
 
 export type ApiResponse = { status: number; body: Record<string, unknown> };
 
@@ -110,7 +138,9 @@ export class PipelineApi {
     private readonly minPhotosPerRun = MIN_PHOTOS,
     private readonly maxPhotosPerRun = MAX_PHOTOS_PER_RUN,
     private readonly printablePdfEnabled = false,
-    private readonly maxBooksPerUser: number | null = null
+    private readonly maxBooksPerUser: number | null = null,
+    private readonly stripe: StripeClient | null = null,
+    private readonly appBaseUrl = "https://studio.pictobook.app"
   ) {
     this.artifacts = new R2ArtifactStore(bucket, database);
   }
@@ -133,6 +163,10 @@ export class PipelineApi {
         maxCostPerPageMicros: this.maximumCostPerPageMicros(),
         minPhotosPerRun: this.minPhotosPerRun,
         maxPhotosPerRun: this.maxPhotosPerRun,
+        previewPageCount: PREVIEW_PAGE_COUNT,
+        maxBookPages: MAX_BOOK_PAGES,
+        basePriceCents: BASE_PRICE_CENTS,
+        extraPageCents: EXTRA_PAGE_CENTS,
         maxBooksPerUser,
       },
     };
@@ -677,7 +711,14 @@ export class PipelineApi {
       if (effectiveMaxBooks !== null) {
         const existing = await this.database
           .prepare(
-            "SELECT count(*) AS count FROM books WHERE owner_id = ? AND status <> 'cancelled'"
+            `SELECT count(*) AS count
+             FROM books b
+             WHERE b.owner_id = ?
+               AND b.status <> 'cancelled'
+               AND NOT EXISTS (
+                 SELECT 1 FROM orders o
+                 WHERE o.book_id = b.book_id AND o.status = 'paid'
+               )`
           )
           .bind(principal.userId)
           .first<{ count: number }>();
@@ -798,32 +839,33 @@ export class PipelineApi {
 
   async listBooks(principal: Principal): Promise<ApiResponse> {
     const nowIso = this.isoNow();
-    const [result, lineageResult] = await Promise.all([
-      this.database
-        .prepare(
-          `SELECT b.book_id, b.status, b.title, b.child_name, b.child_age,
+    const [result, lineageResult, queuedResult, ordersResult] =
+      await Promise.all([
+        this.database
+          .prepare(
+            `SELECT b.book_id, b.status, b.title, b.child_name, b.child_age,
                   b.cover_page_id, b.dedication_note, b.dedication_from,
                   b.created_at, b.updated_at,
                   (SELECT count(*) FROM book_runs r WHERE r.book_id = b.book_id) AS run_count
            FROM books b WHERE b.owner_id = ? ORDER BY b.updated_at DESC LIMIT 100`
-        )
-        .bind(principal.userId)
-        .all<{
-          book_id: string;
-          status: string;
-          title: string | null;
-          child_name: string | null;
-          child_age: number | null;
-          cover_page_id: string | null;
-          dedication_note: string | null;
-          dedication_from: string | null;
-          created_at: string;
-          updated_at: string;
-          run_count: number;
-        }>(),
-      this.database
-        .prepare(
-          `WITH owner_books AS (
+          )
+          .bind(principal.userId)
+          .all<{
+            book_id: string;
+            status: string;
+            title: string | null;
+            child_name: string | null;
+            child_age: number | null;
+            cover_page_id: string | null;
+            dedication_note: string | null;
+            dedication_from: string | null;
+            created_at: string;
+            updated_at: string;
+            run_count: number;
+          }>(),
+        this.database
+          .prepare(
+            `WITH owner_books AS (
              SELECT book_id
              FROM books
              WHERE owner_id = ?1
@@ -937,11 +979,80 @@ export class PipelineApi {
            FROM eligible_runs r
            LEFT JOIN pages p ON p.run_id = r.run_id
            ORDER BY r.created_at DESC, r.run_order ASC`
-        )
-        .bind(principal.userId, nowIso)
-        .all<BookLatestRunLineageRow>(),
-    ]);
+          )
+          .bind(principal.userId, nowIso)
+          .all<BookLatestRunLineageRow>(),
+        this.database
+          .prepare(
+            `WITH owner_books AS (
+               SELECT book_id
+               FROM books
+               WHERE owner_id = ?1
+               ORDER BY updated_at DESC
+               LIMIT 100
+             ),
+             ranked_primary_runs AS (
+               SELECT r.run_id,
+                      r.book_id,
+                      ROW_NUMBER() OVER (
+                        PARTITION BY r.book_id
+                        ORDER BY r.created_at DESC, r.rowid DESC
+                      ) AS rn
+               FROM book_runs r
+               WHERE r.book_id IN (SELECT book_id FROM owner_books)
+                 AND r.run_kind = 'primary'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
+                 )
+             )
+             SELECT lp.book_id, count(*) AS queued_photo_count
+             FROM ranked_primary_runs lp
+             JOIN photos ph ON ph.run_id = lp.run_id
+             WHERE lp.rn = 1
+               AND ph.source_artifact_id IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM pages p
+                 WHERE p.run_id = ph.run_id AND p.photo_id = ph.photo_id
+               )
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM book_runs cr
+                 JOIN photos cph ON cph.run_id = cr.run_id
+                 WHERE cr.parent_run_id = ph.run_id
+                   AND cr.run_kind = 'page_addition'
+                   AND cph.source_artifact_id = ph.source_artifact_id
+               )
+             GROUP BY lp.book_id`
+          )
+          .bind(principal.userId)
+          .all<{ book_id: string; queued_photo_count: number }>(),
+        this.database
+          .prepare(
+            `SELECT o.order_id, o.book_id, o.mode, o.status, o.paid_page_count,
+                    o.total_cents, o.currency, o.remainder_run_id, o.paid_at
+             FROM orders o
+             JOIN books b ON b.book_id = o.book_id
+             WHERE b.owner_id = ?1
+               AND o.status IN ('paid', 'pending')
+             ORDER BY CASE o.status WHEN 'paid' THEN 0 ELSE 1 END ASC,
+                      o.created_at DESC, o.rowid DESC`
+          )
+          .bind(principal.userId)
+          .all<OrderSummaryRow & { book_id: string }>(),
+      ]);
     const latestRunByBookId = buildLatestRunSummaries(lineageResult.results);
+    const queuedByBookId = new Map(
+      queuedResult.results.map(row => [
+        row.book_id,
+        Number(row.queued_photo_count),
+      ])
+    );
+    const orderByBookId = new Map<string, OrderSummary>();
+    for (const row of ordersResult.results) {
+      if (!orderByBookId.has(row.book_id)) {
+        orderByBookId.set(row.book_id, mapOrderSummary(row));
+      }
+    }
     const books = result.results.map(b => ({
       bookId: b.book_id,
       status: b.status,
@@ -954,6 +1065,10 @@ export class PipelineApi {
       createdAt: b.created_at,
       updatedAt: b.updated_at,
       runCount: b.run_count,
+      queuedPhotoCount: queuedByBookId.get(b.book_id) ?? 0,
+      previewPageCount: PREVIEW_PAGE_COUNT,
+      maxBookPages: MAX_BOOK_PAGES,
+      order: orderByBookId.get(b.book_id) ?? null,
       latestRun: latestRunByBookId.get(b.book_id) ?? null,
     }));
     return { status: 200, body: { books } };
@@ -1120,11 +1235,11 @@ export class PipelineApi {
         }
         const runId = `run-${stable}`;
         const now = this.isoNow();
+        const previewCount = Math.min(input.photos.length, PREVIEW_PAGE_COUNT);
         const defaultPerPageCeiling = this.maximumCostPerPageMicros();
         const costCeiling = Math.min(
-          input.costCeilingMicros ??
-            input.photos.length * defaultPerPageCeiling,
-          input.photos.length * defaultPerPageCeiling
+          input.costCeilingMicros ?? previewCount * defaultPerPageCeiling,
+          previewCount * defaultPerPageCeiling
         );
         if (!Number.isSafeInteger(costCeiling) || costCeiling < 0) {
           throw new ApiProblem(400, "invalid_cost_ceiling");
@@ -1205,17 +1320,23 @@ export class PipelineApi {
                (photo_id, run_id, ordinal, source_artifact_id, intake_status, created_at)
                VALUES (?, ?, ?, NULL, 'pending', ?) ON CONFLICT(photo_id) DO NOTHING`
               )
-              .bind(photoId, runId, ordinal, now),
-            this.database
-              .prepare(
-                `INSERT INTO pages
-               (page_id, run_id, photo_id, state, initial_candidate_count,
-                repair_round_count, approved_candidate_id, approval_source,
-                terminal_reason, created_at, updated_at)
-               VALUES (?, ?, ?, 'created', 0, 0, NULL, NULL, NULL, ?, ?)
-               ON CONFLICT(page_id) DO NOTHING`
-              )
-              .bind(pageId, runId, photoId, now, now),
+              .bind(photoId, runId, ordinal, now)
+          );
+          if (ordinal <= PREVIEW_PAGE_COUNT) {
+            statements.push(
+              this.database
+                .prepare(
+                  `INSERT INTO pages
+                 (page_id, run_id, photo_id, state, initial_candidate_count,
+                  repair_round_count, approved_candidate_id, approval_source,
+                  terminal_reason, created_at, updated_at)
+                 VALUES (?, ?, ?, 'created', 0, 0, NULL, NULL, NULL, ?, ?)
+                 ON CONFLICT(page_id) DO NOTHING`
+                )
+                .bind(pageId, runId, photoId, now, now)
+            );
+          }
+          statements.push(
             this.database
               .prepare(
                 `INSERT INTO upload_intents
@@ -1281,36 +1402,51 @@ export class PipelineApi {
         if (primaryRun.run_kind !== "primary") {
           throw new ApiProblem(409, "run_not_primary");
         }
+        const paidOrder = await this.database
+          .prepare(
+            `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+          )
+          .bind(bookId)
+          .first<{ order_id: string }>();
+        if (paidOrder) {
+          throw new ApiProblem(409, "book_already_paid");
+        }
         this.assertGenerationProviderAvailable();
         validatePhotos(input.photos);
 
         const now = this.isoNow();
-        const countRow = await this.database
-          .prepare(
-            `SELECT count(*) AS count
-             FROM pages p
-             JOIN book_runs r ON r.run_id = p.run_id
-             WHERE p.included = 1
-               AND (
-                 r.run_id = ?1
-                 OR (
-                   r.run_kind = 'page_addition'
-                   AND r.parent_run_id = ?1
-                   AND NOT EXISTS (
-                     SELECT 1
-                     FROM upload_intents ui
-                     JOIN photos up ON up.photo_id = ui.photo_id
-                     WHERE ui.run_id = r.run_id
-                       AND up.source_artifact_id IS NULL
-                       AND ui.expires_at <= ?2
+        const [countRow, queuedPhotoCount] = await Promise.all([
+          this.database
+            .prepare(
+              `SELECT count(*) AS count
+               FROM pages p
+               JOIN book_runs r ON r.run_id = p.run_id
+               WHERE p.included = 1
+                 AND (
+                   r.run_id = ?1
+                   OR (
+                     r.run_kind = 'page_addition'
+                     AND r.parent_run_id = ?1
+                     AND NOT EXISTS (
+                       SELECT 1
+                       FROM upload_intents ui
+                       JOIN photos up ON up.photo_id = ui.photo_id
+                       WHERE ui.run_id = r.run_id
+                         AND up.source_artifact_id IS NULL
+                         AND ui.expires_at <= ?2
+                     )
                    )
-                 )
-               )`
-          )
-          .bind(primaryRunId, now)
-          .first<{ count: number }>();
+                 )`
+            )
+            .bind(primaryRunId, now)
+            .first<{ count: number }>(),
+          this.countQueuedPhotos(primaryRunId),
+        ]);
         const currentIncludedCount = Number(countRow?.count ?? 0);
-        if (currentIncludedCount + input.photos.length > this.maxPhotosPerRun) {
+        if (
+          currentIncludedCount + queuedPhotoCount + input.photos.length >
+          this.maxPhotosPerRun
+        ) {
           throw new ApiProblem(400, "too_many_photos");
         }
 
@@ -1564,6 +1700,8 @@ export class PipelineApi {
       photosResult,
       artifactsResult,
       uploadIntentsResult,
+      queuedPhotosResult,
+      latestOrderResult,
     ] = await this.database.batch<Record<string, unknown>>([
       this.database
         .prepare(
@@ -1610,6 +1748,37 @@ export class PipelineApi {
            WHERE ui.run_id = ?`
         )
         .bind(runId),
+      this.database
+        .prepare(
+          `SELECT count(*) AS count
+           FROM photos ph
+           WHERE ph.run_id = ?1
+             AND ph.source_artifact_id IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM pages p
+               WHERE p.run_id = ph.run_id AND p.photo_id = ph.photo_id
+             )
+             AND NOT EXISTS (
+               SELECT 1
+               FROM book_runs cr
+               JOIN photos cph ON cph.run_id = cr.run_id
+               WHERE cr.parent_run_id = ph.run_id
+                 AND cr.run_kind = 'page_addition'
+                 AND cph.source_artifact_id = ph.source_artifact_id
+             )`
+        )
+        .bind(runId),
+      this.database
+        .prepare(
+          `SELECT order_id, mode, status, paid_page_count, total_cents,
+                  currency, remainder_run_id, paid_at
+           FROM orders
+           WHERE book_id = ? AND status IN ('paid', 'pending')
+           ORDER BY CASE status WHEN 'paid' THEN 0 ELSE 1 END ASC,
+                    created_at DESC, rowid DESC
+           LIMIT 1`
+        )
+        .bind(bookId),
     ]);
 
     const pages = pagesResult.results;
@@ -1699,6 +1868,15 @@ export class PipelineApi {
     const runKind: BookRunKind =
       runBookRow.run_kind ?? lineage?.kind ?? "primary";
     const parentRunId = runBookRow.parent_run_id ?? null;
+    const isPrimaryRun = runKind === "primary" && !lineage;
+
+    const queuedPhotoCount = isPrimaryRun
+      ? Number(queuedPhotosResult.results[0]?.["count"] ?? 0)
+      : 0;
+    const latestOrderRow = latestOrderResult.results[0] as
+      | OrderSummaryRow
+      | undefined;
+    const order = latestOrderRow ? mapOrderSummary(latestOrderRow) : null;
 
     return {
       status: 200,
@@ -1714,9 +1892,14 @@ export class PipelineApi {
         regenerationKind: lineage?.kind ?? null,
         uploadExpired,
         printablePdfEnabled:
-          this.printablePdfEnabled && runKind === "primary" && !lineage,
+          (this.printablePdfEnabled || order?.status === "paid") &&
+          isPrimaryRun,
         readyPageCount,
         totalPageCount: pages.length,
+        queuedPhotoCount,
+        previewPageCount: PREVIEW_PAGE_COUNT,
+        maxBookPages: MAX_BOOK_PAGES,
+        order,
         book: {
           bookId: runBookRow.book_id,
           title: runBookRow.book_title,
@@ -1819,7 +2002,29 @@ export class PipelineApi {
     bookId: string,
     runId: string
   ): Promise<Response> {
-    if (!this.printablePdfEnabled) throw new ApiProblem(404, "not_found");
+    const paidOrder = await this.database
+      .prepare(
+        `SELECT order_id, mode, remainder_run_id
+         FROM orders
+         WHERE book_id = ? AND user_id = ? AND status = 'paid'
+         ORDER BY paid_at DESC, created_at DESC, rowid DESC
+         LIMIT 1`
+      )
+      .bind(bookId, principal.userId)
+      .first<{
+        order_id: string;
+        mode: OrderMode;
+        remainder_run_id: string | null;
+      }>();
+    if (!this.printablePdfEnabled && !paidOrder) {
+      throw new ApiProblem(404, "not_found");
+    }
+    if (!this.printablePdfEnabled && paidOrder?.mode === "full_book") {
+      const remainingQueued = await this.countQueuedPhotos(runId);
+      if (remainingQueued > 0) {
+        throw new ApiProblem(409, "printable_pdf_not_ready");
+      }
+    }
     try {
       const pdf = await createPrintablePdf(
         this.database,
@@ -1844,6 +2049,605 @@ export class PipelineApi {
       }
       throw error;
     }
+  }
+
+  createBookCheckout(
+    principal: Principal,
+    key: string,
+    bookId: string,
+    input: {
+      runId?: string;
+      mode?: string;
+      successUrl?: string;
+      cancelUrl?: string;
+    }
+  ): Promise<ApiResponse> {
+    return this.mutate(
+      principal,
+      key,
+      `create_book_checkout:${bookId}`,
+      async stable => {
+        if (input.mode !== "preview_only" && input.mode !== "full_book") {
+          throw new ApiProblem(400, "invalid_checkout_mode");
+        }
+        const mode: OrderMode = input.mode;
+        if (!this.stripe) {
+          throw new ApiProblem(503, "stripe_not_configured");
+        }
+        await this.requireOwnedBook(principal.userId, bookId);
+
+        const primaryRun = input.runId
+          ? await this.database
+              .prepare(
+                `SELECT r.run_id, r.run_kind
+                 FROM book_runs r
+                 JOIN books b ON b.book_id = r.book_id
+                 WHERE r.run_id = ? AND r.book_id = ? AND b.owner_id = ?`
+              )
+              .bind(input.runId, bookId, principal.userId)
+              .first<{ run_id: string; run_kind: BookRunKind }>()
+          : await this.database
+              .prepare(
+                `SELECT r.run_id, r.run_kind
+                 FROM book_runs r
+                 JOIN books b ON b.book_id = r.book_id
+                 WHERE r.book_id = ? AND b.owner_id = ?
+                   AND r.run_kind = 'primary'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
+                   )
+                 ORDER BY r.created_at DESC, r.rowid DESC
+                 LIMIT 1`
+              )
+              .bind(bookId, principal.userId)
+              .first<{ run_id: string; run_kind: BookRunKind }>();
+
+        if (!primaryRun) throw new ApiProblem(404, "run_not_found");
+        if (primaryRun.run_kind !== "primary") {
+          throw new ApiProblem(409, "run_not_primary");
+        }
+        const primaryRunId = primaryRun.run_id;
+
+        const existingPaid = await this.database
+          .prepare(
+            `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+          )
+          .bind(bookId)
+          .first<{ order_id: string }>();
+        if (existingPaid) {
+          throw new ApiProblem(409, "already_paid");
+        }
+
+        const reviewState = await this.inspectPrimaryRunReviewState(
+          bookId,
+          primaryRunId
+        );
+        if (
+          reviewState.includedPageCount < 1 ||
+          reviewState.humanApprovedPageCount !== reviewState.includedPageCount
+        ) {
+          throw new ApiProblem(409, "preview_not_approved");
+        }
+
+        const queuedPhotoCount = await this.countQueuedPhotos(primaryRunId);
+        const paidPageCount =
+          mode === "preview_only"
+            ? reviewState.includedPageCount
+            : reviewState.includedPageCount + queuedPhotoCount;
+        if (paidPageCount < 1 || paidPageCount > MAX_BOOK_PAGES) {
+          throw new ApiProblem(400, "too_many_pages");
+        }
+        const totalCents = calculateBookPriceCents(paidPageCount);
+        const orderId = `order-${stable}`;
+        const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+        const defaultSuccessUrl = `${baseUrl}/books/new/preview?bookId=${encodeURIComponent(bookId)}&runId=${encodeURIComponent(primaryRunId)}&checkout=success&orderId=${encodeURIComponent(orderId)}`;
+        const defaultCancelUrl = `${baseUrl}/books/new/preview?bookId=${encodeURIComponent(bookId)}&runId=${encodeURIComponent(primaryRunId)}&checkout=cancelled`;
+
+        const successUrl = normalizeCheckoutRedirectUrl(
+          input.successUrl,
+          defaultSuccessUrl,
+          orderId
+        );
+        const cancelUrl = normalizeCheckoutRedirectUrl(
+          input.cancelUrl,
+          defaultCancelUrl,
+          orderId
+        );
+
+        const lineItems: StripeCheckoutLineItem[] = [
+          {
+            name: "Pictobook Printable Coloring Book (5 pages)",
+            unitAmountCents: BASE_PRICE_CENTS,
+            quantity: 1,
+            currency: "usd",
+          },
+        ];
+        if (mode === "full_book" && paidPageCount > BASE_INCLUDED_PAGES) {
+          lineItems.push({
+            name: "Additional Coloring Pages",
+            unitAmountCents: EXTRA_PAGE_CENTS,
+            quantity: paidPageCount - BASE_INCLUDED_PAGES,
+            currency: "usd",
+          });
+        }
+
+        const now = this.isoNow();
+        await this.database
+          .prepare(
+            `INSERT INTO orders
+               (order_id, user_id, book_id, run_id, mode, status, paid_page_count,
+                base_included_pages, base_cents, extra_page_cents, total_cents,
+                currency, stripe_checkout_session_id, stripe_payment_intent_id,
+                remainder_run_id, created_at, paid_at)
+             VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'usd', NULL, NULL, NULL, ?, NULL)
+             ON CONFLICT(order_id) DO NOTHING`
+          )
+          .bind(
+            orderId,
+            principal.userId,
+            bookId,
+            primaryRunId,
+            mode,
+            paidPageCount,
+            BASE_INCLUDED_PAGES,
+            BASE_PRICE_CENTS,
+            EXTRA_PAGE_CENTS,
+            totalCents,
+            now
+          )
+          .run();
+
+        const session = await this.stripe.createCheckoutSession({
+          orderId,
+          bookId,
+          runId: primaryRunId,
+          userId: principal.userId,
+          customerEmail: principal.email,
+          mode,
+          lineItems,
+          successUrl,
+          cancelUrl,
+          idempotencyKey: orderId,
+        });
+
+        await this.database
+          .prepare(
+            `UPDATE orders
+             SET stripe_checkout_session_id = ?
+             WHERE order_id = ? AND stripe_checkout_session_id IS NULL`
+          )
+          .bind(session.sessionId, orderId)
+          .run();
+
+        return {
+          status: 201,
+          body: {
+            orderId,
+            checkoutUrl: session.url,
+            mode,
+            paidPageCount,
+            totalCents,
+            currency: "usd",
+          },
+        };
+      }
+    );
+  }
+
+  async listBookOrders(
+    principal: Principal,
+    bookId: string
+  ): Promise<ApiResponse> {
+    await this.requireOwnedBook(principal.userId, bookId);
+    const result = await this.database
+      .prepare(
+        `SELECT order_id, book_id, run_id, mode, status, paid_page_count,
+                base_included_pages, base_cents, extra_page_cents, total_cents,
+                currency, remainder_run_id, created_at, paid_at
+         FROM orders
+         WHERE book_id = ? AND user_id = ?
+         ORDER BY created_at DESC, rowid DESC`
+      )
+      .bind(bookId, principal.userId)
+      .all<{
+        order_id: string;
+        book_id: string;
+        run_id: string;
+        mode: OrderMode;
+        status: OrderStatus;
+        paid_page_count: number;
+        base_included_pages: number;
+        base_cents: number;
+        extra_page_cents: number;
+        total_cents: number;
+        currency: string;
+        remainder_run_id: string | null;
+        created_at: string;
+        paid_at: string | null;
+      }>();
+
+    return {
+      status: 200,
+      body: {
+        orders: result.results.map(row => ({
+          orderId: row.order_id,
+          bookId: row.book_id,
+          runId: row.run_id,
+          mode: row.mode,
+          status: row.status,
+          paidPageCount: Number(row.paid_page_count),
+          baseIncludedPages: Number(row.base_included_pages),
+          baseCents: Number(row.base_cents),
+          extraPageCents: Number(row.extra_page_cents),
+          totalCents: Number(row.total_cents),
+          currency: row.currency,
+          remainderRunId: row.remainder_run_id,
+          createdAt: row.created_at,
+          paidAt: row.paid_at,
+        })),
+      },
+    };
+  }
+
+  async handleStripeWebhookEvent(
+    event: StripeWebhookEvent
+  ): Promise<ApiResponse> {
+    if (event.type !== "checkout.session.completed") {
+      return { status: 200, body: { received: true } };
+    }
+    const session = event.data?.object;
+    if (!session) {
+      return { status: 200, body: { received: true } };
+    }
+    if (session.payment_status && session.payment_status !== "paid") {
+      return { status: 200, body: { received: true } };
+    }
+
+    const sessionId = typeof session.id === "string" ? session.id : null;
+    const metadataOrderId =
+      typeof session.metadata?.orderId === "string"
+        ? session.metadata.orderId
+        : null;
+    const paymentIntentId =
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : typeof session.payment_intent?.id === "string"
+          ? session.payment_intent.id
+          : null;
+
+    let order: {
+      order_id: string;
+      book_id: string;
+      run_id: string;
+      mode: OrderMode;
+      status: OrderStatus;
+      remainder_run_id: string | null;
+    } | null = null;
+
+    if (sessionId) {
+      order = await this.database
+        .prepare(
+          `SELECT order_id, book_id, run_id, mode, status, remainder_run_id
+           FROM orders
+           WHERE stripe_checkout_session_id = ?
+           LIMIT 1`
+        )
+        .bind(sessionId)
+        .first();
+    }
+    if (!order && metadataOrderId) {
+      order = await this.database
+        .prepare(
+          `SELECT order_id, book_id, run_id, mode, status, remainder_run_id
+           FROM orders
+           WHERE order_id = ?
+           LIMIT 1`
+        )
+        .bind(metadataOrderId)
+        .first();
+    }
+    if (!order) {
+      return { status: 200, body: { received: true } };
+    }
+
+    const now = this.isoNow();
+    await this.database
+      .prepare(
+        `UPDATE orders
+         SET status = 'paid',
+             paid_at = coalesce(paid_at, ?),
+             stripe_payment_intent_id = coalesce(stripe_payment_intent_id, ?),
+             stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?)
+         WHERE order_id = ? AND status IN ('pending', 'paid')`
+      )
+      .bind(now, paymentIntentId, sessionId, order.order_id)
+      .run();
+
+    if (order.mode === "full_book" && !order.remainder_run_id) {
+      await this.launchRemainderRunForOrder(
+        order.book_id,
+        order.run_id,
+        order.order_id
+      );
+    }
+
+    return { status: 200, body: { received: true } };
+  }
+
+  async launchRemainderRunForOrder(
+    bookId: string,
+    primaryRunId: string,
+    orderId: string
+  ): Promise<string | null> {
+    const existingOrder = await this.database
+      .prepare(`SELECT remainder_run_id FROM orders WHERE order_id = ? LIMIT 1`)
+      .bind(orderId)
+      .first<{ remainder_run_id: string | null }>();
+    if (existingOrder?.remainder_run_id) {
+      return existingOrder.remainder_run_id;
+    }
+
+    const primaryRun = await this.database
+      .prepare(
+        `SELECT run_id, style_pack_version
+         FROM book_runs
+         WHERE run_id = ? AND book_id = ? AND run_kind = 'primary'`
+      )
+      .bind(primaryRunId, bookId)
+      .first<{ run_id: string; style_pack_version: string }>();
+    if (!primaryRun) return null;
+
+    const queuedResult = await this.database
+      .prepare(
+        `SELECT ph.photo_id, ph.ordinal, ph.source_artifact_id
+         FROM photos ph
+         WHERE ph.run_id = ?1
+           AND ph.source_artifact_id IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM pages p
+             WHERE p.run_id = ph.run_id AND p.photo_id = ph.photo_id
+           )
+           AND NOT EXISTS (
+             SELECT 1
+             FROM book_runs cr
+             JOIN photos cph ON cph.run_id = cr.run_id
+             WHERE cr.parent_run_id = ph.run_id
+               AND cr.run_kind = 'page_addition'
+               AND cph.source_artifact_id = ph.source_artifact_id
+           )
+         ORDER BY ph.ordinal ASC`
+      )
+      .bind(primaryRunId)
+      .all<{
+        photo_id: string;
+        ordinal: number;
+        source_artifact_id: string;
+      }>();
+
+    if (queuedResult.results.length === 0) {
+      return null;
+    }
+
+    const stable = (await sha256Hex(`remainder:${orderId}`)).slice(0, 32);
+    const remainderRunId = `run-${stable}`;
+    const now = this.isoNow();
+    const costCeiling =
+      queuedResult.results.length * this.maximumCostPerPageMicros();
+
+    const statements: D1PreparedStatement[] = [
+      this.database
+        .prepare(
+          `INSERT INTO book_runs
+             (run_id, book_id, status, run_kind, parent_run_id, style_pack_version,
+              cost_ceiling_micros, cost_spent_micros, created_at, updated_at, completed_at)
+           VALUES (?, ?, 'created', 'page_addition', ?, ?, ?, 0, ?, ?, NULL)
+           ON CONFLICT(run_id) DO NOTHING`
+        )
+        .bind(
+          remainderRunId,
+          bookId,
+          primaryRunId,
+          primaryRun.style_pack_version,
+          costCeiling,
+          now,
+          now
+        ),
+      this.database
+        .prepare(
+          `INSERT INTO book_run_execution_configs
+             (run_id, provider, model, style_judge_model, execution_profile,
+              candidate_cost_micros, style_judge_cost_micros,
+              initial_candidate_count, created_at)
+           VALUES (?, ?, ?, ?, 'mock_pass_after_repair', ?, ?, ?, ?)
+           ON CONFLICT(run_id) DO NOTHING`
+        )
+        .bind(
+          remainderRunId,
+          this.generation.provider,
+          resolveImageModelForStylePack(
+            primaryRun.style_pack_version,
+            this.generation.provider,
+            this.generation.model
+          ),
+          this.generation.styleJudgeModel,
+          this.generation.candidateCostMicros,
+          this.generation.styleJudgeCostMicros,
+          this.generation.initialCandidateCount,
+          now
+        ),
+    ];
+
+    queuedResult.results.forEach((queued, index) => {
+      const ordinal = index + 1;
+      const photoId = `photo-${ordinal}-${stable}`;
+      const pageId = `page-${ordinal}-${stable}`;
+      statements.push(
+        this.database
+          .prepare(
+            `INSERT INTO photos
+               (photo_id, run_id, ordinal, source_artifact_id, intake_status, created_at)
+             VALUES (?, ?, ?, ?, 'pending', ?)
+             ON CONFLICT(photo_id) DO NOTHING`
+          )
+          .bind(
+            photoId,
+            remainderRunId,
+            ordinal,
+            queued.source_artifact_id,
+            now
+          ),
+        this.database
+          .prepare(
+            `INSERT INTO pages
+               (page_id, run_id, photo_id, state, initial_candidate_count,
+                repair_round_count, approved_candidate_id, approval_source,
+                terminal_reason, created_at, updated_at)
+             VALUES (?, ?, ?, 'created', 0, 0, NULL, NULL, NULL, ?, ?)
+             ON CONFLICT(page_id) DO NOTHING`
+          )
+          .bind(pageId, remainderRunId, photoId, now, now)
+      );
+    });
+
+    statements.push(
+      this.database
+        .prepare(
+          `UPDATE orders
+           SET remainder_run_id = ?
+           WHERE order_id = ? AND remainder_run_id IS NULL`
+        )
+        .bind(remainderRunId, orderId),
+      this.database
+        .prepare(
+          `UPDATE books SET status = 'processing', updated_at = ? WHERE book_id = ?`
+        )
+        .bind(now, bookId)
+    );
+
+    await this.database.batch(statements);
+    await this.launcher.start(remainderRunId);
+    return remainderRunId;
+  }
+
+  private async countQueuedPhotos(primaryRunId: string): Promise<number> {
+    const row = await this.database
+      .prepare(
+        `SELECT count(*) AS count
+         FROM photos ph
+         WHERE ph.run_id = ?1
+           AND ph.source_artifact_id IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM pages p
+             WHERE p.run_id = ph.run_id AND p.photo_id = ph.photo_id
+           )
+           AND NOT EXISTS (
+             SELECT 1
+             FROM book_runs cr
+             JOIN photos cph ON cph.run_id = cr.run_id
+             WHERE cr.parent_run_id = ph.run_id
+               AND cr.run_kind = 'page_addition'
+               AND cph.source_artifact_id = ph.source_artifact_id
+           )`
+      )
+      .bind(primaryRunId)
+      .first<{ count: number }>();
+    return Number(row?.count ?? 0);
+  }
+
+  private async inspectPrimaryRunReviewState(
+    bookId: string,
+    primaryRunId: string
+  ): Promise<{ includedPageCount: number; humanApprovedPageCount: number }> {
+    const nowIso = this.isoNow();
+    const lineageResult = await this.database
+      .prepare(
+        `WITH eligible_runs AS (
+           SELECT r.run_id,
+                  r.book_id,
+                  r.status,
+                  r.created_at,
+                  r.completed_at,
+                  r.rowid AS run_order,
+                  NULL AS source_page_id,
+                  NULL AS source_run_id,
+                  1 AS is_primary,
+                  1 AS is_slot_root,
+                  0 AS upload_expired
+           FROM book_runs r
+           WHERE r.run_id = ?1 AND r.book_id = ?2
+           UNION ALL
+           SELECT r.run_id,
+                  r.book_id,
+                  r.status,
+                  r.created_at,
+                  r.completed_at,
+                  r.rowid AS run_order,
+                  NULL AS source_page_id,
+                  NULL AS source_run_id,
+                  0 AS is_primary,
+                  1 AS is_slot_root,
+                  0 AS upload_expired
+           FROM book_runs r
+           WHERE r.parent_run_id = ?1
+             AND r.book_id = ?2
+             AND r.run_kind = 'page_addition'
+             AND NOT EXISTS (
+               SELECT 1
+               FROM upload_intents ui
+               JOIN photos up ON up.photo_id = ui.photo_id
+               WHERE ui.run_id = r.run_id
+                 AND up.source_artifact_id IS NULL
+                 AND ui.expires_at <= ?3
+             )
+           UNION ALL
+           SELECT r.run_id,
+                  r.book_id,
+                  r.status,
+                  r.created_at,
+                  r.completed_at,
+                  r.rowid AS run_order,
+                  l.source_page_id,
+                  l.source_run_id,
+                  0 AS is_primary,
+                  0 AS is_slot_root,
+                  0 AS upload_expired
+           FROM book_runs r
+           JOIN book_run_regenerations l ON l.new_run_id = r.run_id
+           WHERE r.book_id = ?2
+             AND NOT EXISTS (
+               SELECT 1
+               FROM upload_intents ui
+               JOIN photos up ON up.photo_id = ui.photo_id
+               WHERE ui.run_id = r.run_id
+                 AND up.source_artifact_id IS NULL
+                 AND ui.expires_at <= ?3
+             )
+         )
+         SELECT r.book_id,
+                r.run_id,
+                r.status,
+                r.created_at,
+                r.completed_at,
+                r.is_primary,
+                r.is_slot_root,
+                r.upload_expired,
+                r.source_page_id,
+                r.source_run_id,
+                p.page_id,
+                p.included,
+                p.state,
+                p.approval_source
+         FROM eligible_runs r
+         LEFT JOIN pages p ON p.run_id = r.run_id
+         ORDER BY r.created_at DESC, r.run_order ASC`
+      )
+      .bind(primaryRunId, bookId, nowIso)
+      .all<BookLatestRunLineageRow>();
+    const summary = buildLatestRunSummaries(lineageResult.results).get(bookId);
+    return {
+      includedPageCount: summary?.includedPageCount ?? 0,
+      humanApprovedPageCount: summary?.humanApprovedPageCount ?? 0,
+    };
   }
 
   reviewCandidate(
@@ -3359,6 +4163,51 @@ const buildLatestRunSummaries = (
   });
 
   return summaries;
+};
+
+type OrderSummaryRow = {
+  order_id: string;
+  mode: OrderMode;
+  status: OrderStatus;
+  paid_page_count: number;
+  total_cents: number;
+  currency: string;
+  remainder_run_id: string | null;
+  paid_at: string | null;
+};
+
+const mapOrderSummary = (row: OrderSummaryRow): OrderSummary => ({
+  orderId: row.order_id,
+  mode: row.mode,
+  status: row.status,
+  paidPageCount: Number(row.paid_page_count),
+  totalCents: Number(row.total_cents),
+  currency: row.currency,
+  remainderRunId: row.remainder_run_id,
+  paidAt: row.paid_at,
+});
+
+const normalizeCheckoutRedirectUrl = (
+  value: string | undefined,
+  fallback: string,
+  orderId: string
+): string => {
+  if (value === undefined || value.trim() === "") {
+    return fallback;
+  }
+  const substituted = value
+    .trim()
+    .replace(/\{ORDER_ID\}/g, encodeURIComponent(orderId));
+  let parsed: URL;
+  try {
+    parsed = new URL(substituted);
+  } catch {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  return parsed.toString();
 };
 
 export type { SignedArtifactRequest };
