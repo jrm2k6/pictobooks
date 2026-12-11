@@ -1,4 +1,9 @@
-import { ApiProblem, MAX_PHOTOS_PER_RUN, MIN_PHOTOS } from "./pipelineApi.js";
+import {
+  ApiProblem,
+  MAX_PHOTOS_PER_RUN,
+  MIN_PHOTOS,
+  PREVIEW_PAGE_COUNT,
+} from "./pipelineApi.js";
 
 /**
  * Persists the customer's chosen source-photo order before generation starts.
@@ -63,6 +68,39 @@ export const updatePhotoOrder = async (
         .bind(index + 1, runId, photoId)
     );
   });
+
+  // If this run has more photos than the free preview cap, keep the preview
+  // pages attached to whichever photos are now in slots 1..PREVIEW_PAGE_COUNT.
+  if (orderedPhotoIds.length > PREVIEW_PAGE_COUNT) {
+    const pagesResult = await database
+      .prepare(
+        "SELECT page_id, photo_id FROM pages WHERE run_id = ? ORDER BY page_id"
+      )
+      .bind(runId)
+      .all<{ page_id: string; photo_id: string }>();
+    const desiredPreviewIds = orderedPhotoIds.slice(0, PREVIEW_PAGE_COUNT);
+    const desiredSet = new Set(desiredPreviewIds);
+    const currentPagePhotoIds = new Set(
+      pagesResult.results.map(p => p.photo_id)
+    );
+    const stalePages = pagesResult.results.filter(
+      p => !desiredSet.has(p.photo_id)
+    );
+    const missingPhotoIds = desiredPreviewIds.filter(
+      id => !currentPagePhotoIds.has(id)
+    );
+    const swapCount = Math.min(stalePages.length, missingPhotoIds.length);
+    for (let index = 0; index < swapCount; index += 1) {
+      statements.push(
+        database
+          .prepare(
+            "UPDATE pages SET photo_id = ?, updated_at = ? WHERE page_id = ?"
+          )
+          .bind(missingPhotoIds[index]!, now, stalePages[index]!.page_id)
+      );
+    }
+  }
+
   // Touch the parent book timestamp as part of the same batch for list sorting.
   statements.push(
     database

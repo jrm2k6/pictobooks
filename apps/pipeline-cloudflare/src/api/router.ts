@@ -15,6 +15,12 @@ import {
 import { R2Presigner } from "./r2Presigner.js";
 import { DEFAULT_INITIAL_CANDIDATE_COUNT } from "../domain/generationPolicy.js";
 import { listLocalEditions } from "./editionCatalog.js";
+import {
+  HttpStripeClient,
+  verifyStripeWebhookSignature,
+  type StripeClient,
+  type StripeWebhookEvent,
+} from "./stripe.js";
 
 const MAX_JSON_BYTES = 64 * 1024;
 
@@ -51,9 +57,69 @@ const addCors = (
   });
 };
 
+export type HandleApiRequestOptions = {
+  stripeClient?: StripeClient | null;
+  launcher?: BookRunLauncher;
+};
+
+const createPipelineApi = (
+  env: RuntimeEnv,
+  options: HandleApiRequestOptions = {}
+): PipelineApi => {
+  const localCustomerApi = env.LOCAL_CUSTOMER_API === "true";
+  const printablePdfEnabled = env.PRINTABLE_PDF_ENABLED === "true";
+  const stripeClient =
+    options.stripeClient !== undefined
+      ? options.stripeClient
+      : env.STRIPE_SECRET_KEY
+        ? new HttpStripeClient(env.STRIPE_SECRET_KEY)
+        : null;
+  return new PipelineApi(
+    env.PIPELINE_DB,
+    env.PIPELINE_ARTIFACTS,
+    localCustomerApi
+      ? new R2Presigner("local", "local", "http://127.0.0.1", "local")
+      : new R2Presigner(
+          requiredEnv(env, "R2_ACCESS_KEY_ID"),
+          requiredEnv(env, "R2_SECRET_ACCESS_KEY"),
+          requiredEnv(env, "R2_ENDPOINT"),
+          requiredEnv(env, "R2_BUCKET")
+        ),
+    options.launcher ?? workflowLauncher(env),
+    undefined,
+    {
+      provider: env.IMAGE_PROVIDER === "gemini" ? "gemini" : "mock",
+      model:
+        env.IMAGE_PROVIDER === "gemini"
+          ? env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1"
+          : "mock-coloring-page-v1",
+      styleJudgeModel:
+        env.IMAGE_PROVIDER === "gemini"
+          ? env.GEMINI_VISION_MODEL || "gemini-3.8-flash"
+          : "mock-style-v1",
+      candidateCostMicros:
+        parsePositiveInteger(env.GEMINI_CANDIDATE_COST_MICROS) ?? 0,
+      styleJudgeCostMicros:
+        parsePositiveInteger(env.GEMINI_STYLE_JUDGE_COST_MICROS) ?? 0,
+      initialCandidateCount:
+        parsePositiveInteger(env.PIPELINE_INITIAL_CANDIDATE_COUNT) ??
+        DEFAULT_INITIAL_CANDIDATE_COUNT,
+      apiKeyConfigured: Boolean(env.GEMINI_API_KEY),
+    },
+    localCustomerApi,
+    parsePositiveInteger(env.MIN_PHOTOS_PER_RUN) ?? MIN_PHOTOS,
+    parsePositiveInteger(env.MAX_PHOTOS_PER_RUN) ?? MAX_PHOTOS_PER_RUN,
+    printablePdfEnabled,
+    parsePositiveInteger(env.MAX_BOOKS_PER_USER),
+    stripeClient,
+    env.APP_BASE_URL || "https://studio.pictobook.app"
+  );
+};
+
 export const handleApiRequest = async (
   request: Request,
-  env: RuntimeEnv
+  env: RuntimeEnv,
+  options: HandleApiRequestOptions = {}
 ): Promise<Response | null> => {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/v1/")) return null;
@@ -67,6 +133,33 @@ export const handleApiRequest = async (
   }
 
   try {
+    // Stripe webhooks are authenticated by HMAC-SHA256 signature, never Clerk JWT.
+    if (request.method === "POST" && url.pathname === "/v1/webhooks/stripe") {
+      const webhookSecret = env.STRIPE_WEBHOOK_SECRET;
+      if (!webhookSecret) {
+        return problem(503, "stripe_webhook_not_configured");
+      }
+      const rawBody = await request.text();
+      const signatureHeader = request.headers.get("stripe-signature");
+      const valid = await verifyStripeWebhookSignature(
+        rawBody,
+        signatureHeader,
+        webhookSecret
+      );
+      if (!valid) {
+        return problem(400, "invalid_stripe_signature");
+      }
+      let event: StripeWebhookEvent;
+      try {
+        event = JSON.parse(rawBody) as StripeWebhookEvent;
+      } catch {
+        return problem(400, "invalid_json");
+      }
+      const api = createPipelineApi(env, options);
+      const response = await api.handleStripeWebhookEvent(event);
+      return Response.json(response.body, { status: response.status });
+    }
+
     const localCustomerApi = env.LOCAL_CUSTOMER_API === "true";
     const authorization = request.headers.get("authorization") ?? "";
     const isOpaqueLocalToken =
@@ -79,6 +172,7 @@ export const handleApiRequest = async (
     const envAlphaAllowlistConfigured =
       alphaAllowedUserIds.size > 0 || alphaAllowedEmails.size > 0;
     const adminAllowedEmails = parseEmailAllowlist(env.ADMIN_ALLOWED_EMAILS);
+    const publicSignupEnabled = env.PUBLIC_SIGNUP_ENABLED === "true";
     const principalEmail = principal.email?.trim().toLowerCase();
     const isAdmin =
       adminAllowedEmails.size > 0 &&
@@ -89,7 +183,7 @@ export const handleApiRequest = async (
       if (!isAdmin) {
         throw new ApiProblem(403, "admin_access_required");
       }
-    } else if (!isAdmin) {
+    } else if (!isAdmin && !publicSignupEnabled) {
       if (envAlphaAllowlistConfigured) {
         const allowedById = alphaAllowedUserIds.has(principal.userId);
         const allowedByEmail =
@@ -125,45 +219,7 @@ export const handleApiRequest = async (
         }
       }
     }
-    const printablePdfEnabled = env.PRINTABLE_PDF_ENABLED === "true";
-    const api = new PipelineApi(
-      env.PIPELINE_DB,
-      env.PIPELINE_ARTIFACTS,
-      localCustomerApi
-        ? new R2Presigner("local", "local", "http://127.0.0.1", "local")
-        : new R2Presigner(
-            requiredEnv(env, "R2_ACCESS_KEY_ID"),
-            requiredEnv(env, "R2_SECRET_ACCESS_KEY"),
-            requiredEnv(env, "R2_ENDPOINT"),
-            requiredEnv(env, "R2_BUCKET")
-          ),
-      workflowLauncher(env),
-      undefined,
-      {
-        provider: env.IMAGE_PROVIDER === "gemini" ? "gemini" : "mock",
-        model:
-          env.IMAGE_PROVIDER === "gemini"
-            ? env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1"
-            : "mock-coloring-page-v1",
-        styleJudgeModel:
-          env.IMAGE_PROVIDER === "gemini"
-            ? env.GEMINI_VISION_MODEL || "gemini-3.8-flash"
-            : "mock-style-v1",
-        candidateCostMicros:
-          parsePositiveInteger(env.GEMINI_CANDIDATE_COST_MICROS) ?? 0,
-        styleJudgeCostMicros:
-          parsePositiveInteger(env.GEMINI_STYLE_JUDGE_COST_MICROS) ?? 0,
-        initialCandidateCount:
-          parsePositiveInteger(env.PIPELINE_INITIAL_CANDIDATE_COUNT) ??
-          DEFAULT_INITIAL_CANDIDATE_COUNT,
-        apiKeyConfigured: Boolean(env.GEMINI_API_KEY),
-      },
-      localCustomerApi,
-      parsePositiveInteger(env.MIN_PHOTOS_PER_RUN) ?? MIN_PHOTOS,
-      parsePositiveInteger(env.MAX_PHOTOS_PER_RUN) ?? MAX_PHOTOS_PER_RUN,
-      printablePdfEnabled,
-      parsePositiveInteger(env.MAX_BOOKS_PER_USER)
-    );
+    const api = createPipelineApi(env, options);
     const response = await route(
       request,
       url,
@@ -332,6 +388,30 @@ const route = async (
       safePathId(bookMatch[1]),
       body
     );
+  }
+
+  const bookCheckout = url.pathname.match(/^\/v1\/books\/([^/]+)\/checkout$/);
+  if (request.method === "POST" && bookCheckout) {
+    const body = await readJson<{
+      runId?: string;
+      mode?: string;
+      successUrl?: string;
+      cancelUrl?: string;
+    }>(request);
+    const key =
+      request.headers.get("idempotency-key") ??
+      `checkout-${crypto.randomUUID()}`;
+    return api.createBookCheckout(principal, key, safePathId(bookCheckout[1]), {
+      runId: body.runId === undefined ? undefined : safePathId(body.runId),
+      mode: body.mode,
+      successUrl: body.successUrl,
+      cancelUrl: body.cancelUrl,
+    });
+  }
+
+  const bookOrders = url.pathname.match(/^\/v1\/books\/([^/]+)\/orders$/);
+  if (request.method === "GET" && bookOrders) {
+    return api.listBookOrders(principal, safePathId(bookOrders[1]));
   }
 
   const bookRuns = url.pathname.match(/^\/v1\/books\/([^/]+)\/runs$/);
@@ -665,6 +745,10 @@ type RuntimeSecrets = {
   ALPHA_ALLOWED_EMAILS?: string;
   ADMIN_ALLOWED_EMAILS?: string;
   MAX_BOOKS_PER_USER?: string;
+  PUBLIC_SIGNUP_ENABLED?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  APP_BASE_URL?: string;
 };
 
 export type RuntimeEnv = Env & RuntimeSecrets;

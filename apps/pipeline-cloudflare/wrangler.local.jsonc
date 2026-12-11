@@ -10,7 +10,7 @@
     "LOCAL_CUSTOMER_API": "true",
     "PRINTABLE_PDF_ENABLED": "true",
     "MIN_PHOTOS_PER_RUN": "1",
-    "MAX_PHOTOS_PER_RUN": "24",
+    "MAX_PHOTOS_PER_RUN": "30",
     "IMAGE_PROVIDER": "mock",
   },
   "d1_databases": [

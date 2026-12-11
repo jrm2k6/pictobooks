@@ -1994,7 +1994,7 @@ describe("WP6 authenticated pipeline API", () => {
     );
     expect(response.status).toBe(200);
     expect(batchCalls).toBe(1);
-    expect(preparedSql).toHaveLength(8);
+    expect(preparedSql).toHaveLength(10);
     for (const sql of preparedSql) {
       expect(sql).not.toMatch(/\b(provider_attempts|repair_rounds|reviews)\b/i);
     }
@@ -2615,7 +2615,7 @@ describe("WP6 authenticated pipeline API", () => {
     expect(replacement?.status).toBe(201);
   });
 
-  it("enforces default 5..10 photo count bounds on hosted runtimes", async () => {
+  it("enforces default 5..30 photo count bounds on hosted runtimes", async () => {
     const hostedApi = new PipelineApi(
       env.PIPELINE_DB,
       env.PIPELINE_ARTIFACTS,
@@ -2640,21 +2640,21 @@ describe("WP6 authenticated pipeline API", () => {
     ).rejects.toMatchObject({ status: 400, code: "invalid_photo_count" });
 
     await expect(
-      hostedApi.createBookRun(owner, "hosted-photo-bounds-11", bookId, {
-        photos: makePhotos(11),
+      hostedApi.createBookRun(owner, "hosted-photo-bounds-31", bookId, {
+        photos: makePhotos(31),
       })
     ).rejects.toMatchObject({ status: 400, code: "invalid_photo_count" });
 
     const created = await hostedApi.createBookRun(
       owner,
-      "hosted-photo-bounds-5",
+      "hosted-photo-bounds-30",
       bookId,
       {
-        photos: makePhotos(5),
+        photos: makePhotos(30),
       }
     );
     expect(created.status).toBe(201);
-    expect(created.body.uploads).toHaveLength(5);
+    expect(created.body.uploads).toHaveLength(30);
   });
 
   it("adds photos during review via POST /pages, enforces maxPhotosPerRun, starts 1-photo additions, toggles inclusion, and includes approved added pages in printable PDF", async () => {

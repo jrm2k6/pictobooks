@@ -145,6 +145,20 @@ x-customer-journeys:
           from: issue
           to: processing
 paths:
+  /v1/pipeline-config:
+    get:
+      tags: [Books]
+      operationId: getPipelineConfig
+      summary: Get runtime generation, photo-count, and pricing configuration
+      responses:
+        "200":
+          description: Active pipeline configuration and canonical pricing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineConfigResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /v1/books:
     get:
       tags: [Books]
@@ -364,12 +378,13 @@ paths:
       operationId: downloadPrintablePdf
       summary: Download the approved book as a printable PDF
       description: >-
-        Available at alpha when the primary run reports
-        `printablePdfEnabled`. Resolves the current page in each slot at
-        request time and requires explicit customer approval for every included
-        page. Composes a US Letter PDF with a framed Front Cover (title,
-        optional child subtitle, selected `coverPageId` illustration or first
-        included page), all included interior pages in photo order, and a
+        Available when the customer owns a `paid` order for the book (and, for
+        `full_book` orders, once all remainder pages are generated and approved)
+        or when `PRINTABLE_PDF_ENABLED=true`. Resolves the current page in each
+        slot at request time and requires explicit customer approval for every
+        included page. Composes a US Letter PDF with a framed Front Cover
+        (title, optional child subtitle, selected `coverPageId` illustration or
+        first included page), all included interior pages in photo order, and a
         framed Back / Dedication Note keepsake page.
       responses:
         "200":
@@ -419,10 +434,11 @@ paths:
       summary: Add additional photos to a primary book run during review
       description: >-
         Creates a `page_addition` child run linked to `parentRunId` (`runId`),
-        enforcing that currently included live pages across the primary run and
-        its non-expired `page_addition` child runs plus the new photos do not
-        exceed `maxPhotosPerRun`. Returns signed upload intents; the client
-        uploads each photo and calls `POST /v1/books/{bookId}/runs/{childRunId}/start`.
+        enforcing that currently included live pages plus queued photos plus the
+        new photos do not exceed `maxPhotosPerRun` (default `30`). Rejects with
+        `409 book_already_paid` if the book already has a `paid` order. Returns
+        signed upload intents; the client uploads each photo and calls
+        `POST /v1/books/{bookId}/runs/{childRunId}/start`.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -939,9 +955,74 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/books/{bookId}/checkout:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+    post:
+      tags: [Orders]
+      operationId: createBookCheckout
+      summary: Create a pending printable-PDF order and Stripe Checkout Session
+      description: >-
+        Requires all included preview pages (at least 1) to be human-approved
+        and rejects books that already have a `paid` order (`409 already_paid`).
+        Computes `paidPageCount` and `totalCents` server-side using canonical
+        pricing ($4.99 base for up to 5 pages + $0.75 per additional page, up to
+        30 pages).
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookCheckoutRequest"
+      responses:
+        "201":
+          description: Pending order and Stripe Checkout URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateBookCheckoutResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/books/{bookId}/orders:
     parameters:
       - $ref: "#/components/parameters/BookId"
+    get:
+      tags: [Orders]
+      operationId: listBookOrders
+      summary: List orders owned by the current customer for a book
+      responses:
+        "200":
+          description: Book orders ordered newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orders]
+                properties:
+                  orders:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BookOrder"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     post:
       tags: [Orders]
       operationId: createOrder
@@ -1014,6 +1095,47 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/webhooks/stripe:
+    post:
+      tags: [Orders]
+      operationId: handleStripeWebhook
+      summary: Receive and verify Stripe webhook events
+      description: >-
+        Authenticated exclusively via the `Stripe-Signature` HMAC-SHA256 header
+        (5-minute replay tolerance) rather than Clerk JWT. Idempotently marks
+        matching orders `paid` on `checkout.session.completed` and, for
+        `full_book` orders with queued remainder photos, launches a single
+        `page_addition` remainder run.
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Webhook acknowledged
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received]
+                properties:
+                  received:
+                    type: boolean
+                    const: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/admin/books/costs:
     get:
       tags: [Admin]
@@ -1406,6 +1528,19 @@ components:
             runCount:
               type: integer
               minimum: 0
+            queuedPhotoCount:
+              type: integer
+              minimum: 0
+            previewPageCount:
+              type: integer
+              const: 5
+            maxBookPages:
+              type: integer
+              const: 30
+            order:
+              oneOf:
+                - $ref: "#/components/schemas/OrderSummary"
+                - type: "null"
             latestRun:
               $ref: "#/components/schemas/RunSummary"
             orderStatus:
@@ -1427,7 +1562,7 @@ components:
         ordinal:
           type: integer
           minimum: 1
-          maximum: 10
+          maximum: 30
     UploadIntent:
       type: object
       required:
@@ -1538,7 +1673,21 @@ components:
                 with `uploadExpired: true`.
             printablePdfEnabled:
               type: boolean
-              description: The alpha printable PDF endpoint is enabled for this primary run.
+              description: True when printable PDF download is unlocked (paid order or PRINTABLE_PDF_ENABLED=true) for this primary run.
+            queuedPhotoCount:
+              type: integer
+              minimum: 0
+              description: Number of uploaded photos beyond the 5-page free preview that have not yet been launched in a remainder run.
+            previewPageCount:
+              type: integer
+              const: 5
+            maxBookPages:
+              type: integer
+              const: 30
+            order:
+              oneOf:
+                - $ref: "#/components/schemas/OrderSummary"
+                - type: "null"
             book:
               type: [object, "null"]
               description: Current book personalization, cover selection, and back-page dedication metadata.
@@ -1753,6 +1902,169 @@ components:
         createdAt:
           type: string
           format: date-time
+    PipelineConfigResponse:
+      type: object
+      required:
+        [
+          provider,
+          model,
+          styleJudgeModel,
+          initialCandidateCount,
+          repairCandidateCount,
+          maxRepairRounds,
+          maxCandidatesPerPage,
+          maxCostPerPageMicros,
+          minPhotosPerRun,
+          maxPhotosPerRun,
+          previewPageCount,
+          maxBookPages,
+          basePriceCents,
+          extraPageCents,
+          maxBooksPerUser,
+        ]
+      properties:
+        provider:
+          type: string
+          enum: [mock, gemini]
+        model:
+          type: string
+        styleJudgeModel:
+          type: string
+        initialCandidateCount:
+          type: integer
+        repairCandidateCount:
+          type: integer
+        maxRepairRounds:
+          type: integer
+        maxCandidatesPerPage:
+          type: integer
+        maxCostPerPageMicros:
+          type: integer
+        minPhotosPerRun:
+          type: integer
+          example: 5
+        maxPhotosPerRun:
+          type: integer
+          example: 30
+        previewPageCount:
+          type: integer
+          const: 5
+        maxBookPages:
+          type: integer
+          const: 30
+        basePriceCents:
+          type: integer
+          const: 499
+        extraPageCents:
+          type: integer
+          const: 75
+        maxBooksPerUser:
+          type: [integer, "null"]
+    OrderSummary:
+      type: object
+      required:
+        [
+          orderId,
+          mode,
+          status,
+          paidPageCount,
+          totalCents,
+          currency,
+          remainderRunId,
+          paidAt,
+        ]
+      properties:
+        orderId:
+          type: string
+        mode:
+          type: string
+          enum: [preview_only, full_book]
+        status:
+          type: string
+          enum: [pending, paid, failed, refunded]
+        paidPageCount:
+          type: integer
+          minimum: 1
+          maximum: 30
+        totalCents:
+          type: integer
+          minimum: 499
+        currency:
+          type: string
+          example: usd
+        remainderRunId:
+          type: [string, "null"]
+        paidAt:
+          type: [string, "null"]
+          format: date-time
+    BookOrder:
+      allOf:
+        - $ref: "#/components/schemas/OrderSummary"
+        - type: object
+          required:
+            [
+              bookId,
+              runId,
+              baseIncludedPages,
+              baseCents,
+              extraPageCents,
+              createdAt,
+            ]
+          properties:
+            bookId:
+              type: string
+            runId:
+              type: string
+            baseIncludedPages:
+              type: integer
+              example: 5
+            baseCents:
+              type: integer
+              example: 499
+            extraPageCents:
+              type: integer
+              example: 75
+            createdAt:
+              type: string
+              format: date-time
+    CreateBookCheckoutRequest:
+      type: object
+      required: [mode]
+      properties:
+        runId:
+          type: string
+        mode:
+          type: string
+          enum: [preview_only, full_book]
+        successUrl:
+          type: string
+          format: uri
+        cancelUrl:
+          type: string
+          format: uri
+    CreateBookCheckoutResponse:
+      type: object
+      required:
+        [orderId, checkoutUrl, mode, paidPageCount, totalCents, currency]
+      properties:
+        orderId:
+          type: string
+        checkoutUrl:
+          type: string
+          format: uri
+        mode:
+          type: string
+          enum: [preview_only, full_book]
+        paidPageCount:
+          type: integer
+          minimum: 1
+          maximum: 30
+        totalCents:
+          type: integer
+          minimum: 499
+        currency:
+          type: string
+          const: usd
     AdminModelCostSummary:
       type: object
       required:
