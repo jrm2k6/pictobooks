@@ -1,3 +1,10 @@
+import {
+  DEFAULT_COVER_COLOR_MODE,
+  DEFAULT_COVER_TEMPLATE,
+  resolveCoverColorMode,
+  resolveCoverTemplateId,
+} from "@pictobook/shared/covers";
+
 export const DEFAULT_COVER_TITLE = "My Coloring Book";
 
 export const BOOK_TEXT_LIMITS = {
@@ -16,14 +23,16 @@ export function initialBookForm(book) {
     title: book?.title ?? "",
     childName: book?.childName ?? "",
     coverPageId: book?.coverPageId ?? null,
+    coverTemplate: resolveCoverTemplateId(book?.coverTemplate),
+    coverColorMode: resolveCoverColorMode(book?.coverColorMode),
     dedicationNote: book?.dedicationNote ?? "",
     dedicationFrom: book?.dedicationFrom ?? "",
   };
 }
 
 /**
- * Resolves which included slot should appear on the cover, matching the
- * backend PDF fallback rule: coverPageId if included, otherwise first slot.
+ * Legacy helper retained for compatibility: resolves which included slot
+ * matches coverPageId, or falls back to the first slot.
  * @param {Array<object>} slots
  * @param {string | null | undefined} coverPageId
  */
@@ -55,6 +64,12 @@ export function buildBookUpdatePayload(form) {
     title: normalizeField(form.title),
     childName: normalizeField(form.childName),
     coverPageId: form.coverPageId ? String(form.coverPageId) : null,
+    coverTemplate: resolveCoverTemplateId(
+      form.coverTemplate ?? DEFAULT_COVER_TEMPLATE
+    ),
+    coverColorMode: resolveCoverColorMode(
+      form.coverColorMode ?? DEFAULT_COVER_COLOR_MODE
+    ),
     dedicationNote: normalizeField(form.dedicationNote),
     dedicationFrom: normalizeField(form.dedicationFrom),
   };
@@ -69,6 +84,8 @@ export function hasBookFormChanges(form, book) {
     title: normalizeField(book?.title ?? null),
     childName: normalizeField(book?.childName ?? null),
     coverPageId: book?.coverPageId ?? null,
+    coverTemplate: resolveCoverTemplateId(book?.coverTemplate),
+    coverColorMode: resolveCoverColorMode(book?.coverColorMode),
     dedicationNote: normalizeField(book?.dedicationNote ?? null),
     dedicationFrom: normalizeField(book?.dedicationFrom ?? null),
   };
@@ -76,6 +93,8 @@ export function hasBookFormChanges(form, book) {
     next.title !== saved.title ||
     next.childName !== saved.childName ||
     next.coverPageId !== saved.coverPageId ||
+    next.coverTemplate !== saved.coverTemplate ||
+    next.coverColorMode !== saved.coverColorMode ||
     next.dedicationNote !== saved.dedicationNote ||
     next.dedicationFrom !== saved.dedicationFrom
   );

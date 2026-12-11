@@ -1,18 +1,36 @@
+import fontkit from "@pdf-lib/fontkit";
 import {
   PDFDocument,
-  StandardFonts,
+  TextRenderingMode,
   pushGraphicsState,
   popGraphicsState,
   concatTransformationMatrix,
   drawObject,
+  setFillingColor,
+  setLineWidth,
+  setStrokingColor,
+  setTextRenderingMode,
   PageSizes,
   LineCapStyle,
   rgb,
   type PDFFont,
+  type PDFImage,
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
+import {
+  getCoverTemplate,
+  resolveCoverColorMode,
+  type CoverFontPreset,
+  type CoverTemplateDefinition,
+  type CoverTemplateId,
+} from "@pictobook/shared/covers";
 import { sha256Hex } from "./auth.js";
+import { getCoverArtworkBytes } from "./coverAssets.generated.js";
+import {
+  getCoverFontBytes,
+  type CoverFontKey,
+} from "./coverFonts.generated.js";
 import {
   mockCandidateSvg,
   mockPageDrawing,
@@ -23,7 +41,8 @@ const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_PIXELS = 12_000_000;
 const PRINT_MARGIN_PT = 36;
 const DEFAULT_BOOK_TITLE = "My Coloring Book";
-const COLOPHON_TEXT = "Made with Pictobook";
+const COVER_COLOPHON_TEXT = "PICTOBOOK.APP";
+const NOTES_COLOPHON_PREFIX = "MADE WITH PICTOBOOK.APP";
 
 const WIN_ANSI_EXTENDED = new Set<number>([
   0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030,
@@ -88,6 +107,60 @@ export function sanitizeWinAnsi(
   return out.replace(/[ ]{2,}/g, " ").trim();
 }
 
+/**
+ * Normalizes arbitrary Unicode text for an embedded TrueType font, keeping
+ * full Latin/diacritic characters supported by the font and cleanly stripping
+ * unsupported glyphs (e.g. emojis) so pdf-lib never throws.
+ */
+function sanitizeForFont(
+  input: string | null | undefined,
+  font: PDFFont,
+  allowNewlines = false
+): string {
+  if (!input) return "";
+  const normalized = input
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u00a0\u2000-\u200b\u202f\u205f\u3000]/g, " ")
+    .replace(/\u200c|\u200d|\ufe0e|\ufe0f/g, "");
+
+  const supported = new Set(font.getCharacterSet());
+  let out = "";
+  for (const ch of normalized) {
+    if (ch === "\n") {
+      out += allowNewlines ? "\n" : " ";
+      continue;
+    }
+    if (ch === "\t") {
+      out += " ";
+      continue;
+    }
+    const code = ch.codePointAt(0);
+    if (code === undefined) continue;
+    if (supported.has(code)) {
+      out += ch;
+      continue;
+    }
+    const stripped = ch
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\x20-\x7e]/g, "");
+    if (stripped) {
+      out += stripped;
+    }
+  }
+
+  if (allowNewlines) {
+    return out
+      .split("\n")
+      .map(line => line.replace(/[ ]{2,}/g, " ").trim())
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+  return out.replace(/[ ]{2,}/g, " ").trim();
+}
+
 type PageRow = {
   run_id: string;
   run_kind: string;
@@ -98,6 +171,8 @@ type PageRow = {
   book_title: string | null;
   book_child_name: string | null;
   book_cover_page_id: string | null;
+  book_cover_template: string | null;
+  book_cover_color_mode: string | null;
   book_dedication_note: string | null;
   book_dedication_from: string | null;
   page_id: string | null;
@@ -118,9 +193,95 @@ type BookCoverMetadata = {
   title: string | null;
   childName: string | null;
   coverPageId: string | null;
+  coverTemplate: string | null;
+  coverColorMode: string | null;
   dedicationNote: string | null;
   dedicationFrom: string | null;
 };
+
+type TemplateFonts = {
+  title: PDFFont;
+  subtitle: PDFFont;
+  dedication: PDFFont;
+  accent: PDFFont;
+  uiRegular: PDFFont;
+  uiSemiBold: PDFFont;
+};
+
+const FONT_PRESET_KEYS: Record<
+  CoverFontPreset,
+  {
+    title: CoverFontKey;
+    subtitle: CoverFontKey;
+    dedication: CoverFontKey;
+    accent: CoverFontKey;
+  }
+> = {
+  fraunces: {
+    title: "frauncesBold",
+    subtitle: "frauncesItalic",
+    dedication: "frauncesItalic",
+    accent: "frauncesBold",
+  },
+  fredoka: {
+    title: "fredokaBold",
+    subtitle: "fredokaMedium",
+    dedication: "nunitoItalic",
+    accent: "fredokaBold",
+  },
+  baloo: {
+    title: "balooExtraBold",
+    subtitle: "nunitoBold",
+    dedication: "nunitoItalic",
+    accent: "balooExtraBold",
+  },
+  playfair: {
+    title: "playfairBold",
+    subtitle: "playfairItalic",
+    dedication: "playfairItalic",
+    accent: "playfairBold",
+  },
+  berkshire: {
+    title: "berkshireRegular",
+    subtitle: "loraItalic",
+    dedication: "loraItalic",
+    accent: "berkshireRegular",
+  },
+  quicksand: {
+    title: "quicksandBold",
+    subtitle: "quicksandMedium",
+    dedication: "quicksandMedium",
+    accent: "quicksandBold",
+  },
+};
+
+async function embedTemplateFonts(
+  pdf: PDFDocument,
+  preset: CoverFontPreset
+): Promise<TemplateFonts> {
+  const keys = FONT_PRESET_KEYS[preset];
+  const embedded = new Map<CoverFontKey, PDFFont>();
+  const needed = new Set<CoverFontKey>([
+    keys.title,
+    keys.subtitle,
+    keys.dedication,
+    keys.accent,
+    "jakartaRegular",
+    "jakartaSemiBold",
+  ]);
+  for (const key of Array.from(needed)) {
+    const font = await pdf.embedFont(getCoverFontBytes(key), { subset: false });
+    embedded.set(key, font);
+  }
+  return {
+    title: embedded.get(keys.title)!,
+    subtitle: embedded.get(keys.subtitle)!,
+    dedication: embedded.get(keys.dedication)!,
+    accent: embedded.get(keys.accent)!,
+    uiRegular: embedded.get("jakartaRegular")!,
+    uiSemiBold: embedded.get("jakartaSemiBold")!,
+  };
+}
 
 type EmbeddedPng = {
   ref: PDFRef;
@@ -175,6 +336,8 @@ export async function createPrintablePdf(
                 b.title AS book_title,
                 b.child_name AS book_child_name,
                 b.cover_page_id AS book_cover_page_id,
+                b.cover_template AS book_cover_template,
+                b.cover_color_mode AS book_cover_color_mode,
                 b.dedication_note AS book_dedication_note,
                 b.dedication_from AS book_dedication_from
          FROM book_runs r
@@ -203,6 +366,7 @@ export async function createPrintablePdf(
        SELECT r.run_id, r.run_kind, r.parent_run_id,
          r.created_at AS run_created_at, r.run_order, ph.ordinal AS photo_ordinal,
          op.book_title, op.book_child_name, op.book_cover_page_id,
+         op.book_cover_template, op.book_cover_color_mode,
          op.book_dedication_note, op.book_dedication_from,
          p.page_id, p.included, r.source_page_id, r.source_run_id, r.upload_expired,
          p.state, p.approval_source, c.candidate_id,
@@ -252,6 +416,8 @@ export async function createPrintablePdf(
     title: rootRows[0]!.book_title,
     childName: rootRows[0]!.book_child_name,
     coverPageId: rootRows[0]!.book_cover_page_id,
+    coverTemplate: rootRows[0]!.book_cover_template,
+    coverColorMode: rootRows[0]!.book_cover_color_mode,
     dedicationNote: rootRows[0]!.book_dedication_note,
     dedicationFrom: rootRows[0]!.book_dedication_from,
   };
@@ -318,6 +484,7 @@ export async function createPrintablePdf(
   }
 
   const pdf = await PDFDocument.create({ updateMetadata: false });
+  pdf.registerFontkit(fontkit);
   const loadedArtifacts: LoadedArtifact[] = [];
 
   for (const artifact of artifacts) {
@@ -354,23 +521,20 @@ export async function createPrintablePdf(
     }
   }
 
-  const fonts = {
-    serifBold: await pdf.embedFont(StandardFonts.TimesRomanBold),
-    serifItalic: await pdf.embedFont(StandardFonts.TimesRomanItalic),
-    sans: await pdf.embedFont(StandardFonts.Helvetica),
-  };
+  const template = getCoverTemplate(bookMeta.coverTemplate);
+  const colorMode = resolveCoverColorMode(bookMeta.coverColorMode);
+  const fonts = await embedTemplateFonts(pdf, template.fontPreset);
+  const artworkAsset = getCoverArtworkBytes(template.id, colorMode);
+  const coverArtwork:
+    | { kind: "png"; png: EmbeddedPng }
+    | { kind: "jpg"; jpg: PDFImage } =
+    artworkAsset.mimeType === "image/png"
+      ? { kind: "png", png: embedPng(pdf, artworkAsset.bytes) }
+      : { kind: "jpg", jpg: await pdf.embedJpg(artworkAsset.bytes) };
 
-  // Page 1: Composed Front Cover
-  const coverArtifact =
-    (bookMeta.coverPageId
-      ? loadedArtifacts.find(
-          item =>
-            item.originalPageId === bookMeta.coverPageId ||
-            item.pageId === bookMeta.coverPageId
-        )
-      : undefined) ?? loadedArtifacts[0]!;
+  // Page 1: Template Front Cover
   const coverPage = pdf.addPage(PageSizes.Letter);
-  drawCoverPage(coverPage, bookMeta, coverArtifact, fonts);
+  drawCoverPage(coverPage, bookMeta, template, coverArtwork, fonts);
 
   // Interior pages: all included approved pages in order
   for (const loaded of loadedArtifacts) {
@@ -384,17 +548,34 @@ export async function createPrintablePdf(
     drawArtifactInBox(page, loaded, interiorBox);
   }
 
-  // Last Page: Back / Dedication Note Page
+  // Last Page: Matching Back Dedication & Bookplate Page
   const backPage = pdf.addPage(PageSizes.Letter);
-  drawBackPage(backPage, bookMeta, fonts);
+  const colophonYear = /^\d{4}/.test(now) ? now.slice(0, 4) : "2026";
+  drawBackPage(backPage, bookMeta, template, fonts, colophonYear);
 
   return pdf.save();
 }
 
-function drawBookBorder(page: PDFPage, outerWidth = 2.25) {
+function drawBookBorder(
+  page: PDFPage,
+  frameStyle: "double" | "dashed",
+  outerWidth = 2.0
+) {
   const w = page.getWidth();
   const h = page.getHeight();
   const m = PRINT_MARGIN_PT;
+  if (frameStyle === "dashed") {
+    page.drawRectangle({
+      x: m,
+      y: m,
+      width: w - 2 * m,
+      height: h - 2 * m,
+      borderColor: rgb(0.14, 0.14, 0.14),
+      borderWidth: 2.2,
+      borderDashArray: [8, 6],
+    });
+    return;
+  }
   page.drawRectangle({
     x: m,
     y: m,
@@ -409,7 +590,7 @@ function drawBookBorder(page: PDFPage, outerWidth = 2.25) {
     y: m + inset,
     width: w - 2 * (m + inset),
     height: h - 2 * (m + inset),
-    borderColor: rgb(0.28, 0.28, 0.28),
+    borderColor: rgb(0.32, 0.32, 0.32),
     borderWidth: 0.75,
   });
 }
@@ -430,6 +611,53 @@ function drawCenteredText(
     font,
     color,
   });
+}
+
+function drawCenteredHollowText(
+  page: PDFPage,
+  text: string,
+  y: number,
+  font: PDFFont,
+  size: number,
+  strokeWidth = 1.5
+) {
+  const width = font.widthOfTextAtSize(text, size);
+  page.pushOperators(
+    pushGraphicsState(),
+    setLineWidth(strokeWidth),
+    setStrokingColor(rgb(0.08, 0.08, 0.08)),
+    setFillingColor(rgb(1, 1, 1)),
+    setTextRenderingMode(TextRenderingMode.FillAndOutline)
+  );
+  page.drawText(text, {
+    x: (page.getWidth() - width) / 2,
+    y,
+    size,
+    font,
+    color: rgb(1, 1, 1),
+  });
+  page.pushOperators(popGraphicsState());
+}
+
+function drawTrackedCenteredText(
+  page: PDFPage,
+  text: string,
+  y: number,
+  font: PDFFont,
+  size: number,
+  letterSpacing: number,
+  color = rgb(0.38, 0.38, 0.38)
+) {
+  const chars = Array.from(text);
+  if (!chars.length) return;
+  const totalWidth =
+    chars.reduce((sum, ch) => sum + font.widthOfTextAtSize(ch, size), 0) +
+    letterSpacing * Math.max(0, chars.length - 1);
+  let cursorX = (page.getWidth() - totalWidth) / 2;
+  for (const ch of chars) {
+    page.drawText(ch, { x: cursorX, y, size, font, color });
+    cursorX += font.widthOfTextAtSize(ch, size) + letterSpacing;
+  }
 }
 
 function wrapText(
@@ -496,125 +724,370 @@ function wrapText(
 function drawCoverPage(
   page: PDFPage,
   book: BookCoverMetadata,
-  coverArtifact: LoadedArtifact,
-  fonts: { serifBold: PDFFont; serifItalic: PDFFont; sans: PDFFont }
+  template: CoverTemplateDefinition,
+  artwork: { kind: "png"; png: EmbeddedPng } | { kind: "jpg"; jpg: PDFImage },
+  fonts: TemplateFonts
 ) {
-  drawBookBorder(page, 2.5);
-
   const pageWidth = page.getWidth();
-  const titleText = sanitizeWinAnsi(book.title, false) || DEFAULT_BOOK_TITLE;
-  const maxTextWidth = pageWidth - 2 * (PRINT_MARGIN_PT + 32);
+  const pageHeight = page.getHeight();
+  const fullBox: Rect = { x: 0, y: 0, width: pageWidth, height: pageHeight };
 
-  let titleSize = 30;
-  let titleLines = wrapText(
-    titleText,
-    fonts.serifBold,
-    titleSize,
-    maxTextWidth,
+  if (artwork.kind === "png") {
+    drawEmbeddedPng(page, artwork.png, fullBox);
+  } else {
+    const fit = fitInBox(fullBox, artwork.jpg.width, artwork.jpg.height);
+    page.drawImage(artwork.jpg, {
+      x: fit.x,
+      y: fit.y,
+      width: fit.width,
+      height: fit.height,
+    });
+  }
+
+  const safeLeft = template.safeZone.left * pageWidth;
+  const safeRight = template.safeZone.right * pageWidth;
+  const safeTop = template.safeZone.top * pageHeight;
+  const safeBottom = template.safeZone.bottom * pageHeight;
+  const maxTextWidth = pageWidth - safeLeft - safeRight;
+
+  const titleText =
+    sanitizeForFont(book.title, fonts.title, false) || DEFAULT_BOOK_TITLE;
+  const childName = sanitizeForFont(book.childName, fonts.subtitle, false);
+  const subtitleText = childName
+    ? `A coloring book for ${childName}`
+    : "A personalized coloring book";
+
+  // 3-tier dynamic title sizing to fit short and long titles cleanly
+  let titleSize = 40;
+  let titleLines = wrapText(titleText, fonts.title, titleSize, maxTextWidth, 3);
+  if (titleLines.length > 2 || titleText.length > 24) {
+    titleSize = 33;
+    titleLines = wrapText(titleText, fonts.title, titleSize, maxTextWidth, 3);
+  }
+  if (titleLines.length > 2 || titleText.length > 44) {
+    titleSize = 26;
+    titleLines = wrapText(titleText, fonts.title, titleSize, maxTextWidth, 3);
+  }
+  const titleLineHeight = titleSize * 1.18;
+
+  const subtitleSize = 18;
+  const subtitleLineHeight = 23;
+  const subtitleLines = wrapText(
+    subtitleText,
+    fonts.subtitle,
+    subtitleSize,
+    maxTextWidth * 0.94,
     2
   );
-  if (
-    titleLines.length > 1 ||
-    fonts.serifBold.widthOfTextAtSize(titleText, titleSize) > maxTextWidth
-  ) {
-    titleSize = 24;
-    titleLines = wrapText(
-      titleText,
-      fonts.serifBold,
-      titleSize,
-      maxTextWidth,
-      2
-    );
-  }
 
-  let cursorY = 702;
-  const titleLineHeight = titleSize * 1.25;
+  const ruleGapTop = 16;
+  const ruleGapBottom = 22;
+  const totalBlockHeight =
+    titleLines.length * titleLineHeight +
+    ruleGapTop +
+    ruleGapBottom +
+    subtitleLines.length * subtitleLineHeight;
+
+  const safeCenterY = safeBottom + (pageHeight - safeTop - safeBottom) / 2;
+  let cursorY = safeCenterY + totalBlockHeight / 2 - titleSize * 0.82;
+
   for (const line of titleLines) {
-    drawCenteredText(page, line, cursorY, fonts.serifBold, titleSize);
-    cursorY -= titleLineHeight;
-  }
-
-  const childName = sanitizeWinAnsi(book.childName, false);
-  if (childName) {
-    const subtitle = `A coloring book for ${childName}`;
-    const subtitleLines = wrapText(
-      subtitle,
-      fonts.serifItalic,
-      16,
-      maxTextWidth,
-      2
-    );
-    cursorY -= 4;
-    for (const line of subtitleLines) {
+    if (template.hollowTitle) {
+      drawCenteredHollowText(
+        page,
+        line,
+        cursorY,
+        fonts.title,
+        titleSize,
+        titleSize >= 34 ? 1.55 : 1.25
+      );
+    } else {
       drawCenteredText(
         page,
         line,
         cursorY,
-        fonts.serifItalic,
-        16,
-        rgb(0.25, 0.25, 0.25)
+        fonts.title,
+        titleSize,
+        rgb(0.09, 0.09, 0.09)
       );
-      cursorY -= 20;
     }
+    cursorY -= titleLineHeight;
   }
 
-  const footerY = PRINT_MARGIN_PT + 24;
-  const illustrationTop = cursorY - 12;
-  const illustrationBottom = footerY + 28;
-  const illustrationPaddingX = PRINT_MARGIN_PT + 32;
-  const illustrationBox: Rect = {
-    x: illustrationPaddingX,
-    y: illustrationBottom,
-    width: pageWidth - 2 * illustrationPaddingX,
-    height: Math.max(120, illustrationTop - illustrationBottom),
-  };
+  // Subtle centered divider rule between title and subtitle
+  const ruleY = cursorY + titleLineHeight - titleSize * 0.25 - ruleGapTop;
+  const ruleHalf = 46;
+  page.drawLine({
+    start: { x: pageWidth / 2 - ruleHalf, y: ruleY },
+    end: { x: pageWidth / 2 + ruleHalf, y: ruleY },
+    thickness: 1.0,
+    color: rgb(0.28, 0.28, 0.28),
+  });
 
-  drawArtifactInBox(page, coverArtifact, illustrationBox);
+  cursorY = ruleY - ruleGapBottom;
+  for (const line of subtitleLines) {
+    drawCenteredText(
+      page,
+      line,
+      cursorY,
+      fonts.subtitle,
+      subtitleSize,
+      rgb(0.22, 0.22, 0.22)
+    );
+    cursorY -= subtitleLineHeight;
+  }
 
-  drawCenteredText(
+  // Quiet front-cover colophon
+  drawTrackedCenteredText(
     page,
-    COLOPHON_TEXT,
-    footerY,
-    fonts.sans,
-    10,
+    COVER_COLOPHON_TEXT,
+    20,
+    fonts.uiSemiBold,
+    8.5,
+    1.5,
     rgb(0.42, 0.42, 0.42)
   );
+}
+
+function drawNotesHeaderOrnament(
+  page: PDFPage,
+  templateId: CoverTemplateId,
+  centerX: number,
+  topY: number
+) {
+  const ink = rgb(0.16, 0.16, 0.16);
+  const w = 150;
+  const x = centerX - w / 2;
+
+  switch (templateId) {
+    case "crayon-doodle":
+      page.drawSvgPath(
+        "M 10 18 C 25 6 40 24 55 12 C 70 0 85 20 100 12 C 115 4 130 22 140 12",
+        {
+          x,
+          y: topY,
+          borderColor: ink,
+          borderWidth: 1.7,
+          borderLineCap: LineCapStyle.Round,
+        }
+      );
+      break;
+    case "birthday-party":
+      page.drawSvgPath(
+        "M 5 4 Q 75 20 145 4 M 20 9 L 34 12 L 26 24 Z M 52 13 L 66 15 L 58 27 Z M 84 15 L 98 13 L 92 27 Z M 116 12 L 130 9 L 124 24 Z",
+        {
+          x,
+          y: topY,
+          borderColor: ink,
+          borderWidth: 1.3,
+          borderLineCap: LineCapStyle.Round,
+        }
+      );
+      break;
+    case "christmas":
+      page.drawSvgPath(
+        "M 12 16 Q 42 8 62 16 M 88 16 Q 108 8 138 16 M 75 4 L 78 12 L 86 12 L 80 17 L 82 25 L 75 20 L 68 25 L 70 17 L 64 12 L 72 12 Z",
+        {
+          x,
+          y: topY,
+          borderColor: ink,
+          borderWidth: 1.35,
+          borderLineCap: LineCapStyle.Round,
+        }
+      );
+      break;
+    case "cozy-winter":
+      page.drawSvgPath(
+        "M 12 15 H 58 M 92 15 H 138 M 75 4 V 26 M 64 15 H 86 M 67 7 L 83 23 M 83 7 L 67 23",
+        {
+          x,
+          y: topY,
+          borderColor: ink,
+          borderWidth: 1.35,
+          borderLineCap: LineCapStyle.Round,
+        }
+      );
+      break;
+    case "wildflower-meadow":
+      page.drawSvgPath(
+        "M 12 16 C 34 10 50 20 66 15 M 84 15 C 100 20 116 10 138 16",
+        {
+          x,
+          y: topY,
+          borderColor: ink,
+          borderWidth: 1.3,
+          borderLineCap: LineCapStyle.Round,
+        }
+      );
+      page.drawCircle({
+        x: centerX,
+        y: topY - 15,
+        size: 3.5,
+        borderColor: ink,
+        borderWidth: 1.2,
+      });
+      for (const [dx, dy] of [
+        [0, 6],
+        [0, -6],
+        [6, 0],
+        [-6, 0],
+      ]) {
+        page.drawCircle({
+          x: centerX + dx,
+          y: topY - 15 + dy,
+          size: 2.3,
+          borderColor: ink,
+          borderWidth: 1.1,
+        });
+      }
+      break;
+    case "starry-adventure":
+      page.drawSvgPath("M 12 17 L 42 10 L 60 19 M 90 19 L 108 10 L 138 17", {
+        x,
+        y: topY,
+        borderColor: ink,
+        borderWidth: 1.2,
+        borderDashArray: [3, 3],
+        borderLineCap: LineCapStyle.Round,
+      });
+      page.drawSvgPath("M 79 6 A 9 9 0 1 0 79 24 A 6.8 6.8 0 1 1 79 6 Z", {
+        x,
+        y: topY,
+        borderColor: ink,
+        borderWidth: 1.35,
+      });
+      break;
+    case "classic-storybook":
+    default:
+      page.drawSvgPath("M 10 16 Q 42 5 64 16 M 86 16 Q 108 5 140 16", {
+        x,
+        y: topY,
+        borderColor: ink,
+        borderWidth: 1.3,
+        borderLineCap: LineCapStyle.Round,
+      });
+      page.drawCircle({
+        x: centerX,
+        y: topY - 16,
+        size: 3.5,
+        borderColor: ink,
+        borderWidth: 1.2,
+      });
+      break;
+  }
+}
+
+function drawBookplateCrest(
+  page: PDFPage,
+  templateId: CoverTemplateId,
+  centerX: number,
+  centerY: number
+) {
+  const ink = rgb(0.14, 0.14, 0.14);
+  const scale = 1.05;
+  const x = centerX - 50 * scale;
+  const y = centerY + 50 * scale;
+
+  const pathsByTemplate: Record<CoverTemplateId, string> = {
+    "classic-storybook":
+      "M 18 68 C 28 62 42 62 50 70 C 58 62 72 62 82 68 L 82 36 C 72 30 58 30 50 38 C 42 30 28 30 18 36 Z M 50 38 L 50 70 M 50 14 L 53 22 L 62 22 L 55 27 L 57 35 L 50 30 L 43 35 L 45 27 L 38 22 L 47 22 Z",
+    "crayon-doodle":
+      "M 24 72 L 62 34 L 74 46 L 36 84 L 20 88 Z M 54 42 L 66 54 M 32 64 L 44 76 M 74 20 L 77 27 L 84 27 L 78 31 L 80 38 L 74 34 L 68 38 L 70 31 L 64 27 L 71 27 Z",
+    "birthday-party":
+      "M 24 48 H 76 V 80 H 24 Z M 24 58 Q 37 66 50 58 Q 63 66 76 58 M 38 48 V 34 M 50 48 V 32 M 62 48 V 34",
+    christmas:
+      "M 50 18 L 32 44 H 41 L 26 64 H 37 L 22 82 H 78 L 63 64 H 74 L 59 44 H 68 Z M 45 82 V 90 H 55 V 82",
+    "cozy-winter":
+      "M 50 16 V 84 M 16 50 H 84 M 26 26 L 74 74 M 74 26 L 26 74 M 43 24 L 50 30 L 57 24 M 43 76 L 50 70 L 57 76 M 24 43 L 30 50 L 24 57 M 76 43 L 70 50 L 76 57",
+    "wildflower-meadow":
+      "M 50 40 A 10 10 0 1 0 50 60 A 10 10 0 1 0 50 40 Z M 50 18 C 56 24 56 34 50 40 C 44 34 44 24 50 18 Z M 50 60 C 56 66 56 76 50 82 C 44 76 44 66 50 60 Z M 18 50 C 24 44 34 44 40 50 C 34 56 24 56 18 50 Z M 60 50 C 66 44 76 44 82 50 C 76 56 66 56 60 50 Z",
+    "starry-adventure":
+      "M 50 32 A 18 18 0 1 0 50 68 A 18 18 0 1 0 50 32 Z M 18 62 C 14 54 32 42 56 38 C 80 34 88 40 82 48 C 76 56 54 64 34 66 C 24 67 20 65 18 62 Z",
+  };
+
+  page.drawSvgPath(pathsByTemplate[templateId], {
+    x,
+    y,
+    scale,
+    borderColor: ink,
+    borderWidth: 2.0,
+    borderLineCap: LineCapStyle.Round,
+  });
 }
 
 function drawBackPage(
   page: PDFPage,
   book: BookCoverMetadata,
-  fonts: { serifBold: PDFFont; serifItalic: PDFFont; sans: PDFFont }
+  template: CoverTemplateDefinition,
+  fonts: TemplateFonts,
+  colophonYear: string
 ) {
-  drawBookBorder(page, 2.0);
+  drawBookBorder(page, template.notesFrameStyle, 2.0);
 
   const pageWidth = page.getWidth();
-  const maxNoteWidth = pageWidth - 2 * (PRINT_MARGIN_PT + 60);
-  const noteText = sanitizeWinAnsi(book.dedicationNote, true);
-  const fromText = sanitizeWinAnsi(book.dedicationFrom, false);
-
-  const dividerHalf = 54;
   const centerX = pageWidth / 2;
+  const maxNoteWidth = pageWidth - 2 * (PRINT_MARGIN_PT + 64);
+
+  // 1. Ex-Libris Bookplate Header
+  drawNotesHeaderOrnament(page, template.id, centerX, 718);
+
+  drawTrackedCenteredText(
+    page,
+    "THIS COLORING BOOK BELONGS TO",
+    672,
+    fonts.uiSemiBold,
+    9.5,
+    1.6,
+    rgb(0.35, 0.35, 0.35)
+  );
+
+  const childName = sanitizeForFont(book.childName, fonts.accent, false);
+  if (childName) {
+    let nameSize = 28;
+    if (fonts.accent.widthOfTextAtSize(childName, nameSize) > maxNoteWidth) {
+      nameSize = 22;
+    }
+    drawCenteredText(
+      page,
+      childName,
+      632,
+      fonts.accent,
+      nameSize,
+      rgb(0.1, 0.1, 0.1)
+    );
+  } else {
+    page.drawLine({
+      start: { x: centerX - 125, y: 634 },
+      end: { x: centerX + 125, y: 634 },
+      thickness: 1.1,
+      color: rgb(0.22, 0.22, 0.22),
+    });
+  }
+
+  // 2. Dedication Card (or Intentional Colorable Bookplate Empty State)
+  const noteText = sanitizeForFont(book.dedicationNote, fonts.dedication, true);
+  const fromText = sanitizeForFont(book.dedicationFrom, fonts.accent, false);
+  const dividerHalf = 68;
 
   if (noteText) {
-    const noteSize = 16;
-    const lineHeight = 25;
+    const noteSize = 15.5;
+    const lineHeight = 24;
     const noteLines = wrapText(
       noteText,
-      fonts.serifItalic,
+      fonts.dedication,
       noteSize,
       maxNoteWidth,
-      12
+      10
     );
     const blockHeight = noteLines.length * lineHeight + (fromText ? 34 : 0);
-    const centerBandY = 485;
+    const centerBandY = 435;
     let cursorY = centerBandY + blockHeight / 2 - noteSize;
 
-    // Subtle top rule
+    // Top rule
     page.drawLine({
       start: { x: centerX - dividerHalf, y: cursorY + 30 },
       end: { x: centerX + dividerHalf, y: cursorY + 30 },
-      thickness: 0.75,
+      thickness: 0.8,
       color: rgb(0.45, 0.45, 0.45),
     });
 
@@ -624,9 +1097,9 @@ function drawBackPage(
           page,
           line,
           cursorY,
-          fonts.serifItalic,
+          fonts.dedication,
           noteSize,
-          rgb(0.15, 0.15, 0.15)
+          rgb(0.14, 0.14, 0.14)
         );
       }
       cursorY -= lineHeight;
@@ -634,91 +1107,170 @@ function drawBackPage(
 
     if (fromText) {
       const fromLine = `\u2014 ${fromText}`;
-      const wrappedFrom = wrapText(
-        fromLine,
-        fonts.serifBold,
-        14,
-        maxNoteWidth,
-        2
-      );
+      const wrappedFrom = wrapText(fromLine, fonts.accent, 14, maxNoteWidth, 2);
       cursorY -= 8;
       for (const line of wrappedFrom) {
         drawCenteredText(
           page,
           line,
           cursorY,
-          fonts.serifBold,
+          fonts.accent,
           14,
-          rgb(0.15, 0.15, 0.15)
+          rgb(0.12, 0.12, 0.12)
         );
         cursorY -= 20;
       }
     }
 
-    // Subtle bottom rule
+    // Bottom rule
     page.drawLine({
       start: { x: centerX - dividerHalf, y: cursorY - 6 },
       end: { x: centerX + dividerHalf, y: cursorY - 6 },
-      thickness: 0.75,
+      thickness: 0.8,
       color: rgb(0.45, 0.45, 0.45),
     });
   } else {
-    drawCenteredText(
-      page,
-      "A Keepsake Coloring Book",
-      500,
-      fonts.serifItalic,
-      18,
-      rgb(0.25, 0.25, 0.25)
-    );
+    // Purposeful Colorable Bookplate empty state
     page.drawLine({
-      start: { x: centerX - dividerHalf, y: 478 },
-      end: { x: centerX + dividerHalf, y: 478 },
-      thickness: 0.75,
+      start: { x: centerX - dividerHalf, y: 520 },
+      end: { x: centerX + dividerHalf, y: 520 },
+      thickness: 0.8,
       color: rgb(0.45, 0.45, 0.45),
     });
-    if (fromText) {
-      drawCenteredText(
-        page,
-        `From ${fromText}`,
-        448,
-        fonts.serifBold,
-        14,
-        rgb(0.18, 0.18, 0.18)
-      );
-    }
+
+    drawBookplateCrest(page, template.id, centerX, 444);
+
+    const fallbackLine = fromText
+      ? `With love from ${fromText}`
+      : "A Keepsake Coloring Book";
+    drawCenteredText(
+      page,
+      fallbackLine,
+      368,
+      fonts.accent,
+      15,
+      rgb(0.18, 0.18, 0.18)
+    );
+
+    page.drawLine({
+      start: { x: centerX - dividerHalf, y: 344 },
+      end: { x: centerX + dividerHalf, y: 344 },
+      thickness: 0.8,
+      color: rgb(0.45, 0.45, 0.45),
+    });
   }
 
-  // Kid-friendly "Colored by ______________________" line
-  const coloredByY = 195;
-  const label = "Colored by ";
-  const labelSize = 14;
-  const labelWidth = fonts.sans.widthOfTextAtSize(label, labelSize);
-  const lineLength = 210;
-  const totalWidth = labelWidth + lineLength;
-  const startX = (pageWidth - totalWidth) / 2;
+  // 3. Keepsake "Time Capsule" Strip
+  const capsuleLeft = PRINT_MARGIN_PT + 54;
+  const capsuleRight = pageWidth - (PRINT_MARGIN_PT + 54);
+  const capsuleWidth = capsuleRight - capsuleLeft;
 
-  page.drawText(label, {
-    x: startX,
-    y: coloredByY,
+  // Subtle separator above time capsule
+  page.drawLine({
+    start: { x: capsuleLeft, y: 248 },
+    end: { x: capsuleRight, y: 248 },
+    thickness: 0.6,
+    color: rgb(0.75, 0.75, 0.75),
+  });
+
+  // Row 1: Colored by ____________________________
+  const row1Y = 214;
+  const labelSize = 11.5;
+  const coloredLabel = "Colored by ";
+  const coloredWidth = fonts.uiRegular.widthOfTextAtSize(
+    coloredLabel,
+    labelSize
+  );
+  page.drawText(coloredLabel, {
+    x: capsuleLeft,
+    y: row1Y,
     size: labelSize,
-    font: fonts.sans,
-    color: rgb(0.15, 0.15, 0.15),
+    font: fonts.uiRegular,
+    color: rgb(0.18, 0.18, 0.18),
   });
   page.drawLine({
-    start: { x: startX + labelWidth + 2, y: coloredByY - 2 },
-    end: { x: startX + totalWidth, y: coloredByY - 2 },
-    thickness: 1.1,
-    color: rgb(0.2, 0.2, 0.2),
+    start: { x: capsuleLeft + coloredWidth + 4, y: row1Y - 2 },
+    end: { x: capsuleRight, y: row1Y - 2 },
+    thickness: 0.95,
+    color: rgb(0.24, 0.24, 0.24),
   });
 
-  // Colophon
-  drawCenteredText(
+  // Row 2: Age _________    Date _______________________
+  const row2Y = 180;
+  const ageLabel = "Age ";
+  const ageLabelW = fonts.uiRegular.widthOfTextAtSize(ageLabel, labelSize);
+  const ageEndX = capsuleLeft + capsuleWidth * 0.32;
+  page.drawText(ageLabel, {
+    x: capsuleLeft,
+    y: row2Y,
+    size: labelSize,
+    font: fonts.uiRegular,
+    color: rgb(0.18, 0.18, 0.18),
+  });
+  page.drawLine({
+    start: { x: capsuleLeft + ageLabelW + 4, y: row2Y - 2 },
+    end: { x: ageEndX, y: row2Y - 2 },
+    thickness: 0.95,
+    color: rgb(0.24, 0.24, 0.24),
+  });
+
+  const dateStartX = ageEndX + 24;
+  const dateLabel = "Date ";
+  const dateLabelW = fonts.uiRegular.widthOfTextAtSize(dateLabel, labelSize);
+  page.drawText(dateLabel, {
+    x: dateStartX,
+    y: row2Y,
+    size: labelSize,
+    font: fonts.uiRegular,
+    color: rgb(0.18, 0.18, 0.18),
+  });
+  page.drawLine({
+    start: { x: dateStartX + dateLabelW + 4, y: row2Y - 2 },
+    end: { x: capsuleRight, y: row2Y - 2 },
+    thickness: 0.95,
+    color: rgb(0.24, 0.24, 0.24),
+  });
+
+  // Row 3: [ ] Crayons   [ ] Markers   [ ] Colored pencils
+  const row3Y = 142;
+  const checkSize = 10.5;
+  const boxSize = 9.5;
+  const items = ["Crayons", "Markers", "Colored pencils"];
+  const gapBetweenItems = 22;
+  const itemWidths = items.map(
+    item => boxSize + 6 + fonts.uiRegular.widthOfTextAtSize(item, checkSize)
+  );
+  const totalCheckWidth =
+    itemWidths.reduce((a, b) => a + b, 0) +
+    gapBetweenItems * (items.length - 1);
+  let checkX = centerX - totalCheckWidth / 2;
+  for (let i = 0; i < items.length; i++) {
+    page.drawRectangle({
+      x: checkX,
+      y: row3Y - 1,
+      width: boxSize,
+      height: boxSize,
+      borderColor: rgb(0.22, 0.22, 0.22),
+      borderWidth: 0.95,
+    });
+    page.drawText(items[i]!, {
+      x: checkX + boxSize + 6,
+      y: row3Y,
+      size: checkSize,
+      font: fonts.uiRegular,
+      color: rgb(0.26, 0.26, 0.26),
+    });
+    checkX += itemWidths[i]! + gapBetweenItems;
+  }
+
+  // 4. Refined Colophon
+  drawTrackedCenteredText(
     page,
-    COLOPHON_TEXT,
-    PRINT_MARGIN_PT + 24,
-    fonts.sans,
-    10,
+    `${NOTES_COLOPHON_PREFIX} \u00B7 ${colophonYear}`,
+    PRINT_MARGIN_PT + 22,
+    fonts.uiSemiBold,
+    8.5,
+    1.5,
     rgb(0.42, 0.42, 0.42)
   );
 }

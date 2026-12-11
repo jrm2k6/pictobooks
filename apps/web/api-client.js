@@ -39,6 +39,8 @@ import { useAuth } from "@clerk/react";
  * @property {string | null} [childName]
  * @property {number | null} [childAge]
  * @property {string | null} [coverPageId]
+ * @property {string | null} [coverTemplate]
+ * @property {string | null} [coverColorMode]
  * @property {string | null} [dedicationNote]
  * @property {string | null} [dedicationFrom]
  * @property {string} [status]

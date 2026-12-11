@@ -16,3 +16,4 @@ test-results
 artifacts
 catalog
 samples
+*.generated.ts
