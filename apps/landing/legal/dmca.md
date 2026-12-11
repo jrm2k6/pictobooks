@@ -1,6 +1,6 @@
 # Copyright / DMCA Policy
 
-**Last updated: March 8, 2026**
+**Last updated: December 11, 2026**
 
 ## 1. Introduction
 
@@ -42,7 +42,7 @@ A valid DMCA notice must include the following:
 
 DMCA notices should be sent to:
 
-**Email:** [copyright@pictobook.com](mailto:copyright@pictobook.com)
+**Email:** [support@pictobook.app](mailto:support@pictobook.app)
 
 ---
 
@@ -90,4 +90,4 @@ Updates will be posted on this page with a revised "Last updated" date.
 
 For copyright-related inquiries or notices:
 
-**Email:** [copyright@pictobook.com](mailto:copyright@pictobook.com)
+**Email:** [support@pictobook.app](mailto:support@pictobook.app)

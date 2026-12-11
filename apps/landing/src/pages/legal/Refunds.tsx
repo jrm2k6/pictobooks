@@ -6,7 +6,7 @@ export default function Refunds() {
     <LegalPage
       content={content}
       title="Refund Policy"
-      description="Read the Pictobook refund policy for current waitlist, preorder, and future product purchase terms."
+      description="Read the Pictobook refund policy for printable PDF coloring books, including our parent-friendly 14-day support and refund guarantee."
       path="/legal/refunds"
     />
   );

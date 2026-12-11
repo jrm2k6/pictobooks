@@ -17,9 +17,12 @@ function Router() {
     <Switch>
       <Route path={"/"} component={Home} />
       <Route path={"/legal/privacy-policy"} component={PrivacyPolicy} />
+      <Route path={"/privacy"} component={PrivacyPolicy} />
       <Route path={"/legal/terms-of-service"} component={TermsOfService} />
+      <Route path={"/terms"} component={TermsOfService} />
       <Route path={"/legal/cookies"} component={Cookies} />
       <Route path={"/legal/refunds"} component={Refunds} />
+      <Route path={"/refund"} component={Refunds} />
       <Route path={"/legal/dmca"} component={Dmca} />
       <Route path={"/legal/acceptable-use"} component={AcceptableUse} />
       <Route path={"/404"} component={NotFound} />

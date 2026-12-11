@@ -27,7 +27,7 @@ export default function LegalPage({
         className="fixed top-0 left-0 right-0 z-50 backdrop-blur-md border-b border-[oklch(0.9_0.01_80)/60]"
         style={{ background: "oklch(0.99 0.005 80 / 0.9)" }}
       >
-        <div className="container flex items-center h-16">
+        <div className="container flex items-center justify-between h-16">
           <Link href="/" className="flex items-center gap-2">
             <img
               src={logoImage}
@@ -48,6 +48,12 @@ export default function LegalPage({
               Pictobook
             </span>
           </Link>
+          <a
+            href="https://studio.pictobook.app"
+            className="btn-coral rounded-full px-5 py-2 text-sm font-bold"
+          >
+            Create Your Book
+          </a>
         </div>
       </nav>
 
@@ -150,13 +156,40 @@ export default function LegalPage({
         className="py-8 border-t border-[oklch(0.9_0.01_80)]"
         style={{ background: "oklch(0.99 0.005 80)" }}
       >
-        <div className="container flex justify-center">
-          <p
-            className="text-xs text-[oklch(0.6_0.01_80)]"
-            style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
-          >
-            © 2026 Pictobook. All rights reserved.
-          </p>
+        <div
+          className="container flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[oklch(0.45_0.02_255)]"
+          style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
+        >
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <span>© 2026 Pictobook. All rights reserved.</span>
+            <span aria-hidden="true">·</span>
+            <a
+              href="mailto:support@pictobook.app"
+              className="font-medium hover:text-[oklch(0.65_0.18_30)] transition-colors"
+            >
+              support@pictobook.app
+            </a>
+          </div>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+            <Link
+              href="/legal/privacy-policy"
+              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+            >
+              Privacy Policy
+            </Link>
+            <Link
+              href="/legal/terms-of-service"
+              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+            >
+              Terms of Service
+            </Link>
+            <Link
+              href="/legal/refunds"
+              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+            >
+              Refund Policy
+            </Link>
+          </div>
         </div>
       </footer>
     </div>

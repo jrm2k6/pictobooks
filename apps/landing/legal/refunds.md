@@ -1,93 +1,59 @@
-# Refund and Fulfillment Policy
+# Refund Policy
 
-**Last updated: March 8, 2026**
+**Last updated: December 11, 2026**
 
-## 1. Overview
+## 1. Our Parent-Friendly Promise
 
-This Refund and Fulfillment Policy explains the terms under which purchases made through **Pictobook** ("Pictobook", "we", "our", or "us") may be refunded, replaced, or cancelled.
+We want your personalized coloring book to be a gift your child genuinely loves. Because Pictobook lets you **preview your first 5 coloring pages free** before paying, you can check the look and age-level detail upfront with zero risk.
 
-By purchasing products or services through Pictobook, you agree to the terms described in this policy.
-
----
-
-## 2. Digital Products
-
-Digital products may include downloadable coloring pages, tracing pages, or other digital files generated through the Service.
-
-Because digital products are delivered immediately and cannot be returned, **digital purchases are generally non-refundable once delivered**, except in cases where:
-
-- the file cannot be accessed
-- the file is corrupted
-- the product was not delivered
-
-If you experience issues accessing your digital purchase, please contact us and we will attempt to resolve the issue.
+If something still goes wrong after you purchase your printable PDF, we will make it right — fairly and without hoops to jump through.
 
 ---
 
-## 3. Physical Products
+## 2. What You Are Purchasing
 
-If Pictobook offers printed coloring books or other physical goods, refunds or replacements may be available in the following situations:
-
-- the product arrives **damaged**
-- the product is **defective**
-- the **wrong item** was delivered
-- the product **fails to arrive**
-
-Requests for refunds or replacements must typically be made within **14 days of delivery**.
-
-You may be asked to provide:
-
-- photos of the damaged or incorrect product
-- your order number
-- a description of the issue
+- **Product:** A personalized, print-ready **US Letter (8.5×11") PDF** coloring book (custom cover, personal dedication note, and 5–30 approved coloring pages) delivered immediately for download.
+- **Pricing:** **$4.99** for 5 pages + **$0.75 per extra page** (up to 30 pages = **$23.74**). One-time payment, no subscription.
+- **Printing:** Your PDF is ready to print at home or at any local print shop. Pictobook does not currently ship physical printed books.
 
 ---
 
-## 4. Order Cancellations
+## 3. When You Can Request a Fix or Full Refund
 
-Orders may be cancelled **before production begins**.
+Because digital PDF coloring books are custom-generated and delivered instantly, all sales are digital. However, we happily provide **free page fixes/regenerations or a full refund** within **14 days of purchase** if:
 
-Because many products are generated and printed on demand, cancellations may not be possible once production has started.
-
----
-
-## 5. Shipping
-
-Shipping times are estimates and may vary depending on:
-
-- shipping carriers
-- destination
-- production time
-- external factors outside our control
-
-Pictobook is not responsible for delays caused by shipping providers or customs processing.
+- Your PDF fails to download, is corrupted, or was not delivered after payment
+- One or more coloring pages rendered poorly, missed important details, or did not print cleanly and regenerating did not resolve the issue
+- You experienced a duplicate charge or billing mistake
+- You are otherwise genuinely unhappy with your finished coloring book
 
 ---
 
-## 6. Lost or Stolen Packages
+## 4. How to Request Help or a Refund
 
-If a package is marked as delivered but cannot be located, please contact us.
+Email **[support@pictobook.app](mailto:support@pictobook.app)** within **14 days of your purchase** and include:
 
-We will work with the shipping carrier to investigate the issue. Resolution may vary depending on the circumstances.
+1. The email address used for your order (or your order confirmation/receipt)
+2. A brief note on what went wrong (and whether you'd prefer us to fix/regenerate the pages or issue a refund)
 
----
-
-## 7. Refund Method
-
-Approved refunds will generally be issued using the **original payment method** used during purchase.
-
-Refund processing times may depend on your payment provider.
+We review every request personally and aim to respond within 1–2 business days (and even faster during the holiday season).
 
 ---
 
-## 8. Policy Updates
+## 5. Refund Processing
 
-We may update this policy periodically. Changes will be posted on this page with an updated "Last updated" date.
+Approved refunds are issued back to your **original payment method**. Depending on your bank or card issuer, it typically takes **5–10 business days** for the credit to appear on your statement.
 
 ---
 
-## 9. Contact
+## 6. Policy Updates
 
-For refund requests or order support, please contact:
+We may update this Refund Policy periodically. Any changes will be posted on this page with an updated "Last updated" date.
 
-**Email:** [refunds@pictobook.com](mailto:refunds@pictobook.com)
+---
+
+## 7. Contact
+
+For refund requests, download help, or order support, reach us anytime at:
+
+**Email:** [support@pictobook.app](mailto:support@pictobook.app)
