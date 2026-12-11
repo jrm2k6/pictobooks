@@ -97,7 +97,9 @@ export function BookDetailsPage() {
         </div>
 
         <fieldset className={styles.styleFieldset}>
-          <legend className={styles.label}>Coloring style</legend>
+          <legend className={`${styles.label} ${styles.styleLegend}`}>
+            Coloring style
+          </legend>
           <div className={styles.styleGrid}>
             {STYLE_PACK_OPTIONS.map(option => {
               const selected = form.stylePackVersion === option.version;
