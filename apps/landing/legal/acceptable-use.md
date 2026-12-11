@@ -1,6 +1,6 @@
 # Acceptable Use Policy
 
-**Last updated: March 8, 2026**
+**Last updated: December 11, 2026**
 
 ## 1. Introduction
 
@@ -113,7 +113,7 @@ Actions may include:
 
 If you believe a user has violated this Policy, please contact us with details.
 
-**Email:** [safety@pictobook.com](mailto:safety@pictobook.com)
+**Email:** [support@pictobook.app](mailto:support@pictobook.app)
 
 ---
 
@@ -131,4 +131,4 @@ Continued use of the Service after changes are posted constitutes acceptance of 
 
 For questions regarding this Acceptable Use Policy:
 
-**Email:** [safety@pictobook.com](mailto:safety@pictobook.com)
+**Email:** [support@pictobook.app](mailto:support@pictobook.app)

@@ -1,6 +1,6 @@
 # Cookie Policy
 
-**Last updated: March 8, 2026**
+**Last updated: December 11, 2026**
 
 ## 1. Introduction
 
@@ -117,4 +117,4 @@ Updates will be posted on this page with a revised "Last updated" date.
 
 If you have questions about this Cookie Policy, contact:
 
-**Email:** [privacy@pictobook.com](mailto:privacy@pictobook.com)
+**Email:** [support@pictobook.app](mailto:support@pictobook.app)

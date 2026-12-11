@@ -6,7 +6,7 @@ export default function Cookies() {
     <LegalPage
       content={content}
       title="Cookie Policy"
-      description="See how Pictobook uses cookies and similar technologies across the landing page and waitlist experience."
+      description="See how Pictobook uses cookies and similar technologies across pictobook.app and studio.pictobook.app."
       path="/legal/cookies"
     />
   );
