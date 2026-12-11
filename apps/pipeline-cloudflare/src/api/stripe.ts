@@ -48,7 +48,8 @@ export type StripeWebhookEvent = {
 export class HttpStripeClient implements StripeClient {
   constructor(
     private readonly secretKey: string,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl: typeof fetch = (input, init) =>
+      fetch(input, init),
     private readonly apiBase = "https://api.stripe.com"
   ) {}
 
