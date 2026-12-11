@@ -1,6 +1,8 @@
 import React from "react";
-import { Link } from "@tanstack/react-router";
+import { useMutation } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { AppShell } from "./app-shell.jsx";
+import { useApiClient, UnauthorizedError } from "./api-client.js";
 import { useBooks } from "./hooks/use-books.js";
 import { usePipelineConfig } from "./hooks/use-pipeline-config.js";
 import { hasSavedOrderPhotos, resolveBookDestination } from "./book-resume.js";
@@ -64,8 +66,8 @@ function EmptyState() {
           Your family stories belong on the page.
         </h1>
         <p className={styles.emptyBody}>
-          Choose five to ten photos. We'll turn them into a coloring book your
-          child can make their own.
+          Choose 5–30 photos. We&apos;ll generate your first 5 pages free to
+          preview — then unlock your printable coloring book from $4.99.
         </p>
         <ul className={styles.checkList}>
           <li>A page inspired by every photo</li>
@@ -109,11 +111,35 @@ function formatRunProgress(latestRun) {
 }
 
 function BookCard({ book }) {
+  const api = useApiClient();
+  const navigate = useNavigate();
   const dest = resolveBookDestination(book, {
     hasSavedOrder: hasSavedOrderPhotos(book.latestRun?.runId),
   });
-  const isProcessing = book.latestRun?.status === "running";
+  const isProcessing =
+    dest.isProcessing === true || book.latestRun?.status === "running";
+  const isReadyToDownload = dest.canDownloadPdf === true;
+  const isPreviewReady = dest.statusLabel === "Preview ready";
   const progressCopy = formatRunProgress(book.latestRun);
+
+  const downloadPdf = useMutation({
+    mutationFn: async () => {
+      const targetRunId = dest.search.runId;
+      if (!targetRunId) return;
+      const blob = await api.downloadPrintablePdf(book.bookId, targetRunId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "pictobook.pdf";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    onError: error => {
+      if (error instanceof UnauthorizedError) navigate({ to: "/sign-in" });
+    },
+  });
 
   return (
     <article className={styles.bookCard}>
@@ -153,6 +179,10 @@ function BookCard({ book }) {
               <span className={styles.activeDot} aria-hidden="true" />
               {dest.statusLabel}
             </span>
+          ) : isReadyToDownload ? (
+            <span className={styles.readyPill}>{dest.statusLabel}</span>
+          ) : isPreviewReady ? (
+            <span className={styles.previewPill}>{dest.statusLabel}</span>
           ) : (
             <span className={styles.statusLabel}>{dest.statusLabel}</span>
           )}
@@ -168,9 +198,25 @@ function BookCard({ book }) {
           </p>
         )}
         {progressCopy && <p className={styles.bookCardSub}>{progressCopy}</p>}
+        {downloadPdf.isError &&
+          !(downloadPdf.error instanceof UnauthorizedError) && (
+            <p className={styles.downloadError} role="alert">
+              Couldn&apos;t download PDF. Try again or open the book.
+            </p>
+          )}
       </div>
 
       <div className={styles.bookCardActions}>
+        {isReadyToDownload && (
+          <button
+            type="button"
+            className={styles.downloadBtn}
+            disabled={downloadPdf.isPending}
+            onClick={() => downloadPdf.mutate()}
+          >
+            {downloadPdf.isPending ? "Preparing…" : "Download PDF"}
+          </button>
+        )}
         <Link to={dest.to} search={dest.search} className={styles.openBtn}>
           {dest.actionLabel}
         </Link>

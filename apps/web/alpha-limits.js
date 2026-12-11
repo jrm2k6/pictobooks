@@ -1,14 +1,32 @@
+import {
+  BASE_INCLUDED_PAGES,
+  BASE_PRICE_CENTS,
+  EXTRA_PAGE_CENTS,
+  MAX_BOOK_PAGES,
+} from "./pricing.js";
+
 export const DEFAULT_PIPELINE_CONFIG = Object.freeze({
-  minPhotosPerRun: 5,
-  maxPhotosPerRun: 10,
+  minPhotosPerRun: BASE_INCLUDED_PAGES,
+  maxPhotosPerRun: MAX_BOOK_PAGES,
   maxBooksPerUser: null,
+  previewPageCount: BASE_INCLUDED_PAGES,
+  basePriceCents: BASE_PRICE_CENTS,
+  extraPageCents: EXTRA_PAGE_CENTS,
+  printablePdfEnabled: false,
 });
 
 /**
  * Merge server pipeline config with safe fallback defaults.
  *
- * @param {Partial<{ minPhotosPerRun: number, maxPhotosPerRun: number, maxBooksPerUser: number | null }> | null | undefined} data
- * @returns {{ minPhotosPerRun: number, maxPhotosPerRun: number, maxBooksPerUser: number | null }}
+ * @param {Partial<{
+ *   minPhotosPerRun: number,
+ *   maxPhotosPerRun: number,
+ *   maxBooksPerUser: number | null,
+ *   previewPageCount: number,
+ *   basePriceCents: number,
+ *   extraPageCents: number,
+ *   printablePdfEnabled: boolean,
+ * }> | null | undefined} data
  */
 export function normalizePipelineConfig(data) {
   if (!data || typeof data !== "object") {
@@ -36,14 +54,45 @@ export function normalizePipelineConfig(data) {
       ? data.maxBooksPerUser
       : null;
 
-  return { minPhotosPerRun, maxPhotosPerRun, maxBooksPerUser };
+  const previewPageCount =
+    typeof data.previewPageCount === "number" &&
+    Number.isInteger(data.previewPageCount) &&
+    data.previewPageCount > 0
+      ? data.previewPageCount
+      : DEFAULT_PIPELINE_CONFIG.previewPageCount;
+
+  const basePriceCents =
+    typeof data.basePriceCents === "number" &&
+    Number.isInteger(data.basePriceCents) &&
+    data.basePriceCents >= 0
+      ? data.basePriceCents
+      : DEFAULT_PIPELINE_CONFIG.basePriceCents;
+
+  const extraPageCents =
+    typeof data.extraPageCents === "number" &&
+    Number.isInteger(data.extraPageCents) &&
+    data.extraPageCents >= 0
+      ? data.extraPageCents
+      : DEFAULT_PIPELINE_CONFIG.extraPageCents;
+
+  const printablePdfEnabled = data.printablePdfEnabled === true;
+
+  return {
+    minPhotosPerRun,
+    maxPhotosPerRun,
+    maxBooksPerUser,
+    previewPageCount,
+    basePriceCents,
+    extraPageCents,
+    printablePdfEnabled,
+  };
 }
 
 /**
- * Determine whether the user has reached their active book cap.
- * Cancelled books do not count toward the limit.
+ * Determine whether the user has reached their unpaid book cap.
+ * Cancelled books and paid books do not count toward the limit.
  *
- * @param {Array<{ status?: string }> | null | undefined} books
+ * @param {Array<{ status?: string, order?: { status?: string } | null }> | null | undefined} books
  * @param {number | null | undefined} maxBooksPerUser
  * @returns {boolean}
  */
@@ -58,7 +107,9 @@ export function hasReachedBookLimit(books, maxBooksPerUser) {
   if (!Array.isArray(books)) {
     return false;
   }
-  const activeCount = books.filter(book => book?.status !== "cancelled").length;
+  const activeCount = books.filter(
+    book => book?.status !== "cancelled" && book?.order?.status !== "paid"
+  ).length;
   return activeCount >= maxBooksPerUser;
 }
 

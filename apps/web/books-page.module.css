@@ -339,6 +339,34 @@
   color: var(--color-text-muted);
 }
 
+.previewPill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-navy);
+  background: oklch(from var(--color-gold) l c h / 0.25);
+  border-radius: var(--radius-pill);
+  padding: 3px 9px;
+}
+
+.readyPill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: oklch(0.38 0.12 150);
+  background: oklch(0.92 0.06 150);
+  border-radius: var(--radius-pill);
+  padding: 3px 9px;
+}
+
 .bookCardTitle {
   font-family: var(--font-heading);
   font-size: 17px;
@@ -359,6 +387,42 @@
 
 .bookCardActions {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.downloadBtn {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--color-coral);
+  border: 1.5px solid var(--color-coral);
+  border-radius: var(--radius-md);
+  padding: 8px 14px;
+  cursor: pointer;
+  transition: filter 0.15s;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.downloadError {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: oklch(0.55 0.18 25);
+  margin: 2px 0 0;
 }
 
 .openBtn {

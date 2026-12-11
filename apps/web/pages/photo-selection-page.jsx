@@ -5,6 +5,7 @@ import { useCreateBookRun } from "../hooks/use-create-book-run.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useApiClient } from "../api-client.js";
 import { formatApiError } from "../alpha-limits.js";
+import { calculateBookPriceCents, formatUsd } from "../pricing.js";
 import { sha256Hex } from "../sha256.js";
 import { normalizeStylePackVersion } from "../style-packs.js";
 import styles from "./photo-selection-page.module.css";
@@ -26,8 +27,13 @@ export function PhotoSelectionPage() {
   const navigate = useNavigate();
   const api = useApiClient();
   const { mutateAsync: createBookRun } = useCreateBookRun();
-  const { minPhotosPerRun: minPhotos, maxPhotosPerRun: maxPhotos } =
-    usePipelineConfig();
+  const {
+    minPhotosPerRun: minPhotos,
+    maxPhotosPerRun: maxPhotos,
+    previewPageCount,
+    basePriceCents,
+    extraPageCents,
+  } = usePipelineConfig();
 
   // Each photo: { file: File, preview: string, name: string }
   const [photos, setPhotos] = useState([]);
@@ -129,6 +135,13 @@ export function PhotoSelectionPage() {
   }
 
   const isUploading = uploadStatus === "uploading";
+  const fullBookPriceCents = calculateBookPriceCents(photos.length, {
+    baseIncludedPages: previewPageCount,
+    basePriceCents,
+    extraPageCents,
+  });
+  const basePriceLabel = formatUsd(basePriceCents);
+  const fullBookPriceLabel = formatUsd(fullBookPriceCents);
 
   return (
     <WizardShell step={2}>
@@ -191,11 +204,27 @@ export function PhotoSelectionPage() {
       )}
 
       <div className={styles.countLine} aria-live="polite">
-        <span>
+        <span className={styles.pricingSummary}>
           <strong>
             {photos.length} photo{photos.length !== 1 ? "s" : ""} selected
           </strong>
-          {" · "}at least {minPhotos}, up to {maxPhotos} photos
+          {photos.length < minPhotos ? (
+            <>
+              {" · "}at least {minPhotos}, up to {maxPhotos} photos
+              {" · "}first {previewPageCount} preview free
+            </>
+          ) : photos.length <= previewPageCount ? (
+            <>
+              {" · "}Free to preview{" · "}
+              {basePriceLabel} to unlock PDF
+            </>
+          ) : (
+            <>
+              {" · "}First {previewPageCount} preview free{" · "}Full book{" "}
+              <strong>{fullBookPriceLabel}</strong> (or {basePriceLabel} for{" "}
+              {previewPageCount} pages)
+            </>
+          )}
         </span>
         <span className={styles.privacy}>All photos stay private</span>
       </div>

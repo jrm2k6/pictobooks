@@ -4,6 +4,7 @@ import { WizardShell } from "./wizard-shell.jsx";
 import { useCreateBook } from "../hooks/use-create-book.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { formatApiError } from "../alpha-limits.js";
+import { formatUsd } from "../pricing.js";
 import {
   DEFAULT_STYLE_PACK_VERSION,
   STYLE_PACK_OPTIONS,
@@ -18,8 +19,13 @@ import styles from "./book-details-page.module.css";
 export function BookDetailsPage() {
   const navigate = useNavigate();
   const { mutateAsync: createBook, isPending, error } = useCreateBook();
-  const { minPhotosPerRun: minPhotos, maxPhotosPerRun: maxPhotos } =
-    usePipelineConfig();
+  const {
+    minPhotosPerRun: minPhotos,
+    maxPhotosPerRun: maxPhotos,
+    previewPageCount,
+    basePriceCents,
+    extraPageCents,
+  } = usePipelineConfig();
 
   const [form, setForm] = useState({
     childName: "",
@@ -151,8 +157,10 @@ export function BookDetailsPage() {
 
         <div className={styles.footer}>
           <span className={styles.footerNote}>
-            Next, choose {minPhotos}–{maxPhotos} photos. You can review every
-            page before ordering.
+            Choose {minPhotos}–{maxPhotos} photos. We&apos;ll generate your
+            first {previewPageCount} pages free to preview — then unlock from{" "}
+            {formatUsd(basePriceCents)} (+ {formatUsd(extraPageCents)}/extra
+            page).
           </span>
           <button type="submit" className={styles.ctaBtn} disabled={isPending}>
             {isPending ? "Creating…" : "Choose photos →"}

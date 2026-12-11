@@ -89,6 +89,7 @@ describe("resolveBookDestination", () => {
       search: { bookId: "book-3", runId: "run-123" },
       actionLabel: "View progress →",
       statusLabel: "In progress",
+      isProcessing: true,
     });
   });
 
@@ -114,15 +115,15 @@ describe("resolveBookDestination", () => {
   );
 
   it.each(["completed", "partially_completed"])(
-    "routes a %s run with complete review to book preview",
+    "routes an unpaid %s run with complete review to book preview with Preview ready status",
     status => {
       const book = {
         bookId: "book-5",
         latestRun: makeRun({
           status,
           reviewComplete: true,
-          readyPageCount: 6,
-          humanApprovedPageCount: 6,
+          readyPageCount: 5,
+          humanApprovedPageCount: 5,
         }),
       };
 
@@ -130,10 +131,102 @@ describe("resolveBookDestination", () => {
         to: "/books/new/preview",
         search: { bookId: "book-5", runId: "run-123" },
         actionLabel: "Open preview →",
-        statusLabel: "Ready to print",
+        statusLabel: "Preview ready",
       });
     }
   );
+
+  it("routes a paid book with complete review to preview with Ready to download status", () => {
+    const book = {
+      bookId: "book-5-paid",
+      order: {
+        orderId: "ord-1",
+        mode: "preview_only",
+        status: "paid",
+        paidPageCount: 5,
+        totalCents: 499,
+        currency: "usd",
+        remainderRunId: null,
+        paidAt: "2026-12-11T19:00:00Z",
+      },
+      latestRun: makeRun({
+        status: "completed",
+        reviewComplete: true,
+        readyPageCount: 5,
+        humanApprovedPageCount: 5,
+      }),
+    };
+
+    expect(resolveBookDestination(book)).toEqual({
+      to: "/books/new/preview",
+      search: { bookId: "book-5-paid", runId: "run-123" },
+      actionLabel: "Open book →",
+      statusLabel: "Ready to download",
+      canDownloadPdf: true,
+    });
+  });
+
+  it("routes a paid full_book with active remainder run to processing", () => {
+    const book = {
+      bookId: "book-5-rem",
+      order: {
+        orderId: "ord-2",
+        mode: "full_book",
+        status: "paid",
+        paidPageCount: 12,
+        totalCents: 1024,
+        currency: "usd",
+        remainderRunId: "run-rem-456",
+        remainderRunStatus: "running",
+        paidAt: "2026-12-11T19:00:00Z",
+      },
+      latestRun: makeRun({
+        status: "completed",
+        reviewComplete: true,
+        readyPageCount: 5,
+        humanApprovedPageCount: 5,
+      }),
+    };
+
+    expect(resolveBookDestination(book)).toEqual({
+      to: "/books/new/creating",
+      search: { bookId: "book-5-rem", runId: "run-rem-456" },
+      actionLabel: "View progress →",
+      statusLabel: "Generating remaining pages",
+      isProcessing: true,
+    });
+  });
+
+  it("routes a paid full_book with unapproved remainder pages to page review", () => {
+    const book = {
+      bookId: "book-5-rem-review",
+      order: {
+        orderId: "ord-3",
+        mode: "full_book",
+        status: "paid",
+        paidPageCount: 12,
+        totalCents: 1024,
+        currency: "usd",
+        remainderRunId: "run-rem-789",
+        paidAt: "2026-12-11T19:00:00Z",
+      },
+      latestRun: makeRun({
+        status: "completed",
+        reviewComplete: false,
+        totalPageCount: 12,
+        includedPageCount: 12,
+        readyPageCount: 12,
+        humanApprovedPageCount: 5,
+      }),
+    };
+
+    expect(resolveBookDestination(book)).toEqual({
+      to: "/books/new/pages",
+      search: { bookId: "book-5-rem-review", runId: "run-123" },
+      actionLabel: "Review pages →",
+      statusLabel: "Ready to review",
+    });
+  });
 
   it("routes a failed run to the processing status page", () => {
     const book = {

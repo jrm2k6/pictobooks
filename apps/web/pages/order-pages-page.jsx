@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useApiClient } from "../api-client.js";
+import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import styles from "./order-pages-page.module.css";
 
 /**
@@ -16,6 +17,7 @@ export function OrderPagesPage() {
   const navigate = useNavigate();
   const api = useApiClient();
   const queryClient = useQueryClient();
+  const { previewPageCount } = usePipelineConfig();
 
   // Load photo metadata stored by PhotoSelectionPage
   const [photos, setPhotos] = useState(() => {
@@ -76,55 +78,100 @@ export function OrderPagesPage() {
     navigate({ to: "/books/new/creating", search: { bookId, runId } });
   }
 
+  const hasQueuedRemainder = photos.length > previewPageCount;
+  const queuedRemainderCount = Math.max(0, photos.length - previewPageCount);
+  const ctaLabel = isPending
+    ? "Starting…"
+    : hasQueuedRemainder
+      ? `Generate ${previewPageCount}-page preview`
+      : `Generate ${photos.length || previewPageCount}-page book`;
+
   return (
     <WizardShell step={3}>
       <header className={styles.header}>
         <span className={styles.eyebrow}>Before we start</span>
         <h1 className={styles.heading}>Put the moments in order.</h1>
         <p className={styles.lead}>
-          Choose the sequence for your book. Use the arrows to move a moment;
-          you can still rearrange pages later.
+          {hasQueuedRemainder
+            ? `Put your ${previewPageCount} favourite photos first — we'll generate those ${previewPageCount} pages free to preview, and save the rest until you unlock.`
+            : "Choose the sequence for your book. Use the arrows to move a moment; you can still rearrange pages later."}
         </p>
       </header>
 
       {photos.length > 0 ? (
         <ol className={styles.list} aria-label="Book page order">
-          {photos.map((photo, index) => (
-            <li key={photo.photoId} className={styles.item}>
-              <span className={styles.pageNum} aria-label={`Page ${index + 1}`}>
-                {String(index + 1).padStart(2, "0")}
-              </span>
-              {photo.preview ? (
-                <img src={photo.preview} alt="" className={styles.thumb} />
-              ) : (
-                <div className={styles.thumbPlaceholder} aria-hidden="true" />
-              )}
-              <span className={styles.photoName}>
-                <strong>{photo.name ?? `Photo ${index + 1}`}</strong>
-                <small>Page {String(index + 1).padStart(2, "0")}</small>
-              </span>
-              <span className={styles.actions}>
-                <button
-                  type="button"
-                  className={styles.arrowBtn}
-                  aria-label={`Move ${photo.name ?? `page ${index + 1}`} up`}
-                  disabled={index === 0 || isPending}
-                  onClick={() => movePhoto(index, index - 1)}
+          {photos.map((photo, index) => {
+            const isFreePreview = index < previewPageCount;
+            const showDivider =
+              hasQueuedRemainder && index === previewPageCount;
+            return (
+              <React.Fragment key={photo.photoId}>
+                {showDivider && (
+                  <li className={styles.sectionDivider} aria-hidden="false">
+                    <span className={styles.dividerLabel}>
+                      Generated after unlock ({queuedRemainderCount}{" "}
+                      {queuedRemainderCount === 1 ? "photo" : "photos"})
+                    </span>
+                  </li>
+                )}
+                <li
+                  className={`${styles.item} ${!isFreePreview ? styles.itemQueued : ""}`}
                 >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className={styles.arrowBtn}
-                  aria-label={`Move ${photo.name ?? `page ${index + 1}`} down`}
-                  disabled={index === photos.length - 1 || isPending}
-                  onClick={() => movePhoto(index, index + 1)}
-                >
-                  ↓
-                </button>
-              </span>
-            </li>
-          ))}
+                  <span
+                    className={styles.pageNum}
+                    aria-label={`Page ${index + 1}`}
+                  >
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  {photo.preview ? (
+                    <img src={photo.preview} alt="" className={styles.thumb} />
+                  ) : (
+                    <div
+                      className={styles.thumbPlaceholder}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className={styles.photoName}>
+                    <strong>{photo.name ?? `Photo ${index + 1}`}</strong>
+                    <span className={styles.photoMeta}>
+                      <small>Page {String(index + 1).padStart(2, "0")}</small>
+                      <span
+                        className={
+                          isFreePreview
+                            ? styles.previewBadge
+                            : styles.queuedBadge
+                        }
+                      >
+                        {isFreePreview
+                          ? "Free preview"
+                          : "Generated after unlock"}
+                      </span>
+                    </span>
+                  </span>
+                  <span className={styles.actions}>
+                    <button
+                      type="button"
+                      className={styles.arrowBtn}
+                      aria-label={`Move ${photo.name ?? `page ${index + 1}`} up`}
+                      disabled={index === 0 || isPending}
+                      onClick={() => movePhoto(index, index - 1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.arrowBtn}
+                      aria-label={`Move ${photo.name ?? `page ${index + 1}`} down`}
+                      disabled={index === photos.length - 1 || isPending}
+                      onClick={() => movePhoto(index, index + 1)}
+                    >
+                      ↓
+                    </button>
+                  </span>
+                </li>
+              </React.Fragment>
+            );
+          })}
         </ol>
       ) : (
         <p className={styles.noPhotos}>
@@ -138,12 +185,28 @@ export function OrderPagesPage() {
           i
         </span>
         <span>
-          Your book will have{" "}
-          <strong>
-            {photos.length} {photos.length === 1 ? "page" : "pages"} plus a
-            personalised cover.
-          </strong>{" "}
-          You can review each one before ordering.
+          {hasQueuedRemainder ? (
+            <>
+              We&apos;ll generate your first{" "}
+              <strong>{previewPageCount} pages free to preview</strong> right
+              now. Your remaining{" "}
+              <strong>
+                {queuedRemainderCount}{" "}
+                {queuedRemainderCount === 1 ? "photo" : "photos"}
+              </strong>{" "}
+              stay saved and generate automatically once you unlock the full{" "}
+              {photos.length}-page book.
+            </>
+          ) : (
+            <>
+              Your book will have{" "}
+              <strong>
+                {photos.length} {photos.length === 1 ? "page" : "pages"} plus a
+                personalised cover.
+              </strong>{" "}
+              You can review each one before unlocking your PDF.
+            </>
+          )}
         </span>
       </div>
 
@@ -155,8 +218,8 @@ export function OrderPagesPage() {
 
       <div className={styles.footer}>
         <span className={styles.footerNote}>
-          Generation usually takes a few minutes. We'll let you know when it's
-          ready.
+          Generation usually takes a few minutes. We&apos;ll let you know when
+          it&apos;s ready.
         </span>
         <button
           type="button"
@@ -164,7 +227,7 @@ export function OrderPagesPage() {
           disabled={photos.length === 0 || isPending}
           onClick={handleMakePages}
         >
-          {isPending ? "Starting…" : "Make the pages →"}
+          {ctaLabel}
         </button>
       </div>
     </WizardShell>

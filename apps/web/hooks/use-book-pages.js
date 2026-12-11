@@ -30,6 +30,8 @@ export function useBookPages(bookId, primaryRunId) {
           ...reconcilePageSlots({ primaryRun, otherRuns }),
           book: primaryRun.book ?? null,
           printablePdfEnabled: primaryRun.printablePdfEnabled === true,
+          queuedPhotoCount: primaryRun.queuedPhotoCount ?? 0,
+          order: primaryRun.order ?? null,
         };
       } catch (err) {
         if (err instanceof UnauthorizedError) {
@@ -65,9 +67,12 @@ export function useBookPages(bookId, primaryRunId) {
     book: query.data?.book ?? null,
     slots: query.data?.slots ?? [],
     printablePdfEnabled: query.data?.printablePdfEnabled ?? false,
+    queuedPhotoCount: query.data?.queuedPhotoCount ?? 0,
+    order: query.data?.order ?? null,
     regenerationsUsed: query.data?.regenerationsUsed ?? 0,
     replacementsUsed: query.data?.replacementsUsed ?? 0,
     isLoading: query.isLoading,
     isError: query.isError,
+    refetch: query.refetch,
   };
 }

@@ -27,13 +27,20 @@ export function ProcessingPage() {
 
   const { data: run, isError, error } = useBookRun(bookId, runId);
 
-  // Redirect when the run reaches a terminal state
+  // Redirect when the run reaches a terminal state.
+  // For remainder (page_addition) runs, return to the primary run's review view
+  // so already-approved preview pages (1..5) and newly generated pages (6..N)
+  // appear together.
   useEffect(() => {
     if (!run) return;
     if (TERMINAL_COMPLETE.has(run.status)) {
-      navigate({ to: "/books/new/pages", search: { bookId, runId } });
+      const reviewRunId = run.parentRunId ?? runId;
+      navigate({
+        to: "/books/new/pages",
+        search: { bookId, runId: reviewRunId },
+      });
     }
-  }, [run?.status]);
+  }, [run?.status, run?.parentRunId, bookId, runId, navigate]);
 
   const {
     totalPages,
@@ -46,6 +53,27 @@ export function ProcessingPage() {
   const progressPercent = Math.round(weightedProgress * 100);
   const isFailed = run ? TERMINAL_FAILED.has(run.status) : false;
 
+  const isRemainderRun =
+    run?.runKind === "page_addition" ||
+    (run?.order?.status === "paid" &&
+      run?.order?.mode === "full_book" &&
+      Boolean(run?.order?.remainderRunId) &&
+      run?.order?.remainderRunId === runId);
+  const queuedPhotoCount = run?.queuedPhotoCount ?? 0;
+  const isPreviewWithQueued = !isRemainderRun && queuedPhotoCount > 0;
+
+  const headingCopy = isRemainderRun
+    ? "Creating your remaining pages…"
+    : isPreviewWithQueued
+      ? "Creating your 5-page free preview…"
+      : "Your pages are taking shape.";
+
+  const leadCopy = isRemainderRun
+    ? "We're turning the rest of your photos into coloring pages. Your approved preview pages are already saved."
+    : isPreviewWithQueued
+      ? `We're creating your first 5 pages free to preview. Your other ${queuedPhotoCount} ${queuedPhotoCount === 1 ? "photo is" : "photos are"} safely saved until you unlock.`
+      : "We're turning each photo into a page. You can leave this screen and come back at any time.";
+
   const footerCopy =
     attentionCount > 0
       ? "We’ll take you to review as soon as all pages finish — you can swap any flagged photos there."
@@ -54,12 +82,15 @@ export function ProcessingPage() {
   return (
     <WizardShell step={4}>
       <header className={styles.header}>
-        <span className={styles.eyebrow}>Creating your book</span>
-        <h1 className={styles.heading}>Your pages are taking shape.</h1>
-        <p className={styles.lead}>
-          We're turning each photo into a page. You can leave this screen and
-          come back at any time.
-        </p>
+        <span className={styles.eyebrow}>
+          {isRemainderRun
+            ? "Finishing your full book"
+            : isPreviewWithQueued
+              ? "Creating your free preview"
+              : "Creating your book"}
+        </span>
+        <h1 className={styles.heading}>{headingCopy}</h1>
+        <p className={styles.lead}>{leadCopy}</p>
       </header>
 
       {isFailed || isError ? (

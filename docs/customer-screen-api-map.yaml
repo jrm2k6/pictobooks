@@ -87,6 +87,16 @@ operationStatus:
     worker: implemented
     reactClient: disconnected
     details: Local prototype catalog only; entries are unavailable and have zero illustrative prices.
+  createCheckoutSession:
+    worker: implemented
+    reactClient: connected
+    hook: useCreateCheckout (apps/web/hooks/use-create-checkout.js)
+    details: Creates a Stripe Checkout session for preview_only ($4.99) or full_book ($4.99 + $0.75/extra page) and returns checkoutUrl.
+  listBookOrders:
+    worker: implemented
+    reactClient: connected
+    hook: useBookOrders (apps/web/hooks/use-book-orders.js)
+    details: Lists orders for a book; polled every 1.5 s on BookPreviewPage while confirming Stripe payment after ?checkout=success.
   createOrder:
     worker: planned
     reactClient: disconnected
@@ -139,6 +149,7 @@ integrationRules:
     books: [books]
     bookRuns: [book-runs, bookId]
     bookRun: [book-run, bookId, runId]
+    bookOrders: [book-orders, bookId]
     editions: [editions]
     order: [order, orderId]
     adminBookCosts: [admin, book-costs]
@@ -153,6 +164,7 @@ integrationRules:
     startBookRun: [[books], [book-run, bookId, runId]]
     reviewCandidate: [[books], [book-run, bookId, runId]]
     regeneratePage: [[books], [book-runs, bookId], [book-run, bookId, runId]]
+    createCheckoutSession: [[books], [book-orders, bookId]]
     createOrder: [[books], [order, orderId]]
     addAdminAlphaInvite: [[admin, alpha-invites]]
     removeAdminAlphaInvite: [[admin, alpha-invites]]
@@ -183,6 +195,9 @@ screens:
       - event: Open an earlier book
         operationId: getBookRun
         nextScreen: preview
+      - event: Download PDF
+        operationId: downloadPrintablePdf
+        note: Shown directly on paid, fully approved book cards on the bookshelf.
       - event: View order status
         operationId: getOrder
         nextScreen: complete
@@ -375,18 +390,21 @@ screens:
       - operationId: getArtifactAccess
         hook: useArtifactAccess
         when: Request a short-lived, authenticated image URL for each spread page's approved candidate.
+      - operationId: listBookOrders
+        hook: useBookOrders
+        when: Polled every 1.5 s after returning from Stripe (?checkout=success) until order.status becomes paid.
     actions:
       - event: Save cover & note
         operationId: updateBook
         mutationHook: useUpdateBook
-        note: Saves title, childName, coverPageId, dedicationNote, and dedicationFrom via PATCH /v1/books/{bookId}. Also invoked automatically before downloadPrintablePdf if there are unsaved changes.
+        note: Saves title, childName, coverPageId, dedicationNote, and dedicationFrom via PATCH /v1/books/{bookId}. Also invoked automatically before checkout or downloadPrintablePdf if there are unsaved changes.
+      - event: Unlock printable PDF (preview_only or full_book)
+        operationId: createCheckoutSession
+        mutationHook: useCreateCheckout
+        note: Saves dirty cover/dedication first, creates a Stripe Checkout session via POST /v1/books/{bookId}/checkout, and redirects to checkoutUrl.
       - event: Download printable PDF
         operationId: downloadPrintablePdf
-        note: Available when the primary run enables alpha downloads and every current page is explicitly approved. Includes composed Front Cover, interior pages, and Back / Dedication Note page.
-      - event: Choose an edition
-        operationId: none
-        note: The button remains a placeholder in environments with alpha downloading disabled.
-        nextScreen: edition
+        note: Available when the book has a paid order (or printablePdfEnabled override is active) and every included page is explicitly approved. Includes composed Front Cover, interior pages, and Back / Dedication Note page.
       - event: Back to page review
         operationId: getBookRun
         nextScreen: review

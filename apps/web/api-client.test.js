@@ -272,3 +272,97 @@ describe("admin book limits API client", () => {
     );
   });
 });
+
+describe("checkout and orders API client", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("VITE_API_BASE_URL", undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+    getToken.mockReset().mockResolvedValue("clerk-token");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("posts POST /v1/books/:bookId/checkout with idempotency key", async () => {
+    const { useApiClient } = await import("./api-client.js");
+    const body = {
+      runId: "run-1",
+      mode: "full_book",
+      successUrl:
+        "https://app.pictobook.app/books/new/preview?checkout=success",
+      cancelUrl:
+        "https://app.pictobook.app/books/new/preview?checkout=cancelled",
+    };
+    const payload = {
+      orderId: "ord-1",
+      checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_123",
+      mode: "full_book",
+      paidPageCount: 12,
+      totalCents: 1024,
+      currency: "usd",
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await expect(
+      useApiClient().createCheckoutSession("book-1", body)
+    ).resolves.toEqual(payload);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/checkout",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          Authorization: "Bearer clerk-token",
+          "Content-Type": "application/json",
+          "Idempotency-Key": expect.any(String),
+        }),
+        body: JSON.stringify(body),
+      })
+    );
+  });
+
+  it("fetches GET /v1/books/:bookId/orders", async () => {
+    const { useApiClient } = await import("./api-client.js");
+    const payload = {
+      orders: [
+        {
+          orderId: "ord-1",
+          mode: "preview_only",
+          status: "paid",
+          paidPageCount: 5,
+          totalCents: 499,
+          currency: "usd",
+          remainderRunId: null,
+          paidAt: "2026-12-11T19:00:00Z",
+        },
+      ],
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await expect(useApiClient().listBookOrders("book-1")).resolves.toEqual(
+      payload
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/orders",
+      expect.objectContaining({
+        method: "GET",
+        headers: { Authorization: "Bearer clerk-token" },
+      })
+    );
+  });
+});

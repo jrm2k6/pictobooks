@@ -85,6 +85,14 @@ export function AppShell({ children }) {
         <UserMenu />
       </header>
       <main className={styles.main}>{children}</main>
+      <footer className={styles.footer}>
+        <span>
+          Need help?{" "}
+          <a href="mailto:support@pictobook.app" className={styles.supportLink}>
+            support@pictobook.app
+          </a>
+        </span>
+      </footer>
     </div>
   );
 }
