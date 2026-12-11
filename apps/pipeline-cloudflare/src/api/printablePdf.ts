@@ -18,8 +18,8 @@ import {
   mockPageDrawing,
 } from "../book-run/mockPageDrawing.js";
 
-const MAX_PAGES = 24;
-const MAX_BYTES = 16 * 1024 * 1024;
+const MAX_PAGES = 30;
+const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_PIXELS = 12_000_000;
 const PRINT_MARGIN_PT = 36;
 const DEFAULT_BOOK_TITLE = "My Coloring Book";
@@ -762,13 +762,18 @@ function embedPng(pdf: PDFDocument, bytes: Uint8Array): EmbeddedPng {
 
   const width = view.getUint32(16);
   const height = view.getUint32(20);
-  const colors = bytes[25] === 0 ? 1 : bytes[25] === 2 ? 3 : 0;
+  const bitDepth = bytes[24];
+  const colorType = bytes[25];
+  const colors = colorType === 0 ? 1 : colorType === 2 ? 3 : 0;
+  const validBitDepth =
+    (colorType === 0 && (bitDepth === 1 || bitDepth === 8)) ||
+    (colorType === 2 && bitDepth === 8);
   if (
     !width ||
     !height ||
     width * height > MAX_PIXELS ||
     !colors ||
-    bytes[24] !== 8 ||
+    !validBitDepth ||
     bytes[26] !== 0 ||
     bytes[27] !== 0 ||
     bytes[28] !== 0
@@ -810,14 +815,14 @@ function embedPng(pdf: PDFDocument, bytes: Uint8Array): EmbeddedPng {
       Subtype: "Image",
       Width: width,
       Height: height,
-      BitsPerComponent: 8,
+      BitsPerComponent: bitDepth,
       ColorSpace: colors === 1 ? "DeviceGray" : "DeviceRGB",
       Filter: "FlateDecode",
       DecodeParms: {
         Predictor: 15,
         Columns: width,
         Colors: colors,
-        BitsPerComponent: 8,
+        BitsPerComponent: bitDepth,
       },
     })
   );

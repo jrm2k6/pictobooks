@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { deflateSync } from "node:zlib";
 import sharp from "sharp";
 import {
   NORMALIZE_SCHEMA_VERSION,
@@ -79,13 +80,19 @@ export const runCleanupOperation = async (
     );
   }
 
-  const { data, info } = await sharp(input.body, { failOn: "none" })
+  const { data: rawPixels, info } = await sharp(input.body, { failOn: "none" })
     .rotate()
     .flatten({ background: "#ffffff" })
     .grayscale()
     .threshold(220)
-    .png()
+    .raw()
     .toBuffer({ resolveWithObject: true });
+  const data = encode1BitGrayPng(
+    rawPixels,
+    info.width,
+    info.height,
+    info.channels
+  );
   const outputSha256 = sha256Hex(data);
   const metadata = {
     operationid: request.operationId,
@@ -278,3 +285,79 @@ const isPositiveInteger = (value: string | undefined): boolean =>
 
 const sha256Hex = (body: Uint8Array): string =>
   createHash("sha256").update(body).digest("hex");
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+const crc32 = (bytes: Uint8Array): number => {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    c = CRC32_TABLE[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+const makePngChunk = (type: string, data: Uint8Array): Buffer => {
+  const chunk = Buffer.allocUnsafe(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  chunk.write(type, 4, 4, "ascii");
+  chunk.set(data, 8);
+  const checksum = crc32(chunk.subarray(4, 8 + data.length));
+  chunk.writeUInt32BE(checksum, 8 + data.length);
+  return chunk;
+};
+
+/**
+ * Encodes raw thresholded grayscale pixels ({0, 255}) into a lossless 1-bit
+ * DeviceGray PNG (colorType=0, bitDepth=1, filter=None, zlib level 9).
+ */
+export const encode1BitGrayPng = (
+  rawPixels: Uint8Array,
+  width: number,
+  height: number,
+  channels = 1
+): Buffer => {
+  const rowBytes = Math.ceil(width / 8);
+  const scanlineBytes = 1 + rowBytes;
+  const scanlines = Buffer.alloc(height * scanlineBytes);
+
+  for (let y = 0; y < height; y += 1) {
+    const outRow = y * scanlineBytes;
+    scanlines[outRow] = 0; // PNG filter type 0 (None)
+    const inRow = y * width * channels;
+    for (let x = 0; x < width; x += 1) {
+      if ((rawPixels[inRow + x * channels] ?? 0) >= 128) {
+        scanlines[outRow + 1 + (x >> 3)]! |= 1 << (7 - (x & 7));
+      }
+    }
+  }
+
+  const ihdr = Buffer.allocUnsafe(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 1; // bitDepth = 1
+  ihdr[9] = 0; // colorType = 0 (DeviceGray)
+  ihdr[10] = 0; // compressionMethod = 0
+  ihdr[11] = 0; // filterMethod = 0
+  ihdr[12] = 0; // interlaceMethod = 0
+
+  const compressed = deflateSync(scanlines, { level: 9 });
+
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("IDAT", compressed),
+    makePngChunk("IEND", Buffer.alloc(0)),
+  ]);
+};
