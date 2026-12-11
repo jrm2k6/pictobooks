@@ -32,10 +32,14 @@ export function hasSavedOrderPhotos(runId) {
  *   search: Record<string, string>,
  *   actionLabel: string,
  *   statusLabel: string,
+ *   canDownloadPdf?: boolean,
+ *   isProcessing?: boolean,
  * }}
  */
 export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
-  const { bookId, latestRun } = book;
+  const { bookId, latestRun, order } = book;
+  const isPaid = order?.status === "paid";
+  const isPaidFullBook = isPaid && order?.mode === "full_book";
 
   if (!latestRun) {
     return {
@@ -47,6 +51,26 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
   }
 
   const { runId, status, uploadExpired, reviewComplete } = latestRun;
+  const primaryRunId = latestRun.parentRunId ?? runId;
+
+  // Paid full_book with an active remainder run still generating
+  const remainderRunStatus = order?.remainderRunStatus ?? null;
+  const isRemainderRunning =
+    isPaidFullBook &&
+    Boolean(order?.remainderRunId) &&
+    (status === "running" ||
+      remainderRunStatus === "running" ||
+      remainderRunStatus === "created");
+
+  if (isRemainderRunning) {
+    return {
+      to: "/books/new/creating",
+      search: { bookId, runId: order.remainderRunId },
+      actionLabel: "View progress →",
+      statusLabel: "Generating remaining pages",
+      isProcessing: true,
+    };
+  }
 
   if (status === "created") {
     if (!uploadExpired && hasSavedOrder) {
@@ -70,22 +94,34 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
       to: "/books/new/creating",
       search: { bookId, runId },
       actionLabel: "View progress →",
-      statusLabel: "In progress",
+      statusLabel: isPaidFullBook
+        ? "Generating remaining pages"
+        : "In progress",
+      isProcessing: true,
     };
   }
 
   if (status === "completed" || status === "partially_completed") {
     if (reviewComplete) {
+      if (isPaid) {
+        return {
+          to: "/books/new/preview",
+          search: { bookId, runId: primaryRunId },
+          actionLabel: "Open book →",
+          statusLabel: "Ready to download",
+          canDownloadPdf: true,
+        };
+      }
       return {
         to: "/books/new/preview",
-        search: { bookId, runId },
+        search: { bookId, runId: primaryRunId },
         actionLabel: "Open preview →",
-        statusLabel: "Ready to print",
+        statusLabel: "Preview ready",
       };
     }
     return {
       to: "/books/new/pages",
-      search: { bookId, runId },
+      search: { bookId, runId: primaryRunId },
       actionLabel: "Review pages →",
       statusLabel: "Ready to review",
     };

@@ -155,14 +155,25 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   font-family: var(--font-body);
   font-size: 13px;
   color: var(--color-text-secondary);
 }
 
+.pricingSummary {
+  line-height: 1.45;
+}
+
 .privacy {
   font-size: 12px;
   color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 /* ── Error & footer ───────────────────────────────────────────────────── */

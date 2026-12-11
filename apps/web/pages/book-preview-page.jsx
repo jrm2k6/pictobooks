@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useApiClient, UnauthorizedError } from "../api-client.js";
 import {
@@ -8,8 +8,12 @@ import {
 } from "../hooks/reconcile-page-slots.js";
 import { AppShell } from "../app-shell.jsx";
 import { useBookPages } from "../hooks/use-book-pages.js";
+import { useBookOrders } from "../hooks/use-book-orders.js";
+import { useCreateCheckout } from "../hooks/use-create-checkout.js";
+import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useUpdateBook } from "../hooks/use-update-book.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
+import { calculateBookPriceCents, formatUsd } from "../pricing.js";
 import {
   BOOK_TEXT_LIMITS,
   DEFAULT_COVER_TITLE,
@@ -19,6 +23,9 @@ import {
   resolveCoverSlot,
 } from "./book-cover-note.js";
 import styles from "./book-preview-page.module.css";
+
+const CHECKOUT_POLL_INTERVAL_MS = 1500;
+const CHECKOUT_POLL_TIMEOUT_MS = 30_000;
 
 /**
  * The candidate a slot's current page should display. By the time a
@@ -36,21 +43,37 @@ function displayCandidate(page) {
 
 /** A single-sided print preview, using the included pages in book order. */
 export function BookPreviewPage() {
-  const { bookId, runId } = useSearch({ strict: false });
+  const { bookId, runId, checkout, orderId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const api = useApiClient();
+  const queryClient = useQueryClient();
   const {
     book,
     slots: allSlots,
     printablePdfEnabled,
+    queuedPhotoCount,
+    order,
     isLoading,
     isError,
+    refetch: refetchBookPages,
   } = useBookPages(bookId, runId);
+  const {
+    previewPageCount,
+    basePriceCents,
+    extraPageCents,
+    printablePdfEnabled: configPdfEnabled,
+  } = usePipelineConfig();
   const updateBook = useUpdateBook(bookId);
+  const createCheckout = useCreateCheckout(bookId);
 
   const [form, setForm] = useState(() => initialBookForm(book));
   const [hydratedBookId, setHydratedBookId] = useState(null);
   const [justSaved, setJustSaved] = useState(false);
+  const [pendingCheckoutMode, setPendingCheckoutMode] = useState(null);
+  const [checkoutError, setCheckoutError] = useState(null);
+  const [dismissedCancel, setDismissedCancel] = useState(false);
+  const [pollTimedOut, setPollTimedOut] = useState(false);
+  const [pollAttempt, setPollAttempt] = useState(0);
 
   useEffect(() => {
     if (!book || hydratedBookId === book.bookId) return;
@@ -58,9 +81,80 @@ export function BookPreviewPage() {
     setHydratedBookId(book.bookId);
   }, [book, hydratedBookId]);
 
+  const isReturningFromSuccess = checkout === "success";
+  const isReturningFromCancel = checkout === "cancelled" && !dismissedCancel;
+
+  const ordersQuery = useBookOrders(bookId, {
+    enabled: isReturningFromSuccess && order?.status !== "paid",
+    refetchInterval: query => {
+      if (!isReturningFromSuccess || pollTimedOut) return false;
+      const list = query.state.data ?? [];
+      const matched = findPaidOrder(list, orderId);
+      return matched ? false : CHECKOUT_POLL_INTERVAL_MS;
+    },
+  });
+
+  const polledPaidOrder = findPaidOrder(ordersQuery.data ?? [], orderId);
+  const paidOrder =
+    order?.status === "paid" ? order : (polledPaidOrder ?? null);
+  const isPaid = Boolean(paidOrder);
+  const isConfirmingPayment = isReturningFromSuccess && !isPaid;
+  const canDownloadPdf = isPaid || printablePdfEnabled || configPdfEnabled;
+
+  // Timeout guard for webhook confirmation polling (~30s)
+  useEffect(() => {
+    if (!isConfirmingPayment) {
+      setPollTimedOut(false);
+      return;
+    }
+    setPollTimedOut(false);
+    const timer = setTimeout(() => {
+      setPollTimedOut(true);
+    }, CHECKOUT_POLL_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [isConfirmingPayment, pollAttempt]);
+
+  // Auto-transition once Stripe payment is confirmed
+  useEffect(() => {
+    if (!isReturningFromSuccess || !paidOrder) return;
+    queryClient.invalidateQueries({ queryKey: ["book-pages", bookId, runId] });
+    queryClient.invalidateQueries({ queryKey: ["books"] });
+
+    if (paidOrder.mode === "full_book" && paidOrder.remainderRunId) {
+      navigate({
+        to: "/books/new/creating",
+        search: { bookId, runId: paidOrder.remainderRunId },
+        replace: true,
+      });
+      return;
+    }
+
+    // preview_only (or no remainderRunId): strip checkout params and show Download state
+    navigate({
+      to: "/books/new/preview",
+      search: { bookId, runId },
+      replace: true,
+    });
+  }, [isReturningFromSuccess, paidOrder, bookId, runId, navigate, queryClient]);
+
   const slots = includedPageSlots(allSlots);
   const canDownload = !isLoading && !isError && canContinueReview(slots);
   const isDirty = Boolean(book) && hasBookFormChanges(form, book);
+
+  const fullBookPageCount = slots.length + queuedPhotoCount;
+  const pricingOpts = {
+    baseIncludedPages: previewPageCount,
+    basePriceCents,
+    extraPageCents,
+  };
+  const previewOnlyPriceCents = calculateBookPriceCents(
+    slots.length,
+    pricingOpts
+  );
+  const fullBookPriceCents = calculateBookPriceCents(
+    fullBookPageCount,
+    pricingOpts
+  );
 
   function updateField(patch) {
     setJustSaved(false);
@@ -71,6 +165,45 @@ export function BookPreviewPage() {
     if (!bookId) return;
     await updateBook.mutateAsync(buildBookUpdatePayload(form));
     setJustSaved(true);
+  }
+
+  async function handleStartCheckout(mode) {
+    if (!bookId || !runId || !canDownload) return;
+    setCheckoutError(null);
+    setPendingCheckoutMode(mode);
+    try {
+      if (isDirty) {
+        await updateBook.mutateAsync(buildBookUpdatePayload(form));
+        setJustSaved(true);
+      }
+      const basePreviewUrl = `${window.location.origin}/books/new/preview?bookId=${encodeURIComponent(bookId)}&runId=${encodeURIComponent(runId)}`;
+      const session = await createCheckout.mutateAsync({
+        runId,
+        mode,
+        successUrl: `${basePreviewUrl}&checkout=success`,
+        cancelUrl: `${basePreviewUrl}&checkout=cancelled`,
+      });
+      if (session?.checkoutUrl) {
+        window.location.assign(session.checkoutUrl);
+      } else {
+        setCheckoutError("Could not start checkout. Please try again.");
+        setPendingCheckoutMode(null);
+      }
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) {
+        setCheckoutError(
+          err?.message ?? "Could not start checkout. Please try again."
+        );
+      }
+      setPendingCheckoutMode(null);
+    }
+  }
+
+  function handleManualRefreshPayment() {
+    setPollTimedOut(false);
+    setPollAttempt(count => count + 1);
+    void ordersQuery.refetch();
+    void refetchBookPages();
   }
 
   const download = useMutation({
@@ -98,14 +231,6 @@ export function BookPreviewPage() {
     navigate({ to: "/books/new/pages", search: { bookId, runId } });
   }
 
-  function handleChooseEdition() {
-    // TODO: edition/checkout routes don't exist yet. This is a
-    // placeholder destination until that scope is built, matching how
-    // processing-page.jsx's redirect was a placeholder before it had a
-    // real review screen to send customers to.
-    navigate({ to: "/books" });
-  }
-
   const coverSlot = resolveCoverSlot(slots, form.coverPageId);
   const activeCoverPageId = coverSlot?.originalPageId ?? null;
 
@@ -116,14 +241,35 @@ export function BookPreviewPage() {
         <h1 className={styles.heading}>Take a look through the book.</h1>
         {!isLoading && !isError && (
           <p className={styles.lead}>
-            {printablePdfEnabled && slots.length === 0
+            {slots.length === 0
               ? "Add a page in review to make your printable PDF."
-              : printablePdfEnabled && !canDownload
-                ? "Approve every included page in review to download your printable PDF."
-                : `Cover, ${slots.length} coloring page${slots.length === 1 ? "" : "s"}, and back dedication page — ready for printing.`}
+              : !canDownload
+                ? "Approve every included page in review to unlock your printable PDF."
+                : canDownloadPdf
+                  ? `Cover, ${slots.length} coloring page${slots.length === 1 ? "" : "s"}, and back dedication page — ready to print.`
+                  : queuedPhotoCount > 0
+                    ? `Your ${slots.length}-page free preview is ready, with ${queuedPhotoCount} more ${queuedPhotoCount === 1 ? "photo" : "photos"} waiting to unlock.`
+                    : `Cover, ${slots.length} coloring page${slots.length === 1 ? "" : "s"}, and back dedication page — ready to unlock.`}
           </p>
         )}
       </header>
+
+      {isReturningFromCancel && (
+        <div className={styles.cancelBanner} role="status">
+          <span>
+            Checkout was cancelled — your cover edits and photos are still
+            saved. You can unlock whenever you&apos;re ready.
+          </span>
+          <button
+            type="button"
+            className={styles.dismissBtn}
+            aria-label="Dismiss notice"
+            onClick={() => setDismissedCancel(true)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <p className={styles.loading}>Loading your book…</p>
@@ -306,6 +452,152 @@ export function BookPreviewPage() {
         </>
       )}
 
+      {!isLoading && !isError && slots.length > 0 && (
+        <section
+          className={styles.actionPanel}
+          aria-label="Unlock or download your book"
+        >
+          {isConfirmingPayment ? (
+            <div className={styles.confirmBox} role="status" aria-live="polite">
+              <div className={styles.confirmRow}>
+                {!pollTimedOut && (
+                  <span className={styles.spinner} aria-hidden="true" />
+                )}
+                <div>
+                  <strong className={styles.confirmTitle}>
+                    {pollTimedOut
+                      ? "Still confirming your payment…"
+                      : "Confirming your payment…"}
+                  </strong>
+                  <p className={styles.confirmCopy}>
+                    {pollTimedOut
+                      ? "Your payment may take a few extra seconds to appear. Refresh below to check again."
+                      : "Hold on a moment while Stripe confirms your order."}
+                  </p>
+                </div>
+              </div>
+              {pollTimedOut && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={handleManualRefreshPayment}
+                >
+                  Check payment status
+                </button>
+              )}
+            </div>
+          ) : canDownloadPdf ? (
+            <div className={styles.downloadPanel}>
+              <div className={styles.downloadActions}>
+                <button
+                  type="button"
+                  className={styles.primaryBtn}
+                  onClick={() => download.mutate()}
+                  disabled={
+                    !canDownload || download.isPending || updateBook.isPending
+                  }
+                >
+                  {download.isPending
+                    ? "Preparing your PDF…"
+                    : download.isError
+                      ? "Retry PDF download"
+                      : "Download printable PDF"}
+                </button>
+                <p className={styles.printTips}>
+                  <strong>Print tips:</strong> US Letter (8.5 × 11 in) · Print
+                  at actual size or fit to page
+                </p>
+              </div>
+              {download.isError &&
+                !(download.error instanceof UnauthorizedError) && (
+                  <p className={styles.downloadMessage} role="alert">
+                    {download.error.code === "printable_pdf_not_ready"
+                      ? "Your book isn’t ready to download. Check that every included page is approved."
+                      : download.error.code === "printable_pdf_too_large"
+                        ? "This book is too large to download as a PDF."
+                        : "We couldn’t download your PDF. Please try again."}
+                  </p>
+                )}
+            </div>
+          ) : queuedPhotoCount > 0 ? (
+            <div className={styles.unlockTwoCol}>
+              <div
+                className={`${styles.unlockCard} ${styles.unlockCardPrimary}`}
+              >
+                <button
+                  type="button"
+                  className={styles.primaryBtn}
+                  disabled={
+                    !canDownload ||
+                    pendingCheckoutMode !== null ||
+                    updateBook.isPending
+                  }
+                  onClick={() => handleStartCheckout("full_book")}
+                >
+                  {pendingCheckoutMode === "full_book"
+                    ? "Redirecting to checkout…"
+                    : `Unlock full ${fullBookPageCount}-page book — ${formatUsd(fullBookPriceCents)}`}
+                </button>
+                <p className={styles.unlockSubtext}>
+                  Generates your remaining {queuedPhotoCount}{" "}
+                  {queuedPhotoCount === 1 ? "page" : "pages"} right after
+                  checkout, then unlocks the full PDF.
+                </p>
+              </div>
+
+              <div className={styles.unlockCard}>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  disabled={
+                    !canDownload ||
+                    pendingCheckoutMode !== null ||
+                    updateBook.isPending
+                  }
+                  onClick={() => handleStartCheckout("preview_only")}
+                >
+                  {pendingCheckoutMode === "preview_only"
+                    ? "Redirecting to checkout…"
+                    : `Just these ${slots.length} pages — ${formatUsd(previewOnlyPriceCents)}`}
+                </button>
+                <p className={styles.unlockSubtext}>
+                  Skip the remaining {queuedPhotoCount}{" "}
+                  {queuedPhotoCount === 1 ? "photo" : "photos"} and download
+                  your {slots.length}-page PDF now.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className={styles.unlockSingle}>
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                disabled={
+                  !canDownload ||
+                  pendingCheckoutMode !== null ||
+                  updateBook.isPending
+                }
+                onClick={() => handleStartCheckout("preview_only")}
+              >
+                {pendingCheckoutMode === "preview_only"
+                  ? "Redirecting to checkout…"
+                  : `Unlock & download ${slots.length}-page PDF — ${formatUsd(previewOnlyPriceCents)}`}
+              </button>
+              <p className={styles.unlockSubtext}>
+                One-time payment. Instant printable PDF formatted for US Letter
+                (8.5 × 11 in).
+              </p>
+            </div>
+          )}
+
+          {checkoutError && (
+            <p className={styles.checkoutError} role="alert">
+              {checkoutError}
+            </p>
+          )}
+        </section>
+      )}
+
       <div className={styles.footer}>
         <button
           type="button"
@@ -314,44 +606,20 @@ export function BookPreviewPage() {
         >
           Back to page review
         </button>
-        {printablePdfEnabled ? (
-          <button
-            type="button"
-            className={styles.primaryBtn}
-            onClick={() => download.mutate()}
-            disabled={
-              !canDownload || download.isPending || updateBook.isPending
-            }
-          >
-            {download.isPending
-              ? "Preparing your PDF…"
-              : download.isError
-                ? "Retry PDF download"
-                : "Download printable PDF"}
-          </button>
-        ) : !isLoading && !isError ? (
-          <button
-            type="button"
-            className={styles.primaryBtn}
-            onClick={handleChooseEdition}
-          >
-            Choose an edition <span aria-hidden="true">→</span>
-          </button>
-        ) : null}
       </div>
-      {printablePdfEnabled &&
-        download.isError &&
-        !(download.error instanceof UnauthorizedError) && (
-          <p className={styles.downloadMessage} role="alert">
-            {download.error.code === "printable_pdf_not_ready"
-              ? "Your book isn’t ready to download. Check that every included page is approved."
-              : download.error.code === "printable_pdf_too_large"
-                ? "This book is too large to download as a PDF."
-                : "We couldn’t download your PDF. Please try again."}
-          </p>
-        )}
     </AppShell>
   );
+}
+
+function findPaidOrder(orders, targetOrderId) {
+  if (!Array.isArray(orders) || orders.length === 0) return null;
+  if (targetOrderId) {
+    const exact = orders.find(
+      o => o.orderId === targetOrderId && o.status === "paid"
+    );
+    if (exact) return exact;
+  }
+  return orders.find(o => o.status === "paid") ?? null;
 }
 
 function FrontCoverPreview({ title, childName, coverSlot }) {

@@ -21,6 +21,18 @@ import { useAuth } from "@clerk/react";
  */
 
 /**
+ * @typedef {object} BookOrderSummary
+ * @property {string} orderId
+ * @property {"preview_only" | "full_book"} mode
+ * @property {"pending" | "paid" | "failed" | "refunded"} status
+ * @property {number} paidPageCount
+ * @property {number} totalCents
+ * @property {string} currency
+ * @property {string | null} remainderRunId
+ * @property {string | null} paidAt
+ */
+
+/**
  * @typedef {object} BookSummary
  * @property {string} bookId
  * @property {string | null} [title]
@@ -32,6 +44,8 @@ import { useAuth } from "@clerk/react";
  * @property {string} [status]
  * @property {string} [createdAt]
  * @property {string} [updatedAt]
+ * @property {number} [queuedPhotoCount]
+ * @property {BookOrderSummary | null} [order]
  * @property {LatestRunSummary | null} [latestRun]
  */
 
@@ -240,6 +254,17 @@ export function useApiClient() {
         `/v1/books/${encodeURIComponent(bookId)}/runs/${encodeURIComponent(runId)}/printable-pdf`,
         { pdf: true }
       ),
+
+    /** POST /v1/books/:bookId/checkout → { orderId, checkoutUrl, mode, paidPageCount, totalCents, currency } */
+    createCheckoutSession: (bookId, data) =>
+      request("POST", `/v1/books/${encodeURIComponent(bookId)}/checkout`, {
+        body: data,
+        withIdempotency: true,
+      }),
+
+    /** GET /v1/books/:bookId/orders → { orders: BookOrderSummary[] } */
+    listBookOrders: bookId =>
+      request("GET", `/v1/books/${encodeURIComponent(bookId)}/orders`),
 
     /**
      * Direct photo upload to R2 (local mode: through Worker; other envs: presigned URL).

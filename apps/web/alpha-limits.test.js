@@ -19,11 +19,19 @@ describe("normalizePipelineConfig", () => {
         minPhotosPerRun: 3,
         maxPhotosPerRun: 8,
         maxBooksPerUser: 1,
+        previewPageCount: 5,
+        basePriceCents: 499,
+        extraPageCents: 75,
+        printablePdfEnabled: true,
       })
     ).toEqual({
       minPhotosPerRun: 3,
       maxPhotosPerRun: 8,
       maxBooksPerUser: 1,
+      previewPageCount: 5,
+      basePriceCents: 499,
+      extraPageCents: 75,
+      printablePdfEnabled: true,
     });
   });
 
@@ -31,19 +39,23 @@ describe("normalizePipelineConfig", () => {
     expect(
       normalizePipelineConfig({
         minPhotosPerRun: 5,
-        maxPhotosPerRun: 10,
+        maxPhotosPerRun: 30,
         maxBooksPerUser: null,
       })
     ).toEqual({
       minPhotosPerRun: 5,
-      maxPhotosPerRun: 10,
+      maxPhotosPerRun: 30,
       maxBooksPerUser: null,
+      previewPageCount: 5,
+      basePriceCents: 499,
+      extraPageCents: 75,
+      printablePdfEnabled: false,
     });
 
     expect(
       normalizePipelineConfig({
         minPhotosPerRun: 5,
-        maxPhotosPerRun: 10,
+        maxPhotosPerRun: 30,
         maxBooksPerUser: 0,
       }).maxBooksPerUser
     ).toBeNull();
@@ -57,8 +69,12 @@ describe("normalizePipelineConfig", () => {
       })
     ).toEqual({
       minPhotosPerRun: 5,
-      maxPhotosPerRun: 10,
+      maxPhotosPerRun: 30,
       maxBooksPerUser: null,
+      previewPageCount: 5,
+      basePriceCents: 499,
+      extraPageCents: 75,
+      printablePdfEnabled: false,
     });
   });
 });
@@ -84,10 +100,13 @@ describe("hasReachedBookLimit", () => {
     expect(hasReachedBookLimit([{ status: "draft" }], 2)).toBe(false);
   });
 
-  it("ignores cancelled books when checking the cap", () => {
+  it("ignores cancelled and paid books when checking the cap", () => {
     expect(hasReachedBookLimit([{ status: "cancelled" }], 1)).toBe(false);
     expect(
       hasReachedBookLimit([{ status: "cancelled" }, { status: "cancelled" }], 1)
+    ).toBe(false);
+    expect(
+      hasReachedBookLimit([{ status: "ready", order: { status: "paid" } }], 1)
     ).toBe(false);
     expect(
       hasReachedBookLimit([{ status: "cancelled" }, { status: "draft" }], 1)
@@ -112,7 +131,7 @@ describe("formatApiError", () => {
 
   it("maps invalid_photo_count using configured bounds", () => {
     expect(formatApiError({ code: "invalid_photo_count" })).toBe(
-      "Please choose between 5 and 10 photos."
+      "Please choose between 5 and 30 photos."
     );
     expect(
       formatApiError(

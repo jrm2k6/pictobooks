@@ -17,8 +17,7 @@ import {
 } from "./page-review-status.js";
 import styles from "./page-review-page.module.css";
 
-// TODO: replace with the real support destination once one exists.
-const SUPPORT_LINK = "mailto:support@pictobook.com";
+const SUPPORT_LINK = "mailto:support@pictobook.app";
 
 const ACCEPTED_TYPES = "image/jpeg,image/png,image/webp";
 const ACCEPTED_TYPE_SET = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -60,7 +59,11 @@ export function PageReviewPage() {
 
   const includedSlots = includedPageSlots(review.slots);
   const includedCount = includedSlots.length;
-  const remainingSlots = Math.max(0, maxPhotosPerRun - includedCount);
+  const isPaid = review.order?.status === "paid";
+  const queuedPhotoCount = review.queuedPhotoCount ?? 0;
+  const remainingSlots = isPaid
+    ? 0
+    : Math.max(0, maxPhotosPerRun - includedCount);
   const remaining = includedSlots.filter(
     ({ currentPage }) =>
       currentPage.state !== "approved" || currentPage.approvalSource !== "human"
@@ -146,6 +149,14 @@ export function PageReviewPage() {
           </p>
         )}
       </header>
+
+      {!selectedSlot && !isPaid && queuedPhotoCount > 0 && (
+        <div className={styles.queuedNote} role="status">
+          Your other {queuedPhotoCount}{" "}
+          {queuedPhotoCount === 1 ? "photo is" : "photos are"} saved and ready
+          once you unlock.
+        </div>
+      )}
 
       {review.regenerationsRemaining === 0 && (
         <div className={styles.capBanner} role="status">

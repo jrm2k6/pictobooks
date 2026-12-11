@@ -58,6 +58,37 @@
   }
 }
 
+.itemQueued {
+  background: var(--color-offwhite);
+  border-style: dashed;
+}
+
+.sectionDivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 4px;
+  list-style: none;
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--color-border);
+  }
+}
+
+.dividerLabel {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
 .pageNum {
   font-family: var(--font-heading);
   font-size: 20px;
@@ -106,6 +137,34 @@
   font-family: var(--font-body);
   font-size: 12px;
   color: var(--color-text-muted);
+}
+
+.photoMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.previewBadge {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-coral);
+  background: oklch(from var(--color-coral) l c h / 0.1);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+}
+
+.queuedBadge {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
 }
 
 .actions {

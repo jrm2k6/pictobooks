@@ -88,8 +88,15 @@ export function applyOptimisticInclusion(data, { originalPageId, included }) {
 export function usePageReview(bookId, primaryRunId) {
   const api = useApiClient();
   const queryClient = useQueryClient();
-  const { slots, regenerationsUsed, replacementsUsed, isLoading, isError } =
-    useBookPages(bookId, primaryRunId);
+  const {
+    slots,
+    queuedPhotoCount,
+    order,
+    regenerationsUsed,
+    replacementsUsed,
+    isLoading,
+    isError,
+  } = useBookPages(bookId, primaryRunId);
 
   const queryKey = ["book-pages", bookId, primaryRunId];
   const invalidate = () => queryClient.invalidateQueries({ queryKey });
@@ -216,6 +223,8 @@ export function usePageReview(bookId, primaryRunId) {
 
   return {
     slots,
+    queuedPhotoCount,
+    order,
     isLoading,
     isError,
     regenerationsUsed,
