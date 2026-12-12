@@ -1019,4 +1019,71 @@ describe("Christmas launch checkout, queued remainder, PDF gating & public signu
       reversedPhotoIds.slice(0, 5)
     );
   });
+
+  it("marks order paid when 100%-off promo code completes with payment_status=no_payment_required", async () => {
+    const userId = "user-promo-free";
+    const jwt = await signJwt(userId, { email: "promo@example.com" });
+    const { bookId, runId } = await createBookAndStartRun(
+      jwt,
+      runtimeEnv,
+      launcher,
+      5,
+      "promo-free"
+    );
+    await approveAllPagesOnRun(runId, userId);
+
+    const checkoutRes = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/checkout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": "promo-free-checkout",
+        },
+        body: JSON.stringify({ runId, mode: "preview_only" }),
+      }),
+      runtimeEnv,
+      { stripeClient: stripe, launcher }
+    );
+    expect(checkoutRes?.status).toBe(201);
+    const { orderId } = (await checkoutRes!.json()) as { orderId: string };
+
+    const webhookPayload = JSON.stringify({
+      id: "evt_promo_free",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_test_1",
+          payment_intent: null,
+          payment_status: "no_payment_required",
+          metadata: { orderId },
+        },
+      },
+    });
+    const sig = await computeStripeWebhookSignature(
+      webhookPayload,
+      Math.floor(Date.now() / 1000),
+      WEBHOOK_SECRET
+    );
+    const webhookRes = await handleApiRequest(
+      new Request("https://api.invalid/v1/webhooks/stripe", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Stripe-Signature": sig,
+        },
+        body: webhookPayload,
+      }),
+      runtimeEnv,
+      { launcher }
+    );
+    expect(webhookRes?.status).toBe(200);
+
+    const orderRow = await env.PIPELINE_DB.prepare(
+      `SELECT status FROM orders WHERE order_id = ?`
+    )
+      .bind(orderId)
+      .first<{ status: string }>();
+    expect(orderRow?.status).toBe("paid");
+  });
 });

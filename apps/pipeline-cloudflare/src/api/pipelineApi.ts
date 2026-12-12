@@ -2333,7 +2333,11 @@ export class PipelineApi {
     if (!session) {
       return { status: 200, body: { received: true } };
     }
-    if (session.payment_status && session.payment_status !== "paid") {
+    if (
+      session.payment_status &&
+      session.payment_status !== "paid" &&
+      session.payment_status !== "no_payment_required"
+    ) {
       return { status: 200, body: { received: true } };
     }
 

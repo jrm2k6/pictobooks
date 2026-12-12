@@ -58,6 +58,7 @@ export class HttpStripeClient implements StripeClient {
   ): Promise<CreateCheckoutSessionResult> {
     const params = new URLSearchParams();
     params.set("mode", "payment");
+    params.set("allow_promotion_codes", "true");
     params.set("success_url", input.successUrl);
     params.set("cancel_url", input.cancelUrl);
     params.set("client_reference_id", input.orderId);
