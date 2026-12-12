@@ -397,7 +397,7 @@ screens:
       - event: Save cover & note
         operationId: updateBook
         mutationHook: useUpdateBook
-        note: Saves title, childName, coverPageId, dedicationNote, and dedicationFrom via PATCH /v1/books/{bookId}. Also invoked automatically before checkout or downloadPrintablePdf if there are unsaved changes.
+        note: Saves title, childName, coverTemplate, coverColorMode, dedicationNote, and dedicationFrom via PATCH /v1/books/{bookId}. Also invoked automatically before checkout or downloadPrintablePdf if there are unsaved changes.
       - event: Unlock printable PDF (preview_only or full_book)
         operationId: createCheckoutSession
         mutationHook: useCreateCheckout

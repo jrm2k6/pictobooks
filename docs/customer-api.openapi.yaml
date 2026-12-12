@@ -382,10 +382,10 @@ paths:
         `full_book` orders, once all remainder pages are generated and approved)
         or when `PRINTABLE_PDF_ENABLED=true`. Resolves the current page in each
         slot at request time and requires explicit customer approval for every
-        included page. Composes a US Letter PDF with a framed Front Cover
-        (title, optional child subtitle, selected `coverPageId` illustration or
-        first included page), all included interior pages in photo order, and a
-        framed Back / Dedication Note keepsake page.
+        included page. Composes a US Letter PDF with a template Front Cover
+        (selected `coverTemplate` and `coverColorMode`, title with curated
+        typography, optional child subtitle), all included interior pages in
+        photo order, and a matching Back Dedication & Bookplate keepsake page.
       responses:
         "200":
           description: Private US Letter PDF attachment
@@ -1476,7 +1476,26 @@ components:
           maximum: 12
         coverPageId:
           type: [string, "null"]
-          description: Page ID of the included approved page to feature on the front cover.
+          description: Legacy nullable page ID retained for backward compatibility.
+        coverTemplate:
+          type: [string, "null"]
+          enum:
+            - classic-storybook
+            - crayon-doodle
+            - birthday-party
+            - cozy-winter
+            - christmas
+            - wildflower-meadow
+            - starry-adventure
+            - null
+          description: Cover template theme ID (defaults to `classic-storybook` when null).
+        coverColorMode:
+          type: [string, "null"]
+          enum:
+            - bw
+            - color
+            - null
+          description: Cover artwork print style — black-and-white color-in (`bw`, default) or soft pastel color (`color`).
         dedicationNote:
           type: [string, "null"]
           maxLength: 300
@@ -1511,6 +1530,10 @@ components:
           minimum: 3
           maximum: 12
         coverPageId:
+          type: [string, "null"]
+        coverTemplate:
+          type: [string, "null"]
+        coverColorMode:
           type: [string, "null"]
         dedicationNote:
           type: [string, "null"]
@@ -1701,6 +1724,10 @@ components:
                 childAge:
                   type: [integer, "null"]
                 coverPageId:
+                  type: [string, "null"]
+                coverTemplate:
+                  type: [string, "null"]
+                coverColorMode:
                   type: [string, "null"]
                 dedicationNote:
                   type: [string, "null"]

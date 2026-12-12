@@ -348,7 +348,10 @@ function collectImageXObjects(pdf: PDFDocument) {
     if (!(obj instanceof PDFRawStream)) continue;
     const subtype = obj.dict.get(PDFName.of("Subtype"));
     if (subtype !== PDFName.of("Image")) continue;
-    const decodeParms = obj.dict.lookup(PDFName.of("DecodeParms"), PDFDict);
+    const decodeParms = obj.dict.lookupMaybe(
+      PDFName.of("DecodeParms"),
+      PDFDict
+    );
     images.push({
       width: obj.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber(),
       height: obj.dict.lookup(PDFName.of("Height"), PDFNumber).asNumber(),
@@ -358,18 +361,21 @@ function collectImageXObjects(pdf: PDFDocument) {
       colorSpace: obj.dict
         .lookup(PDFName.of("ColorSpace"), PDFName)
         .decodeText(),
-      decodeBitsPerComponent: decodeParms
-        .lookup(PDFName.of("BitsPerComponent"), PDFNumber)
-        .asNumber(),
-      decodeColors: decodeParms
-        .lookup(PDFName.of("Colors"), PDFNumber)
-        .asNumber(),
-      decodeColumns: decodeParms
-        .lookup(PDFName.of("Columns"), PDFNumber)
-        .asNumber(),
-      decodePredictor: decodeParms
-        .lookup(PDFName.of("Predictor"), PDFNumber)
-        .asNumber(),
+      decodeBitsPerComponent:
+        decodeParms
+          ?.lookupMaybe(PDFName.of("BitsPerComponent"), PDFNumber)
+          ?.asNumber() ?? -1,
+      decodeColors:
+        decodeParms?.lookupMaybe(PDFName.of("Colors"), PDFNumber)?.asNumber() ??
+        -1,
+      decodeColumns:
+        decodeParms
+          ?.lookupMaybe(PDFName.of("Columns"), PDFNumber)
+          ?.asNumber() ?? -1,
+      decodePredictor:
+        decodeParms
+          ?.lookupMaybe(PDFName.of("Predictor"), PDFNumber)
+          ?.asNumber() ?? -1,
     });
   }
   return images;
@@ -411,9 +417,20 @@ describe("createPrintablePdf 1-bit and 8-bit PNG embedding", () => {
     expect(pdf.getPageCount()).toBe(5);
 
     const images = collectImageXObjects(pdf);
-    expect(images).toHaveLength(3);
+    // Cover template artwork (1275x1650) + 3 interior coloring pages = 4 images
+    expect(images).toHaveLength(4);
     expect(images).toEqual(
       expect.arrayContaining([
+        {
+          width: 1275,
+          height: 1650,
+          bitsPerComponent: 8,
+          colorSpace: "DeviceGray",
+          decodeBitsPerComponent: 8,
+          decodeColors: 1,
+          decodeColumns: 1275,
+          decodePredictor: 15,
+        },
         {
           width: 64,
           height: 96,
@@ -546,8 +563,11 @@ describe("createPrintablePdf 1-bit and 8-bit PNG embedding", () => {
     expect(pdf.getPageCount()).toBe(32);
 
     const images = collectImageXObjects(pdf);
-    expect(images).toHaveLength(30);
-    for (const image of images) {
+    // Cover template artwork + 30 interior pages = 31 images
+    expect(images).toHaveLength(31);
+    const interiorImages = images.filter(img => img.width === width);
+    expect(interiorImages).toHaveLength(30);
+    for (const image of interiorImages) {
       expect(image).toEqual({
         width,
         height,
@@ -562,4 +582,60 @@ describe("createPrintablePdf 1-bit and 8-bit PNG embedding", () => {
     expect(totalPngBytes).toBeLessThan(32 * 1024 * 1024);
     expect(pdfBytes.byteLength).toBeGreaterThan(totalPngBytes * 0.9);
   }, 30_000);
+
+  it("renders color-mode Christmas cover template and Unicode accented names cleanly", async () => {
+    const png = await make1BitGrayPng(64, 96, 1);
+    await seedPrintableBook({
+      bookId: "book-christmas",
+      runId: "run-christmas",
+      userId: "user-1",
+      pages: [png],
+    });
+    await env.PIPELINE_DB.prepare(
+      `UPDATE books
+       SET title = ?, child_name = ?, dedication_note = ?, dedication_from = ?,
+           cover_template = ?, cover_color_mode = ?
+       WHERE book_id = ?`
+    )
+      .bind(
+        "Sofía & Łukasz's Christmas",
+        "Sofía",
+        "Merry Christmas from Grandma & Grandpa!",
+        "Grandma & Grandpa",
+        "christmas",
+        "color",
+        "book-christmas"
+      )
+      .run();
+
+    const pdfBytes = await createPrintablePdf(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      "user-1",
+      "book-christmas",
+      "run-christmas",
+      "2026-12-11T12:00:00.000Z",
+      false
+    );
+
+    const pdf = await PDFDocument.load(pdfBytes);
+    expect(pdf.getPageCount()).toBe(3); // cover + 1 interior + back dedication
+    const images = collectImageXObjects(pdf);
+    // Color cover JPEG (1275x1650 DeviceRGB) + 1 interior PNG (64x96 DeviceGray)
+    expect(images).toHaveLength(2);
+    expect(images).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          width: 1275,
+          height: 1650,
+          colorSpace: "DeviceRGB",
+        }),
+        expect.objectContaining({
+          width: 64,
+          height: 96,
+          colorSpace: "DeviceGray",
+        }),
+      ])
+    );
+  });
 });

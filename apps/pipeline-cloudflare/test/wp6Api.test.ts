@@ -696,7 +696,7 @@ describe("WP6 authenticated pipeline API", () => {
         };
       })
     ).toEqual([
-      { size: PageSizes.Letter, imageWidth: 4 },
+      { size: PageSizes.Letter, imageWidth: 1275 },
       { size: PageSizes.Letter, imageWidth: 4 },
       { size: PageSizes.Letter, imageWidth: 6 },
       { size: PageSizes.Letter, imageWidth: null },
@@ -1144,10 +1144,32 @@ describe("WP6 authenticated pipeline API", () => {
         ? image.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()
         : null;
     });
-    // Cover uses secondPageId (width 4), interior keeps [2, 4], back has no image
-    expect(widths).toEqual([4, 2, 4, null]);
+    // Cover uses the 1275px template artwork, interior keeps [2, 4], back has no image
+    expect(widths).toEqual([1275, 2, 4, null]);
 
-    // If coverPageId points to an excluded page, cover falls back to first included page (width 2)
+    // Updating coverTemplate and coverColorMode persists and validates cleanly
+    const patchTpl = await api.updateBook(owner, "patch-cover-tpl", bookId, {
+      coverTemplate: "crayon-doodle",
+      coverColorMode: "color",
+    });
+    expect(patchTpl.status).toBe(200);
+    expect(patchTpl.body).toMatchObject({
+      coverTemplate: "crayon-doodle",
+      coverColorMode: "color",
+    });
+
+    await expect(
+      api.updateBook(owner, "patch-bad-tpl", bookId, {
+        coverTemplate: "not-a-template",
+      })
+    ).rejects.toThrow("invalid_cover_template");
+    await expect(
+      api.updateBook(owner, "patch-bad-mode", bookId, {
+        coverColorMode: "sepia",
+      })
+    ).rejects.toThrow("invalid_cover_color_mode");
+
+    // Excluding secondPageId leaves 1 interior page while cover still uses template artwork
     await api.setPageInclusion(
       owner,
       "exclude-cover-p2",
@@ -1172,7 +1194,7 @@ describe("WP6 authenticated pipeline API", () => {
         ? image.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()
         : null;
     });
-    expect(fallbackWidths).toEqual([2, 2, null]);
+    expect(fallbackWidths).toEqual([1275, 2, null]);
   });
 
   it("verifies a direct upload before starting exactly one Book Run", async () => {

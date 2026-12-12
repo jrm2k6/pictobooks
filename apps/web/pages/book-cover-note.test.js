@@ -18,11 +18,13 @@ const slots = [
 ];
 
 describe("book-cover-note helpers", () => {
-  it("hydrates form state from book metadata with empty string defaults", () => {
+  it("hydrates form state from book metadata with template and color defaults", () => {
     expect(initialBookForm(null)).toEqual({
       title: "",
       childName: "",
       coverPageId: null,
+      coverTemplate: "classic-storybook",
+      coverColorMode: "bw",
       dedicationNote: "",
       dedicationFrom: "",
     });
@@ -31,6 +33,8 @@ describe("book-cover-note helpers", () => {
         title: "Beach Days",
         childName: "Lily",
         coverPageId: "page-2",
+        coverTemplate: "christmas",
+        coverColorMode: "color",
         dedicationNote: "Happy birthday!",
         dedicationFrom: "Mom",
       })
@@ -38,6 +42,8 @@ describe("book-cover-note helpers", () => {
       title: "Beach Days",
       childName: "Lily",
       coverPageId: "page-2",
+      coverTemplate: "christmas",
+      coverColorMode: "color",
       dedicationNote: "Happy birthday!",
       dedicationFrom: "Mom",
     });
@@ -51,12 +57,14 @@ describe("book-cover-note helpers", () => {
     expect(resolveCoverSlot([], "page-1")).toBeNull();
   });
 
-  it("builds PATCH payload with trimmed values and null for cleared fields", () => {
+  it("builds PATCH payload with trimmed values and validated template/color fields", () => {
     expect(
       buildBookUpdatePayload({
         title: "  Summer Days  ",
         childName: "   ",
         coverPageId: "page-2",
+        coverTemplate: "birthday-party",
+        coverColorMode: "color",
         dedicationNote: "  Love you!  ",
         dedicationFrom: "",
       })
@@ -64,16 +72,20 @@ describe("book-cover-note helpers", () => {
       title: "Summer Days",
       childName: null,
       coverPageId: "page-2",
+      coverTemplate: "birthday-party",
+      coverColorMode: "color",
       dedicationNote: "Love you!",
       dedicationFrom: null,
     });
   });
 
-  it("detects unsaved changes accurately", () => {
+  it("detects unsaved changes accurately including template and color mode", () => {
     const savedBook = {
       title: "Summer Days",
       childName: "Lily",
       coverPageId: "page-1",
+      coverTemplate: "classic-storybook",
+      coverColorMode: "bw",
       dedicationNote: "Happy birthday!",
       dedicationFrom: "Mom",
     };
@@ -83,7 +95,13 @@ describe("book-cover-note helpers", () => {
       hasBookFormChanges({ ...unchanged, title: "  Summer Days  " }, savedBook)
     ).toBe(false);
     expect(
-      hasBookFormChanges({ ...unchanged, coverPageId: "page-2" }, savedBook)
+      hasBookFormChanges(
+        { ...unchanged, coverTemplate: "starry-adventure" },
+        savedBook
+      )
+    ).toBe(true);
+    expect(
+      hasBookFormChanges({ ...unchanged, coverColorMode: "color" }, savedBook)
     ).toBe(true);
     expect(
       hasBookFormChanges({ ...unchanged, dedicationNote: "" }, savedBook)

@@ -379,6 +379,8 @@ const route = async (
       childName?: string | null;
       childAge?: number | null;
       coverPageId?: string | null;
+      coverTemplate?: string | null;
+      coverColorMode?: string | null;
       dedicationNote?: string | null;
       dedicationFrom?: string | null;
     }>(request);

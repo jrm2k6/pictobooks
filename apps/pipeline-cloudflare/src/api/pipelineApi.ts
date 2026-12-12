@@ -1,3 +1,9 @@
+import {
+  isCoverColorMode,
+  isCoverTemplateId,
+  type CoverColorMode,
+  type CoverTemplateId,
+} from "@pictobook/shared/covers";
 import { objectKeys } from "../domain/objectKeys.js";
 import { resolveImageModelForStylePack } from "../domain/stylePacks.js";
 import type { BookRunKind } from "../domain/records.js";
@@ -758,7 +764,8 @@ export class PipelineApi {
       const existing = await this.database
         .prepare(
           `SELECT book_id, status, title, child_name, child_age,
-                  cover_page_id, dedication_note, dedication_from
+                  cover_page_id, cover_template, cover_color_mode,
+                  dedication_note, dedication_from
            FROM books WHERE book_id = ? AND owner_id = ?`
         )
         .bind(bookId, principal.userId)
@@ -769,6 +776,8 @@ export class PipelineApi {
           child_name: string | null;
           child_age: number | null;
           cover_page_id: string | null;
+          cover_template: string | null;
+          cover_color_mode: string | null;
           dedication_note: string | null;
           dedication_from: string | null;
         }>();
@@ -788,6 +797,14 @@ export class PipelineApi {
         normalized.coverPageId !== undefined
           ? normalized.coverPageId
           : existing.cover_page_id;
+      const nextCoverTemplate =
+        normalized.coverTemplate !== undefined
+          ? normalized.coverTemplate
+          : existing.cover_template;
+      const nextCoverColorMode =
+        normalized.coverColorMode !== undefined
+          ? normalized.coverColorMode
+          : existing.cover_color_mode;
       const nextDedicationNote =
         normalized.dedicationNote !== undefined
           ? normalized.dedicationNote
@@ -800,13 +817,15 @@ export class PipelineApi {
       await this.database
         .prepare(
           `UPDATE books
-           SET title           = ?,
-               child_name      = ?,
-               child_age       = ?,
-               cover_page_id   = ?,
-               dedication_note = ?,
-               dedication_from = ?,
-               updated_at      = ?
+           SET title            = ?,
+               child_name       = ?,
+               child_age        = ?,
+               cover_page_id    = ?,
+               cover_template   = ?,
+               cover_color_mode = ?,
+               dedication_note  = ?,
+               dedication_from  = ?,
+               updated_at       = ?
            WHERE book_id = ? AND owner_id = ?`
         )
         .bind(
@@ -814,6 +833,8 @@ export class PipelineApi {
           nextChildName,
           nextChildAge,
           nextCoverPageId,
+          nextCoverTemplate,
+          nextCoverColorMode,
           nextDedicationNote,
           nextDedicationFrom,
           now,
@@ -830,6 +851,8 @@ export class PipelineApi {
           childName: nextChildName,
           childAge: nextChildAge,
           coverPageId: nextCoverPageId,
+          coverTemplate: nextCoverTemplate,
+          coverColorMode: nextCoverColorMode,
           dedicationNote: nextDedicationNote,
           dedicationFrom: nextDedicationFrom,
         },
@@ -844,7 +867,8 @@ export class PipelineApi {
         this.database
           .prepare(
             `SELECT b.book_id, b.status, b.title, b.child_name, b.child_age,
-                  b.cover_page_id, b.dedication_note, b.dedication_from,
+                  b.cover_page_id, b.cover_template, b.cover_color_mode,
+                  b.dedication_note, b.dedication_from,
                   b.created_at, b.updated_at,
                   (SELECT count(*) FROM book_runs r WHERE r.book_id = b.book_id) AS run_count
            FROM books b WHERE b.owner_id = ? ORDER BY b.updated_at DESC LIMIT 100`
@@ -857,6 +881,8 @@ export class PipelineApi {
             child_name: string | null;
             child_age: number | null;
             cover_page_id: string | null;
+            cover_template: string | null;
+            cover_color_mode: string | null;
             dedication_note: string | null;
             dedication_from: string | null;
             created_at: string;
@@ -1060,6 +1086,8 @@ export class PipelineApi {
       childName: b.child_name,
       childAge: b.child_age,
       coverPageId: b.cover_page_id,
+      coverTemplate: b.cover_template,
+      coverColorMode: b.cover_color_mode,
       dedicationNote: b.dedication_note,
       dedicationFrom: b.dedication_from,
       createdAt: b.created_at,
@@ -1667,6 +1695,8 @@ export class PipelineApi {
                 r.style_pack_version, r.created_at, r.completed_at,
                 b.title AS book_title, b.child_name AS book_child_name,
                 b.child_age AS book_child_age, b.cover_page_id AS book_cover_page_id,
+                b.cover_template AS book_cover_template,
+                b.cover_color_mode AS book_cover_color_mode,
                 b.dedication_note AS book_dedication_note,
                 b.dedication_from AS book_dedication_from
          FROM book_runs r
@@ -1687,6 +1717,8 @@ export class PipelineApi {
         book_child_name: string | null;
         book_child_age: number | null;
         book_cover_page_id: string | null;
+        book_cover_template: string | null;
+        book_cover_color_mode: string | null;
         book_dedication_note: string | null;
         book_dedication_from: string | null;
       }>();
@@ -1906,6 +1938,8 @@ export class PipelineApi {
           childName: runBookRow.book_child_name,
           childAge: runBookRow.book_child_age,
           coverPageId: runBookRow.book_cover_page_id,
+          coverTemplate: runBookRow.book_cover_template,
+          coverColorMode: runBookRow.book_cover_color_mode,
           dedicationNote: runBookRow.book_dedication_note,
           dedicationFrom: runBookRow.book_dedication_from,
         },
@@ -3969,6 +4003,8 @@ export type BookPersonalizationInput = {
   childName?: string | null;
   childAge?: number | null;
   coverPageId?: string | null;
+  coverTemplate?: string | null;
+  coverColorMode?: string | null;
   dedicationNote?: string | null;
   dedicationFrom?: string | null;
 };
@@ -3978,6 +4014,8 @@ type NormalizedBookPersonalization = {
   childName?: string | null;
   childAge?: number | null;
   coverPageId?: string | null;
+  coverTemplate?: CoverTemplateId | null;
+  coverColorMode?: CoverColorMode | null;
   dedicationNote?: string | null;
   dedicationFrom?: string | null;
 };
@@ -4025,6 +4063,26 @@ const normalizeBookPersonalization = (
   if (coverPageId && !isSafeId(coverPageId)) {
     throw new ApiProblem(400, "invalid_cover_page_id");
   }
+  let coverTemplate: CoverTemplateId | null | undefined;
+  if (input.coverTemplate !== undefined) {
+    if (input.coverTemplate === null || input.coverTemplate === "") {
+      coverTemplate = null;
+    } else if (isCoverTemplateId(input.coverTemplate)) {
+      coverTemplate = input.coverTemplate;
+    } else {
+      throw new ApiProblem(400, "invalid_cover_template");
+    }
+  }
+  let coverColorMode: CoverColorMode | null | undefined;
+  if (input.coverColorMode !== undefined) {
+    if (input.coverColorMode === null || input.coverColorMode === "") {
+      coverColorMode = null;
+    } else if (isCoverColorMode(input.coverColorMode)) {
+      coverColorMode = input.coverColorMode;
+    } else {
+      throw new ApiProblem(400, "invalid_cover_color_mode");
+    }
+  }
   const dedicationNote = normalizeOptionalText(
     input.dedicationNote,
     300,
@@ -4040,6 +4098,8 @@ const normalizeBookPersonalization = (
     childName,
     childAge,
     coverPageId,
+    coverTemplate,
+    coverColorMode,
     dedicationNote,
     dedicationFrom,
   };

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./const": "./src/const.ts",
+    "./covers": "./src/covers.ts",
     "./waitlist": "./src/waitlist.ts"
   }
 }
