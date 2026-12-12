@@ -141,6 +141,24 @@ function BookCard({ book }) {
     },
   });
 
+  const statusVariantClass = isProcessing
+    ? styles.statusActive
+    : isReadyToDownload
+      ? styles.statusReady
+      : isPreviewReady
+        ? styles.statusPreview
+        : styles.statusNeutral;
+
+  const detailItems = [];
+  if (book.childName) {
+    detailItems.push(
+      `Created for ${book.childName}${book.childAge ? ` · Age ${book.childAge}` : ""}`
+    );
+  }
+  if (progressCopy) {
+    detailItems.push(progressCopy);
+  }
+
   return (
     <article className={styles.bookCard}>
       <div className={styles.bookCardThumb} aria-hidden="true">
@@ -173,31 +191,27 @@ function BookCard({ book }) {
       </div>
 
       <div className={styles.bookCardBody}>
-        <div className={styles.bookCardMeta}>
-          {isProcessing ? (
-            <span className={styles.activePill}>
-              <span className={styles.activeDot} aria-hidden="true" />
-              {dest.statusLabel}
-            </span>
-          ) : isReadyToDownload ? (
-            <span className={styles.readyPill}>{dest.statusLabel}</span>
-          ) : isPreviewReady ? (
-            <span className={styles.previewPill}>{dest.statusLabel}</span>
-          ) : (
-            <span className={styles.statusLabel}>{dest.statusLabel}</span>
-          )}
-        </div>
         <h2 className={styles.bookCardTitle}>
           {book.title ??
             (book.childName ? `${book.childName}'s book` : "Untitled book")}
         </h2>
-        {book.childName && (
-          <p className={styles.bookCardSub}>
-            Created for {book.childName}
-            {book.childAge ? ` · Age ${book.childAge}` : ""}
-          </p>
-        )}
-        {progressCopy && <p className={styles.bookCardSub}>{progressCopy}</p>}
+        <div className={styles.bookCardMetaRow}>
+          <span className={`${styles.statusInline} ${statusVariantClass}`}>
+            <span
+              className={`${styles.statusDot} ${isProcessing ? styles.statusDotPulse : ""}`}
+              aria-hidden="true"
+            />
+            {dest.statusLabel}
+          </span>
+          {detailItems.map(item => (
+            <React.Fragment key={item}>
+              <span className={styles.metaSep} aria-hidden="true">
+                ·
+              </span>
+              <span className={styles.bookCardSub}>{item}</span>
+            </React.Fragment>
+          ))}
+        </div>
         {downloadPdf.isError &&
           !(downloadPdf.error instanceof UnauthorizedError) && (
             <p className={styles.downloadError} role="alert">

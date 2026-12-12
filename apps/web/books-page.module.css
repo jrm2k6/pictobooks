@@ -27,8 +27,8 @@
 }
 
 .skeletonThumb {
-  width: 72px;
-  height: 72px;
+  width: 64px;
+  height: 64px;
   border-radius: var(--radius-md);
   flex-shrink: 0;
   background: linear-gradient(
@@ -243,17 +243,17 @@
 .bookGrid {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .bookCard {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: 16px;
+  padding: 18px 20px;
   transition: box-shadow 0.15s;
 
   &:hover {
@@ -261,10 +261,23 @@
   }
 }
 
+@media (max-width: 640px) {
+  .bookCard {
+    flex-wrap: wrap;
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .bookCardActions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
 .bookCardThumb {
   position: relative;
-  width: 72px;
-  height: 72px;
+  width: 64px;
+  height: 64px;
   border-radius: var(--radius-md);
   background: oklch(from var(--color-coral) l c h / 0.07);
   flex-shrink: 0;
@@ -282,40 +295,52 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-
-.bookCardMeta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.activePill {
-  display: flex;
-  align-items: center;
   gap: 5px;
-  font-family: var(--font-body);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-coral);
-  background: oklch(from var(--color-coral) l c h / 0.1);
-  border-radius: var(--radius-pill);
-  padding: 3px 8px;
 }
 
-.activeDot {
-  width: 6px;
-  height: 6px;
+.bookCardTitle {
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--color-text);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bookCardMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.statusInline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.statusDot {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--color-coral);
+  flex-shrink: 0;
+}
+
+.statusDotPulse {
   animation: pulse 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .activeDot {
+  .statusDotPulse {
     animation: none;
   }
 }
@@ -330,59 +355,44 @@
   }
 }
 
-.statusLabel {
-  font-family: var(--font-body);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+.statusActive {
+  color: var(--color-coral);
+
+  & .statusDot {
+    background: var(--color-coral);
+  }
 }
 
-.previewPill {
-  display: inline-flex;
-  align-items: center;
-  font-family: var(--font-body);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-navy);
-  background: oklch(from var(--color-gold) l c h / 0.25);
-  border-radius: var(--radius-pill);
-  padding: 3px 9px;
+.statusReady {
+  color: oklch(0.38 0.11 150);
+
+  & .statusDot {
+    background: oklch(0.58 0.15 150);
+  }
 }
 
-.readyPill {
-  display: inline-flex;
-  align-items: center;
-  font-family: var(--font-body);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: oklch(0.38 0.12 150);
-  background: oklch(0.92 0.06 150);
-  border-radius: var(--radius-pill);
-  padding: 3px 9px;
+.statusPreview {
+  color: oklch(0.42 0.1 72);
+
+  & .statusDot {
+    background: oklch(0.72 0.15 78);
+  }
 }
 
-.bookCardTitle {
-  font-family: var(--font-heading);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--color-text);
-  margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.statusNeutral {
+  color: var(--color-text-secondary);
+
+  & .statusDot {
+    background: var(--color-text-muted);
+  }
 }
 
 .bookCardSub {
-  font-family: var(--font-body);
-  font-size: 13px;
   color: var(--color-text-secondary);
-  margin: 0;
+}
+
+.metaSep {
+  color: var(--color-text-muted);
 }
 
 .bookCardActions {
@@ -433,13 +443,16 @@
   color: var(--color-navy);
   text-decoration: none;
   padding: 8px 14px;
-  border: 1.5px solid var(--color-navy);
+  border: 1px solid oklch(from var(--color-navy) l c h / 0.22);
   border-radius: var(--radius-md);
-  transition: background 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
   white-space: nowrap;
 
   &:hover {
-    background: oklch(from var(--color-navy) l c h / 0.06);
+    background: oklch(from var(--color-navy) l c h / 0.05);
+    border-color: oklch(from var(--color-navy) l c h / 0.4);
   }
 }
 
