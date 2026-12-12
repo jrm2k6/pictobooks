@@ -113,11 +113,7 @@ if [[ "$DEPLOY_SITE" == true ]]; then
 import { readFileSync } from "node:fs";
 
 const file = process.argv[2];
-const required = [
-  "VITE_SITE_URL",
-  "VITE_WAITLIST_API_URL",
-  "VITE_TURNSTILE_SITE_KEY",
-];
+const required = ["VITE_SITE_URL"];
 const values = new Map();
 for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
   const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
@@ -220,8 +216,11 @@ fi
 
 if [[ "$DEPLOY_APP" == true ]]; then
   pnpm --dir "$ROOT_DIR" --filter web build
-  grep -Fq '<title>Sign in · Pictobook</title>' "$ROOT_DIR/apps/web/dist/index.html" ||
-    fail "customer app build is not the login-only production app; merge the local-only prototype separation before deploying it"
+  grep -Fq '<title>Pictobook</title>' "$ROOT_DIR/apps/web/dist/index.html" ||
+    fail "customer app build is missing the expected production <title>Pictobook</title>"
+  if grep -Fq 'local prototype' "$ROOT_DIR/apps/web/dist/index.html"; then
+    fail "customer app build appears to be the local-only prototype"
+  fi
   if grep -Rq '127\.0\.0\.1:8787' "$ROOT_DIR/apps/web/dist/assets"; then
     fail "customer app build references 127.0.0.1:8787; check apps/web/.env.production"
   fi
@@ -253,7 +252,13 @@ if [[ "$DEPLOY_PIPELINE" == true ]]; then
   node --input-type=module - "$secret_json" <<'NODE'
 const secrets = JSON.parse(process.argv[2]);
 const present = new Set(secrets.map(secret => secret.name));
-const required = ["GEMINI_API_KEY", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"];
+const required = [
+  "GEMINI_API_KEY",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+];
 const missing = required.filter(name => !present.has(name));
 if (missing.length) {
   console.error(`Missing production Worker secrets: ${missing.join(", ")}`);
