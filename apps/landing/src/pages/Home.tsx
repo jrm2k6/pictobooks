@@ -112,7 +112,7 @@ export default function Home() {
       name: "Pictobook",
       url: "https://pictobook.app/",
       description:
-        "Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3 to 12. Preview your first 5 pages free, starting at $4.99.",
+        "Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3 to 11. Preview your first 5 pages free, starting at $4.99.",
     },
     {
       "@context": "https://schema.org",
@@ -150,7 +150,7 @@ export default function Home() {
     >
       <Seo
         title="Printable Personalized Coloring Books from Your Photos"
-        description="Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3–12. Preview your first 5 pages free. Starting at $4.99 — instant download, print at home or any local print shop."
+        description="Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3–11. Preview your first 5 pages free. Starting at $4.99 — instant download, print at home or any local print shop."
         path="/"
         image="/images/hero_main.png"
         jsonLd={schema}
@@ -405,7 +405,7 @@ export default function Home() {
                     }}
                   >
                     <div className="text-xs font-semibold opacity-70 mb-0.5">
-                      Ages 3–12
+                      Ages 3–11
                     </div>
                     <div className="text-sm font-bold">Difficulty Scaling</div>
                   </div>
@@ -472,7 +472,7 @@ export default function Home() {
                 {
                   num: "02",
                   title: "Preview 5 Pages Free",
-                  desc: "Choose your child's age level (3–5, 6–8, or 9–12) and generate your first 5 coloring pages free so you can approve the style before paying.",
+                  desc: "Choose your child's age level (Preschool 3–6 or Elementary 7–11) and generate your first 5 coloring pages free so you can approve the style before paying.",
                   image: FEATURE_AGES,
                   delay: 100,
                 },
@@ -589,7 +589,7 @@ export default function Home() {
                 {
                   icon: "🎯",
                   title: "Age-Appropriate Detail",
-                  desc: "Thick outlines and large shapes for ages 3–5, moderate detail for 6–8, and rich line art for 9–12. The same photo produces a different page for each age group.",
+                  desc: "Big, simple shapes and bold outlines for Preschool (ages 3–6), or richer storybook detail and scenery for Elementary (ages 7–11). The same photo produces a different page for each age group.",
                   bg: "oklch(0.96 0.06 85)",
                   delay: 100,
                 },
@@ -656,7 +656,7 @@ export default function Home() {
                     color: "oklch(0.22 0.04 255)",
                   }}
                 >
-                  One photo. Three age levels.
+                  One photo. Two age levels.
                 </h2>
                 <p
                   className="text-[oklch(0.4_0.02_255)] text-base"
@@ -699,22 +699,16 @@ export default function Home() {
                   <tbody>
                     {[
                       {
-                        age: "Ages 3–5",
-                        style: "Very simple shapes, thick bold outlines",
-                        best: "Toddlers & preschoolers",
+                        age: "Preschool (Ages 3–6)",
+                        style: "Big, simple shapes and bold outlines",
+                        best: "Preschoolers (made for crayons)",
                         color: "oklch(0.95 0.04 35)",
                       },
                       {
-                        age: "Ages 6–8",
-                        style: "Moderate detail, clear regions",
-                        best: "Early elementary",
+                        age: "Elementary (Ages 7–11)",
+                        style: "Richer storybook detail and scenery",
+                        best: "Elementary kids (made for colored pencils)",
                         color: "white",
-                      },
-                      {
-                        age: "Ages 9–12",
-                        style: "Detailed line art, fine strokes",
-                        best: "Older children",
-                        color: "oklch(0.95 0.04 35)",
                       },
                     ].map(row => (
                       <tr key={row.age} style={{ background: row.color }}>

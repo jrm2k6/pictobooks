@@ -22,7 +22,7 @@ You must be **at least 18 years old** (or at least 13 years old with the permiss
 
 - **Printable Digital PDF:** Each Pictobook coloring book is delivered as a high-resolution, print-ready **US Letter (8.5×11") PDF** designed to be printed at home or at any local print shop.
 - **Book Length:** You can create books containing **5 to 30 coloring pages**, plus a custom cover page and dedication note.
-- **Free 5-Page Preview:** Before paying, Pictobook lets you generate and review your **first 5 coloring pages free** so you can verify the style and quality for your child's age level (ages 3–5, 6–8, or 9–12).
+- **Free 5-Page Preview:** Before paying, Pictobook lets you generate and review your **first 5 coloring pages free** so you can verify the style and quality for your child's age level (Preschool, ages 3–6, or Elementary, ages 7–11).
 
 ---
 
