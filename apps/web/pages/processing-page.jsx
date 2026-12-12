@@ -65,13 +65,15 @@ export function ProcessingPage() {
   const headingCopy = isRemainderRun
     ? "Creating your remaining pages…"
     : isPreviewWithQueued
-      ? "Creating your 5-page free preview…"
+      ? "Creating your 5-page preview…"
       : "Your pages are taking shape.";
 
   const leadCopy = isRemainderRun
     ? "We're turning the rest of your photos into coloring pages. Your approved preview pages are already saved."
     : isPreviewWithQueued
-      ? `We're creating your first 5 pages free to preview. Your other ${queuedPhotoCount} ${queuedPhotoCount === 1 ? "photo is" : "photos are"} safely saved until you unlock.`
+      ? queuedPhotoCount === 1
+        ? "Your remaining photo is saved and ready when you unlock the full book."
+        : `Your remaining ${queuedPhotoCount} photos are saved and ready when you unlock the full book.`
       : "We're turning each photo into a page. You can leave this screen and come back at any time.";
 
   const footerCopy =
@@ -86,7 +88,7 @@ export function ProcessingPage() {
           {isRemainderRun
             ? "Finishing your full book"
             : isPreviewWithQueued
-              ? "Creating your free preview"
+              ? "Free preview"
               : "Creating your book"}
         </span>
         <h1 className={styles.heading}>{headingCopy}</h1>

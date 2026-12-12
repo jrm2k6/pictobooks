@@ -236,9 +236,6 @@ export function PhotoSelectionPage() {
       )}
 
       <div className={styles.footer}>
-        <span className={styles.footerNote}>
-          Remove a photo if it is blurry, too dark, or not part of this story.
-        </span>
         <button
           type="button"
           className={styles.ctaBtn}

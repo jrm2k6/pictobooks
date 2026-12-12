@@ -93,9 +93,6 @@ export default function PhotoSelectionScreen({
       </div>
 
       <div className="form-footer">
-        <small>
-          Remove a photo if it is blurry, too dark, or not part of this story.
-        </small>
         <button
           className="button primary"
           type="button"
