@@ -43,6 +43,7 @@ export function createAnalytics({
 
     client.init(apiKey, {
       api_host: host,
+      persistence: "memory",
       capture_pageview: false,
       capture_pageleave: true,
       autocapture: false,

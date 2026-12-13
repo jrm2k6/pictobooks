@@ -48,6 +48,7 @@ describe("analytics (configured)", () => {
     expect(client.init).toHaveBeenCalledTimes(1);
     expect(client.init).toHaveBeenCalledWith("phc_test_key", {
       api_host: DEFAULT_POSTHOG_HOST,
+      persistence: "memory",
       capture_pageview: false,
       capture_pageleave: true,
       autocapture: false,

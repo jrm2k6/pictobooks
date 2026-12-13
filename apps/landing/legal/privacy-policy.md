@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: December 11, 2026**
+**Last updated: December 13, 2026**
 
 ## 1. Introduction
 
@@ -63,7 +63,16 @@ We use collected information to:
 - Process one-time payments and deliver your downloadable PDF
 - Provide parent-friendly customer support via [support@pictobook.app](mailto:support@pictobook.app)
 - Maintain security, prevent fraud or abuse, and keep the Service reliable
+- Measure aggregate product usage with cookieless, privacy-first analytics (without recording screen sessions or sending photo/child details)
 - Comply with applicable legal obligations
+
+### Legal Bases for Processing (EEA, UK & Switzerland)
+
+If you are located in the European Economic Area (EEA), the United Kingdom, or Switzerland, we process your personal data under the following GDPR legal bases:
+
+- **Performance of a contract (Art. 6(1)(b)):** Storing your uploaded photos, generating your coloring pages, and delivering your printable PDF coloring book.
+- **Legal obligation (Art. 6(1)(c)):** Retaining order, tax, and accounting records required by law (handled via Stripe as Merchant of Record).
+- **Legitimate interests (Art. 6(1)(f)):** Protecting the Service against fraud and abuse, troubleshooting errors, and measuring aggregate usage through cookieless, memory-only analytics.
 
 ---
 
@@ -73,9 +82,11 @@ We do **not sell personal data** or share your family photos with advertisers.
 
 We share information only with trusted infrastructure providers strictly necessary to operate the Service:
 
-- **Cloudflare (Cloudflare Workers & Cloudflare R2)** — application hosting and private encrypted storage for uploaded photos, coloring pages, and PDFs
+- **Cloudflare (Cloudflare Workers, Pages, D1 & R2)** — application hosting, database storage, and private encrypted storage for uploaded photos, coloring pages, and PDFs
+- **Clerk** — user authentication and account session management
 - **Google Gemini API** — automated image-to-coloring-page generation
-- **Payment processors** — secure checkout and receipt handling for one-time PDF purchases
+- **Stripe** — secure checkout, payment processing, and Merchant of Record services (including global VAT/sales tax calculation, invoicing, and compliance)
+- **PostHog** — cookieless, memory-only product analytics (no session recordings, no analytics cookies, and no photo or child-name data)
 - **Email and support providers** — transactional emails and customer support responses
 
 These providers receive only the minimum information required to perform their specific function.
@@ -104,9 +115,9 @@ Depending on where you live, you may have the right to:
 - Correct inaccurate information
 - Request deletion of your photos, generated books, and personal data
 - Restrict or object to certain processing
-- Request a copy of your data
+- Request a copy of your data (data portability)
 
-To exercise any of these rights, contact us at **[support@pictobook.app](mailto:support@pictobook.app)**.
+To exercise any of these rights, contact us at **[support@pictobook.app](mailto:support@pictobook.app)**. We respond to verified privacy requests within **30 days** (as required under GDPR). If you are in the EEA or UK, you also have the right to lodge a complaint with your local data protection authority (for example, the **CNIL** in France or the **ICO** in the UK).
 
 ---
 
@@ -120,7 +131,7 @@ If you believe a child under 13 has provided personal information directly to us
 
 ## 11. International Data Transfers
 
-Your information may be processed or stored in the United States or other jurisdictions where our infrastructure providers (such as Cloudflare and Google) operate. We take reasonable steps to ensure transfers comply with applicable privacy laws.
+Your information may be processed or stored in the United States or other jurisdictions where our infrastructure providers (Cloudflare, Clerk, Google, Stripe, and PostHog) operate. When personal data is transferred outside the EEA, UK, or Switzerland, we rely on appropriate safeguards such as the European Commission's Standard Contractual Clauses (SCCs) and, where applicable, the EU–US Data Privacy Framework.
 
 ---
 

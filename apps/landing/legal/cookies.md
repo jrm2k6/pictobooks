@@ -1,6 +1,6 @@
 # Cookie Policy
 
-**Last updated: December 11, 2026**
+**Last updated: December 13, 2026**
 
 ## 1. Introduction
 
@@ -53,18 +53,9 @@ Without these cookies, the website may not function properly.
 
 ---
 
-### Analytics Cookies
+### Analytics (Cookieless)
 
-Analytics cookies help us understand how visitors interact with the Service.
-
-They may collect information such as:
-
-- pages visited
-- time spent on pages
-- navigation behavior
-- device or browser information
-
-This information helps us improve our website and services.
+Pictobook uses **PostHog** configured in **cookieless, memory-only mode** (`persistence: "memory"`). It does **not** set analytics cookies or write persistent tracking identifiers to your browser's `localStorage`, and it does **not** record sessions or collect photo or child-name data. It is used solely to understand aggregate page views and checkout funnel health.
 
 ---
 
@@ -81,11 +72,11 @@ Examples include:
 
 ## 5. Third-Party Cookies
 
-Some cookies may be set by third-party services integrated with the website, such as:
+Some essential cookies may be set by third-party infrastructure providers required to operate the Service, such as:
 
-- analytics providers
-- payment processors
-- hosting platforms
+- **Clerk** (authentication and login sessions)
+- **Stripe** (secure checkout, fraud prevention, and payment processing)
+- **Cloudflare** (security and hosting)
 
 These third parties may collect information according to their own privacy policies.
 
