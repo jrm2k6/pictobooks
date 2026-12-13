@@ -26,6 +26,7 @@ import {
   hasBookFormChanges,
   initialBookForm,
 } from "./book-cover-note.js";
+import { captureEvent } from "../analytics.js";
 import styles from "./book-preview-page.module.css";
 
 const CHECKOUT_POLL_INTERVAL_MS = 1500;
@@ -188,6 +189,14 @@ export function BookPreviewPage() {
         cancelUrl: `${basePreviewUrl}&checkout=cancelled`,
       });
       if (session?.checkoutUrl) {
+        captureEvent("checkout_started", {
+          bookId,
+          runId,
+          mode,
+          pageCount: mode === "full_book" ? fullBookPageCount : slots.length,
+          priceCents:
+            mode === "full_book" ? fullBookPriceCents : previewOnlyPriceCents,
+        });
         window.location.assign(session.checkoutUrl);
       } else {
         setCheckoutError("Could not start checkout. Please try again.");
@@ -217,6 +226,12 @@ export function BookPreviewPage() {
         setJustSaved(true);
       }
       const blob = await api.downloadPrintablePdf(bookId, runId);
+      captureEvent("pdf_downloaded", {
+        bookId,
+        runId,
+        pageCount: slots.length,
+        source: "preview",
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;

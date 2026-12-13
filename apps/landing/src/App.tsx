@@ -1,9 +1,11 @@
+import { useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch } from "wouter";
+import { Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import { capturePageview } from "./lib/analytics";
 import Home from "./pages/Home";
 import AcceptableUse from "./pages/legal/AcceptableUse";
 import Cookies from "./pages/legal/Cookies";
@@ -13,6 +15,12 @@ import Refunds from "./pages/legal/Refunds";
 import TermsOfService from "./pages/legal/TermsOfService";
 
 function Router() {
+  const [location] = useLocation();
+
+  useEffect(() => {
+    capturePageview(window.location.href);
+  }, [location]);
+
   return (
     <Switch>
       <Route path={"/"} component={Home} />

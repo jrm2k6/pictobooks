@@ -11,6 +11,7 @@ import {
   formatBookLimitNote,
   hasReachedBookLimit,
 } from "./alpha-limits.js";
+import { captureEvent } from "./analytics.js";
 import styles from "./books-page.module.css";
 
 /* ── Loading skeleton ─────────────────────────────────────────────────── */
@@ -127,6 +128,11 @@ function BookCard({ book }) {
       const targetRunId = dest.search.runId;
       if (!targetRunId) return;
       const blob = await api.downloadPrintablePdf(book.bookId, targetRunId);
+      captureEvent("pdf_downloaded", {
+        bookId: book.bookId,
+        runId: targetRunId,
+        source: "bookshelf",
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;

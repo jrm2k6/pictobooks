@@ -60,3 +60,15 @@ in the browser.
 It does not upload photos, start the generation pipeline, collect payment, or
 create a real order. Screenshots are stored in
 `docs/customer-product-storybook/screenshots/`.
+
+## Analytics (optional)
+
+PostHog product analytics is disabled by default in local development, tests,
+and CI. To enable it, set the public Vite variables in `apps/web/.env` (or in
+GitHub Actions secrets for production builds):
+
+- `VITE_POSTHOG_KEY` — PostHog project token (required to enable tracking)
+- `VITE_POSTHOG_HOST` — optional ingest host (defaults to `https://us.i.posthog.com`)
+
+Session recording and autocapture are disabled so children's names, dedication
+notes, and photo filenames are never captured.

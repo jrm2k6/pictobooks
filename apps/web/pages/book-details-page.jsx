@@ -9,6 +9,7 @@ import {
   DEFAULT_STYLE_PACK_VERSION,
   STYLE_PACK_OPTIONS,
 } from "../style-packs.js";
+import { captureEvent } from "../analytics.js";
 import styles from "./book-details-page.module.css";
 
 /**
@@ -43,6 +44,12 @@ export function BookDetailsPage() {
       const { bookId } = await createBook({
         title: form.title || undefined,
         childName: form.childName || undefined,
+      });
+      captureEvent("book_created", {
+        bookId,
+        stylePackVersion: form.stylePackVersion,
+        hasChildName: Boolean(form.childName.trim()),
+        hasTitle: Boolean(form.title.trim()),
       });
       navigate({
         to: "/books/new/photos",

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   ClerkProvider,
   RedirectToSignIn,
@@ -20,6 +20,12 @@ import { AdminBookLimitsPage } from "./pages/admin-book-limits-page.jsx";
 import { AuthLayout, clerkAppearance } from "./auth-layout.jsx";
 import { createClerkRouterNavigators } from "./clerk-navigation.js";
 import { resolveTitleFromMatches } from "./page-title.js";
+import {
+  capturePageview,
+  identifyUser,
+  initAnalytics,
+  resetAnalytics,
+} from "./analytics.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -28,6 +34,7 @@ import {
   RouterProvider,
   Outlet,
   redirect,
+  useLocation,
   useMatches,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
@@ -42,10 +49,29 @@ if (!PUBLISHABLE_KEY) {
 
 function RootLayout() {
   const matches = useMatches();
+  const location = useLocation();
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const wasSignedInRef = useRef(false);
 
   useEffect(() => {
     document.title = resolveTitleFromMatches(matches);
   }, [matches]);
+
+  useEffect(() => {
+    const url = new URL(location.href, window.location.origin).toString();
+    capturePageview(url);
+  }, [location.href]);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (isSignedIn && userId) {
+      identifyUser(userId);
+      wasSignedInRef.current = true;
+    } else if (wasSignedInRef.current) {
+      resetAnalytics();
+      wasSignedInRef.current = false;
+    }
+  }, [isLoaded, isSignedIn, userId]);
 
   return <Outlet />;
 }
@@ -244,6 +270,8 @@ const queryClient = new QueryClient({
     queries: { staleTime: 1000 * 60 * 5 },
   },
 });
+
+initAnalytics();
 
 createRoot(document.getElementById("root")).render(
   <ClerkProvider

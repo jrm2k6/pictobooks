@@ -8,6 +8,7 @@ import { formatApiError } from "../alpha-limits.js";
 import { calculateBookPriceCents, formatUsd } from "../pricing.js";
 import { sha256Hex } from "../sha256.js";
 import { normalizeStylePackVersion } from "../style-packs.js";
+import { captureEvent } from "../analytics.js";
 import styles from "./photo-selection-page.module.css";
 
 const ACCEPTED_TYPES = "image/jpeg,image/png,image/webp";
@@ -103,6 +104,13 @@ export function PhotoSelectionPage() {
           )
         )
       );
+
+      captureEvent("photos_uploaded", {
+        bookId,
+        runId,
+        photoCount: photos.length,
+        stylePackVersion,
+      });
 
       // 4. Store photo metadata in sessionStorage so OrderPagesPage can show thumbnails
       const photoMeta = photos.map((p, i) => ({

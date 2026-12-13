@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useApiClient } from "../api-client.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
+import { captureEvent } from "../analytics.js";
 import styles from "./order-pages-page.module.css";
 
 /**
@@ -75,6 +76,13 @@ export function OrderPagesPage() {
 
   async function handleMakePages() {
     await startRun();
+    captureEvent("book_run_started", {
+      bookId,
+      runId,
+      photoCount: photos.length,
+      previewPageCount,
+      hasQueuedRemainder,
+    });
     navigate({ to: "/books/new/creating", search: { bookId, runId } });
   }
 

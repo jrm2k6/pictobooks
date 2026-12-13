@@ -1,6 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import { Link } from "wouter";
 import Seo from "@/components/Seo";
+import { captureEvent } from "@/lib/analytics";
 
 interface LegalPageProps {
   content: string;
@@ -50,6 +51,9 @@ export default function LegalPage({
           </Link>
           <a
             href="https://studio.pictobook.app"
+            onClick={() =>
+              captureEvent("cta_clicked", { placement: "legal_nav" })
+            }
             className="btn-coral rounded-full px-5 py-2 text-sm font-bold"
           >
             Create Your Book

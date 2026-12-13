@@ -9,6 +9,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import Seo from "@/components/Seo";
+import { captureEvent } from "@/lib/analytics";
 
 const STUDIO_URL = "https://studio.pictobook.app";
 const SUPPORT_EMAIL = "support@pictobook.app";
@@ -211,6 +212,7 @@ export default function Home() {
             </div>
             <a
               href={STUDIO_URL}
+              onClick={() => captureEvent("cta_clicked", { placement: "nav" })}
               className="btn-coral rounded-full px-5 py-2 text-sm font-bold"
             >
               Create Your Book
@@ -288,6 +290,9 @@ export default function Home() {
                 <div className="flex flex-wrap items-center gap-3">
                   <a
                     href={STUDIO_URL}
+                    onClick={() =>
+                      captureEvent("cta_clicked", { placement: "hero" })
+                    }
                     className="btn-coral inline-flex items-center justify-center rounded-xl px-7 py-3.5 text-base font-bold shadow-sm"
                   >
                     Start Your Free 5-Page Preview
@@ -867,6 +872,9 @@ export default function Home() {
                   <div>
                     <a
                       href={STUDIO_URL}
+                      onClick={() =>
+                        captureEvent("cta_clicked", { placement: "pricing" })
+                      }
                       className="btn-coral w-full inline-flex items-center justify-center rounded-xl px-6 py-4 text-base font-bold"
                     >
                       Create Your Coloring Book
@@ -1003,6 +1011,9 @@ export default function Home() {
                 <div className="flex justify-center">
                   <a
                     href={STUDIO_URL}
+                    onClick={() =>
+                      captureEvent("cta_clicked", { placement: "final_cta" })
+                    }
                     className="btn-coral inline-flex items-center justify-center rounded-xl px-8 py-4 text-base font-bold"
                   >
                     Start Your Free 5-Page Preview
