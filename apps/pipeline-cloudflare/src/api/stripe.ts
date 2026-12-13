@@ -1,4 +1,6 @@
 export const STRIPE_WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
+// Digital Finished Artwork - downloaded - non subscription - with permanent rights
+export const STRIPE_DIGITAL_ARTWORK_TAX_CODE = "txcd_10505001";
 
 export type StripeCheckoutLineItem = {
   name: string;
@@ -6,6 +8,7 @@ export type StripeCheckoutLineItem = {
   unitAmountCents: number;
   quantity: number;
   currency: string;
+  taxCode?: string;
 };
 
 export type CreateCheckoutSessionInput = {
@@ -58,6 +61,7 @@ export class HttpStripeClient implements StripeClient {
   ): Promise<CreateCheckoutSessionResult> {
     const params = new URLSearchParams();
     params.set("mode", "payment");
+    params.set("managed_payments[enabled]", "true");
     params.set("allow_promotion_codes", "true");
     params.set("success_url", input.successUrl);
     params.set("cancel_url", input.cancelUrl);
@@ -83,6 +87,10 @@ export class HttpStripeClient implements StripeClient {
       params.set(
         `line_items[${index}][price_data][product_data][name]`,
         item.name
+      );
+      params.set(
+        `line_items[${index}][price_data][product_data][tax_code]`,
+        item.taxCode ?? STRIPE_DIGITAL_ARTWORK_TAX_CODE
       );
       if (item.description) {
         params.set(

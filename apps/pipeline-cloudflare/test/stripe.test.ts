@@ -157,12 +157,19 @@ describe("HttpStripeClient", () => {
     expect(headers["Idempotency-Key"]).toBe("order-abc");
     const params = new URLSearchParams(String(capturedInit?.body));
     expect(params.get("mode")).toBe("payment");
+    expect(params.get("managed_payments[enabled]")).toBe("true");
     expect(params.get("allow_promotion_codes")).toBe("true");
     expect(params.get("customer_email")).toBe("parent@example.com");
     expect(params.get("metadata[orderId]")).toBe("order-abc");
     expect(params.get("line_items[0][price_data][unit_amount]")).toBe("499");
+    expect(
+      params.get("line_items[0][price_data][product_data][tax_code]")
+    ).toBe("txcd_10505001");
     expect(params.get("line_items[0][quantity]")).toBe("1");
     expect(params.get("line_items[1][price_data][unit_amount]")).toBe("75");
+    expect(
+      params.get("line_items[1][price_data][product_data][tax_code]")
+    ).toBe("txcd_10505001");
     expect(params.get("line_items[1][quantity]")).toBe("7");
   });
 });
