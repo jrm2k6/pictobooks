@@ -7,7 +7,7 @@ const legal = {
   terms: {
     title: "Terms of Service",
     description:
-      "Review the Pictobook terms of service covering printable US Letter PDF coloring books, free 5-page previews, one-time pricing, and support.",
+      "Review the Pictobook terms of service covering printable US Letter and A4 PDF coloring books, free 5-page previews, one-time pricing, and support.",
   },
   refunds: {
     title: "Refund Policy",

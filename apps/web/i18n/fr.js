@@ -191,6 +191,9 @@ export const fr = {
         "Impossible de télécharger le PDF. Réessayez ou ouvrez le livre.",
       preparingPdf: "Préparation…",
       downloadPdf: "Télécharger le PDF",
+      paperSizeAria: "Format du PDF",
+      paperSizeLetter: "US Letter",
+      paperSizeA4: "A4",
     },
   },
 
@@ -499,9 +502,15 @@ export const fr = {
     preparingPdf: "Préparation de votre PDF…",
     retryPdfDownload: "Réessayer le téléchargement du PDF",
     downloadPrintablePdf: "Télécharger le PDF imprimable",
+    paperSizeLabel: "Format de papier",
+    paperSizeAria: "Choisir le format du PDF",
+    paperSizeLetter: "US Letter",
+    paperSizeA4: "A4",
     printTipsLabel: "Conseils d’impression :",
-    printTipsBody:
-      " Format US Letter (21,6 × 27,9 cm) · Imprimez à taille réelle ou ajusté à la page (A4 compatible)",
+    printTipsLetter:
+      " Format US Letter (21,6 × 27,9 cm) · Imprimez à taille réelle (100 %) ou ajusté à la page",
+    printTipsA4:
+      " Format A4 (21 × 29,7 cm) · Imprimez à taille réelle (100 %) ou ajusté à la page",
     pdfNotReady:
       "Votre livre n’est pas encore prêt à être téléchargé. Vérifiez que chaque page incluse est bien validée.",
     pdfTooLarge: "Ce livre est trop volumineux pour être téléchargé en PDF.",
@@ -522,7 +531,7 @@ export const fr = {
     unlockAndDownload:
       "Débloquer et télécharger le PDF ({{count}} pages) — {{price}}",
     unlockSingleSub:
-      "Paiement unique. PDF imprimable instantané au format US Letter (compatible A4).",
+      "Paiement unique. PDF imprimable instantané au format A4 (21 × 29,7 cm) ou US Letter.",
     backToReview: "Retour à la vérification des pages",
     frontCoverCaptionColor: "Page 1 · Couverture (Couleurs douces)",
     frontCoverCaptionBw: "Page 1 · Couverture (Noir & blanc à colorier)",

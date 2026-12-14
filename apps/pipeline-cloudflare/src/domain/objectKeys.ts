@@ -60,8 +60,10 @@ export const objectKeys = {
     bookId: string;
     runId: string;
     revision: string;
+    paperSize?: "letter" | "a4";
   }): string {
-    return `books/${segment("bookId", input.bookId)}/runs/${segment("runId", input.runId)}/exports/${segment("revision", input.revision)}/book.pdf`;
+    const filename = input.paperSize === "a4" ? "book-a4.pdf" : "book.pdf";
+    return `books/${segment("bookId", input.bookId)}/runs/${segment("runId", input.runId)}/exports/${segment("revision", input.revision)}/${filename}`;
   },
 
   styleBible(stylePackVersion: string): string {

@@ -33,3 +33,19 @@ test("rejects unsafe or mutable path segments", () => {
     /safe object-key segment/
   );
 });
+
+test("builds distinct book export keys for US Letter and A4", () => {
+  const base = { bookId: "book_1", runId: "run_1", revision: "v1" };
+  assert.equal(
+    objectKeys.bookExport(base),
+    "books/book_1/runs/run_1/exports/v1/book.pdf"
+  );
+  assert.equal(
+    objectKeys.bookExport({ ...base, paperSize: "letter" }),
+    "books/book_1/runs/run_1/exports/v1/book.pdf"
+  );
+  assert.equal(
+    objectKeys.bookExport({ ...base, paperSize: "a4" }),
+    "books/book_1/runs/run_1/exports/v1/book-a4.pdf"
+  );
+});

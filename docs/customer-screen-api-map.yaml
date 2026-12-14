@@ -82,7 +82,7 @@ operationStatus:
   downloadPrintablePdf:
     worker: implemented
     reactClient: connected
-    details: The alpha-enabled primary run exports its current explicitly approved candidates in preview order using an authenticated PDF response.
+    details: The primary run exports its current explicitly approved candidates in preview order as a private US Letter (default) or A4 (`?paperSize=a4`) PDF attachment.
   listEditions:
     worker: implemented
     reactClient: disconnected
@@ -197,7 +197,7 @@ screens:
         nextScreen: preview
       - event: Download PDF
         operationId: downloadPrintablePdf
-        note: Shown directly on paid, fully approved book cards on the bookshelf.
+        note: Shown directly on paid, fully approved book cards on the bookshelf with a US Letter / A4 paper-size toggle (defaults to A4 in French, US Letter in English).
       - event: View order status
         operationId: getOrder
         nextScreen: complete
@@ -404,7 +404,7 @@ screens:
         note: Saves dirty cover/dedication first, creates a Stripe Checkout session via POST /v1/books/{bookId}/checkout, and redirects to checkoutUrl.
       - event: Download printable PDF
         operationId: downloadPrintablePdf
-        note: Available when the book has a paid order (or printablePdfEnabled override is active) and every included page is explicitly approved. Includes composed Front Cover, interior pages, and Back / Dedication Note page.
+        note: Available when the book has a paid order (or printablePdfEnabled override is active) and every included page is explicitly approved. Supports `paperSize=letter` (default in EN) or `paperSize=a4` (default in FR). Includes composed Front Cover, interior pages, and Back / Dedication Note page.
       - event: Back to page review
         operationId: getBookRun
         nextScreen: review

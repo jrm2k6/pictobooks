@@ -250,12 +250,25 @@ export function useApiClient() {
     getBookRun: (bookId, runId) =>
       request("GET", `/v1/books/${bookId}/runs/${runId}`),
 
-    downloadPrintablePdf: (bookId, runId) =>
-      request(
+    /**
+     * GET /v1/books/:bookId/runs/:runId/printable-pdf[?paperSize=letter|a4] → Blob
+     *
+     * @param {string} bookId
+     * @param {string} runId
+     * @param {{ paperSize?: "letter" | "a4" }} [options]
+     */
+    downloadPrintablePdf: (bookId, runId, options) => {
+      const paperSize = options?.paperSize;
+      const query =
+        paperSize != null && paperSize !== ""
+          ? `?paperSize=${encodeURIComponent(paperSize)}`
+          : "";
+      return request(
         "GET",
-        `/v1/books/${encodeURIComponent(bookId)}/runs/${encodeURIComponent(runId)}/printable-pdf`,
+        `/v1/books/${encodeURIComponent(bookId)}/runs/${encodeURIComponent(runId)}/printable-pdf${query}`,
         { pdf: true }
-      ),
+      );
+    },
 
     /**
      * POST /v1/books/:bookId/checkout → { orderId, checkoutUrl, mode, paidPageCount, totalCents, currency }

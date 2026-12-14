@@ -485,12 +485,23 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-secondary);
+  min-height: 28px;
   padding: 5px 11px;
   border-radius: 999px;
   cursor: pointer;
   transition:
     background 0.15s,
     color 0.15s;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-navy);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
 }
 
 .colorModeBtnActive {
@@ -977,6 +988,26 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 20px;
+}
+
+.downloadControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.paperSizeRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.paperSizeLabel {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }
 
 .printTips {

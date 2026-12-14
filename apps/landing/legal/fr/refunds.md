@@ -12,7 +12,7 @@ Si toutefois un problème survient après l'achat de votre PDF imprimable, nous 
 
 ## 2. Ce que vous achetez
 
-- **Produit :** un livre de coloriage **PDF haute résolution prêt à imprimer** (couverture personnalisée, dédicace personnelle et 5 à 30 pages de coloriage validées, au format Lettre US 21,6 × 27,9 cm), livré immédiatement par téléchargement.
+- **Produit :** un livre de coloriage **PDF haute résolution prêt à imprimer** (couverture personnalisée, dédicace personnelle et 5 à 30 pages de coloriage validées, aux formats A4 21 × 29,7 cm et Lettre US 21,6 × 27,9 cm), livré immédiatement par téléchargement.
 - **Tarif :** **4,99 €** pour 5 pages + **0,75 € par page supplémentaire** (jusqu'à 30 pages = **23,74 €**). Paiement unique, sans abonnement.
 - **Impression :** votre PDF est livré prêt à imprimer. Pictobook ne propose pas actuellement l'expédition de livres imprimés physiques.
 

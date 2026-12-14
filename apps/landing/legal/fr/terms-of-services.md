@@ -6,7 +6,7 @@
 
 Bienvenue sur **Pictobook** (« Pictobook », « nous », « notre » ou « nos »).
 
-Pictobook propose un service web (`pictobook.app` et `studio.pictobook.app`) permettant aux parents et aux proches d'importer des photos de famille afin de générer des **livres de coloriage PDF personnalisés prêts à imprimer** (format Lettre US 21,6 × 27,9 cm), comprenant une couverture sur mesure, une dédicace personnelle et de 5 à 30 pages de coloriage validées.
+Pictobook propose un service web (`pictobook.app` et `studio.pictobook.app`) permettant aux parents et aux proches d'importer des photos de famille afin de générer des **livres de coloriage PDF personnalisés prêts à imprimer** (formats A4 21 × 29,7 cm et Lettre US 21,6 × 27,9 cm), comprenant une couverture sur mesure, une dédicace personnelle et de 5 à 30 pages de coloriage validées.
 
 Les présentes Conditions générales d'utilisation (« Conditions ») régissent votre accès et votre utilisation du site Pictobook, de l'application studio et des services associés (collectivement, le **Service**). En accédant au Service ou en l'utilisant, vous acceptez d'être lié par les présentes Conditions. Si vous ne les acceptez pas, veuillez ne pas utiliser le Service.
 
@@ -20,7 +20,7 @@ Vous devez être âgé d'**au moins 18 ans** (ou d'au moins 13 ans avec l'autori
 
 ## 3. Description du produit et aperçu gratuit de 5 pages
 
-- **PDF numérique prêt à imprimer :** chaque livre de coloriage Pictobook est livré sous la forme d'un **PDF haute résolution prêt à imprimer** (format Lettre US 8,5×11 po / 21,6 × 27,9 cm).
+- **PDF numérique prêt à imprimer :** chaque livre de coloriage Pictobook est livré sous la forme d'un **PDF haute résolution prêt à imprimer** (formats A4 21 × 29,7 cm et Lettre US 8,5×11 po / 21,6 × 27,9 cm).
 - **Nombre de pages :** vous pouvez composer des livres contenant de **5 à 30 pages de coloriage**, accompagnées d'une couverture personnalisée et d'une page de dédicace.
 - **Aperçu gratuit de 5 pages :** avant tout paiement, Pictobook vous permet de générer et de vérifier gratuitement vos **5 premières pages de coloriage** afin de contrôler le style et le niveau de détail selon l'âge de votre enfant (Maternelle, 3–6 ans, ou Primaire, 7–11 ans).
 

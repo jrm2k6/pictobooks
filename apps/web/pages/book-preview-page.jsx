@@ -30,6 +30,7 @@ import {
   initialBookForm,
 } from "./book-cover-note.js";
 import { captureEvent } from "../analytics.js";
+import { pdfFilenameForPaperSize, resolvePaperSize } from "../paper-size.js";
 import styles from "./book-preview-page.module.css";
 
 const CHECKOUT_POLL_INTERVAL_MS = 1500;
@@ -85,6 +86,8 @@ export function BookPreviewPage() {
   const [dismissedCancel, setDismissedCancel] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
+  const [selectedPaperSize, setSelectedPaperSize] = useState(null);
+  const paperSize = resolvePaperSize(selectedPaperSize, locale);
 
   useEffect(() => {
     if (!book || hydratedBookId === book.bookId) return;
@@ -234,17 +237,20 @@ export function BookPreviewPage() {
         await updateBook.mutateAsync(buildBookUpdatePayload(form));
         setJustSaved(true);
       }
-      const blob = await api.downloadPrintablePdf(bookId, runId);
+      const blob = await api.downloadPrintablePdf(bookId, runId, {
+        paperSize,
+      });
       captureEvent("pdf_downloaded", {
         bookId,
         runId,
         pageCount: slots.length,
+        paperSize,
         source: "preview",
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "pictobook.pdf";
+      link.download = pdfFilenameForPaperSize(paperSize);
       document.body.append(link);
       link.click();
       link.remove();
@@ -548,23 +554,56 @@ export function BookPreviewPage() {
           ) : canDownloadPdf ? (
             <div className={styles.downloadPanel}>
               <div className={styles.downloadActions}>
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  onClick={() => download.mutate()}
-                  disabled={
-                    !canDownload || download.isPending || updateBook.isPending
-                  }
-                >
-                  {download.isPending
-                    ? t("bookPreview.preparingPdf")
-                    : download.isError
-                      ? t("bookPreview.retryPdfDownload")
-                      : t("bookPreview.downloadPrintablePdf")}
-                </button>
+                <div className={styles.downloadControls}>
+                  <div className={styles.paperSizeRow}>
+                    <span className={styles.paperSizeLabel}>
+                      {t("bookPreview.paperSizeLabel")}
+                    </span>
+                    <div
+                      className={styles.colorModeToggle}
+                      role="group"
+                      aria-label={t("bookPreview.paperSizeAria")}
+                    >
+                      <button
+                        type="button"
+                        className={`${styles.colorModeBtn} ${paperSize === "letter" ? styles.colorModeBtnActive : ""}`}
+                        aria-pressed={paperSize === "letter"}
+                        disabled={download.isPending}
+                        onClick={() => setSelectedPaperSize("letter")}
+                      >
+                        {t("bookPreview.paperSizeLetter")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.colorModeBtn} ${paperSize === "a4" ? styles.colorModeBtnActive : ""}`}
+                        aria-pressed={paperSize === "a4"}
+                        disabled={download.isPending}
+                        onClick={() => setSelectedPaperSize("a4")}
+                      >
+                        {t("bookPreview.paperSizeA4")}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.primaryBtn}
+                    onClick={() => download.mutate()}
+                    disabled={
+                      !canDownload || download.isPending || updateBook.isPending
+                    }
+                  >
+                    {download.isPending
+                      ? t("bookPreview.preparingPdf")
+                      : download.isError
+                        ? t("bookPreview.retryPdfDownload")
+                        : t("bookPreview.downloadPrintablePdf")}
+                  </button>
+                </div>
                 <p className={styles.printTips}>
                   <strong>{t("bookPreview.printTipsLabel")}</strong>
-                  {t("bookPreview.printTipsBody")}
+                  {paperSize === "a4"
+                    ? t("bookPreview.printTipsA4")
+                    : t("bookPreview.printTipsLetter")}
                 </p>
               </div>
               {download.isError &&

@@ -517,10 +517,12 @@ const route = async (
     /^\/v1\/books\/([^/]+)\/runs\/([^/]+)\/printable-pdf$/
   );
   if (request.method === "GET" && printablePdf) {
+    const rawPaperSize = url.searchParams.get("paperSize");
     return api.downloadPrintablePdf(
       principal,
       safePathId(printablePdf[1]),
-      safePathId(printablePdf[2])
+      safePathId(printablePdf[2]),
+      rawPaperSize === null ? undefined : rawPaperSize
     );
   }
 

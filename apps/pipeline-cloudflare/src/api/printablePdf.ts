@@ -44,6 +44,24 @@ const DEFAULT_BOOK_TITLE = "My Coloring Book";
 const COVER_COLOPHON_TEXT = "PICTOBOOK.APP";
 const NOTES_COLOPHON_PREFIX = "MADE WITH PICTOBOOK.APP";
 
+export type PaperSize = "letter" | "a4";
+
+export const DEFAULT_PAPER_SIZE: PaperSize = "letter";
+
+export const PAPER_SIZE_DIMENSIONS: Record<PaperSize, [number, number]> = {
+  letter: PageSizes.Letter,
+  a4: PageSizes.A4,
+};
+
+export function normalizePaperSize(value: unknown): PaperSize | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "letter" || normalized === "a4") {
+    return normalized;
+  }
+  return null;
+}
+
 const WIN_ANSI_EXTENDED = new Set<number>([
   0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030,
   0x0160, 0x2039, 0x0152, 0x017d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022,
@@ -325,7 +343,8 @@ export async function createPrintablePdf(
   bookId: string,
   runId: string,
   now: string,
-  allowMockSvg: boolean
+  allowMockSvg: boolean,
+  paperSize: PaperSize = DEFAULT_PAPER_SIZE
 ): Promise<Uint8Array> {
   // Resolve membership, ordering, current slot lineage, book cover/note
   // metadata, and candidate artifacts from one read snapshot.
@@ -532,13 +551,15 @@ export async function createPrintablePdf(
       ? { kind: "png", png: embedPng(pdf, artworkAsset.bytes) }
       : { kind: "jpg", jpg: await pdf.embedJpg(artworkAsset.bytes) };
 
+  const pageDimensions = PAPER_SIZE_DIMENSIONS[paperSize];
+
   // Page 1: Template Front Cover
-  const coverPage = pdf.addPage(PageSizes.Letter);
+  const coverPage = pdf.addPage(pageDimensions);
   drawCoverPage(coverPage, bookMeta, template, coverArtwork, fonts);
 
   // Interior pages: all included approved pages in order
   for (const loaded of loadedArtifacts) {
-    const page = pdf.addPage(PageSizes.Letter);
+    const page = pdf.addPage(pageDimensions);
     const interiorBox: Rect = {
       x: PRINT_MARGIN_PT,
       y: PRINT_MARGIN_PT,
@@ -549,7 +570,7 @@ export async function createPrintablePdf(
   }
 
   // Last Page: Matching Back Dedication & Bookplate Page
-  const backPage = pdf.addPage(PageSizes.Letter);
+  const backPage = pdf.addPage(pageDimensions);
   const colophonYear = /^\d{4}/.test(now) ? now.slice(0, 4) : "2026";
   drawBackPage(backPage, bookMeta, template, fonts, colophonYear);
 
@@ -732,10 +753,13 @@ function drawCoverPage(
   const pageHeight = page.getHeight();
   const fullBox: Rect = { x: 0, y: 0, width: pageWidth, height: pageHeight };
 
+  let artworkRect: Rect;
   if (artwork.kind === "png") {
+    artworkRect = fitInBox(fullBox, artwork.png.width, artwork.png.height);
     drawEmbeddedPng(page, artwork.png, fullBox);
   } else {
     const fit = fitInBox(fullBox, artwork.jpg.width, artwork.jpg.height);
+    artworkRect = fit;
     page.drawImage(artwork.jpg, {
       x: fit.x,
       y: fit.y,
@@ -744,11 +768,11 @@ function drawCoverPage(
     });
   }
 
-  const safeLeft = template.safeZone.left * pageWidth;
-  const safeRight = template.safeZone.right * pageWidth;
-  const safeTop = template.safeZone.top * pageHeight;
-  const safeBottom = template.safeZone.bottom * pageHeight;
-  const maxTextWidth = pageWidth - safeLeft - safeRight;
+  const safeLeft = template.safeZone.left * artworkRect.width;
+  const safeRight = template.safeZone.right * artworkRect.width;
+  const safeTop = template.safeZone.top * artworkRect.height;
+  const safeBottom = template.safeZone.bottom * artworkRect.height;
+  const maxTextWidth = artworkRect.width - safeLeft - safeRight;
 
   const titleText =
     sanitizeForFont(book.title, fonts.title, false) || DEFAULT_BOOK_TITLE;
@@ -788,7 +812,10 @@ function drawCoverPage(
     ruleGapBottom +
     subtitleLines.length * subtitleLineHeight;
 
-  const safeCenterY = safeBottom + (pageHeight - safeTop - safeBottom) / 2;
+  const safeCenterY =
+    artworkRect.y +
+    safeBottom +
+    (artworkRect.height - safeTop - safeBottom) / 2;
   let cursorY = safeCenterY + totalBlockHeight / 2 - titleSize * 0.82;
 
   for (const line of titleLines) {
@@ -837,11 +864,11 @@ function drawCoverPage(
     cursorY -= subtitleLineHeight;
   }
 
-  // Quiet front-cover colophon
+  // Quiet front-cover colophon anchored to the fitted artwork frame
   drawTrackedCenteredText(
     page,
     COVER_COLOPHON_TEXT,
-    20,
+    artworkRect.y + 20,
     fonts.uiSemiBold,
     8.5,
     1.5,
@@ -1025,16 +1052,18 @@ function drawBackPage(
   drawBookBorder(page, template.notesFrameStyle, 2.0);
 
   const pageWidth = page.getWidth();
+  const pageHeight = page.getHeight();
   const centerX = pageWidth / 2;
   const maxNoteWidth = pageWidth - 2 * (PRINT_MARGIN_PT + 64);
+  const middleOffset = (pageHeight - PageSizes.Letter[1]) / 2;
 
-  // 1. Ex-Libris Bookplate Header
-  drawNotesHeaderOrnament(page, template.id, centerX, 718);
+  // 1. Ex-Libris Bookplate Header (anchored to top margin)
+  drawNotesHeaderOrnament(page, template.id, centerX, pageHeight - 74);
 
   drawTrackedCenteredText(
     page,
     "THIS COLORING BOOK BELONGS TO",
-    672,
+    pageHeight - 120,
     fonts.uiSemiBold,
     9.5,
     1.6,
@@ -1050,15 +1079,15 @@ function drawBackPage(
     drawCenteredText(
       page,
       childName,
-      632,
+      pageHeight - 160,
       fonts.accent,
       nameSize,
       rgb(0.1, 0.1, 0.1)
     );
   } else {
     page.drawLine({
-      start: { x: centerX - 125, y: 634 },
-      end: { x: centerX + 125, y: 634 },
+      start: { x: centerX - 125, y: pageHeight - 158 },
+      end: { x: centerX + 125, y: pageHeight - 158 },
       thickness: 1.1,
       color: rgb(0.22, 0.22, 0.22),
     });
@@ -1080,7 +1109,7 @@ function drawBackPage(
       10
     );
     const blockHeight = noteLines.length * lineHeight + (fromText ? 34 : 0);
-    const centerBandY = 435;
+    const centerBandY = 435 + middleOffset;
     let cursorY = centerBandY + blockHeight / 2 - noteSize;
 
     // Top rule
@@ -1132,13 +1161,13 @@ function drawBackPage(
   } else {
     // Purposeful Colorable Bookplate empty state
     page.drawLine({
-      start: { x: centerX - dividerHalf, y: 520 },
-      end: { x: centerX + dividerHalf, y: 520 },
+      start: { x: centerX - dividerHalf, y: 520 + middleOffset },
+      end: { x: centerX + dividerHalf, y: 520 + middleOffset },
       thickness: 0.8,
       color: rgb(0.45, 0.45, 0.45),
     });
 
-    drawBookplateCrest(page, template.id, centerX, 444);
+    drawBookplateCrest(page, template.id, centerX, 444 + middleOffset);
 
     const fallbackLine = fromText
       ? `With love from ${fromText}`
@@ -1146,15 +1175,15 @@ function drawBackPage(
     drawCenteredText(
       page,
       fallbackLine,
-      368,
+      368 + middleOffset,
       fonts.accent,
       15,
       rgb(0.18, 0.18, 0.18)
     );
 
     page.drawLine({
-      start: { x: centerX - dividerHalf, y: 344 },
-      end: { x: centerX + dividerHalf, y: 344 },
+      start: { x: centerX - dividerHalf, y: 344 + middleOffset },
+      end: { x: centerX + dividerHalf, y: 344 + middleOffset },
       thickness: 0.8,
       color: rgb(0.45, 0.45, 0.45),
     });
@@ -1275,7 +1304,7 @@ function drawBackPage(
   );
 }
 
-function fitInBox(box: Rect, imageWidth: number, imageHeight: number) {
+export function fitInBox(box: Rect, imageWidth: number, imageHeight: number) {
   const scale = Math.min(box.width / imageWidth, box.height / imageHeight);
   const width = imageWidth * scale;
   const height = imageHeight * scale;

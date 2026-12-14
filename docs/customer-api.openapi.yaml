@@ -382,13 +382,23 @@ paths:
         `full_book` orders, once all remainder pages are generated and approved)
         or when `PRINTABLE_PDF_ENABLED=true`. Resolves the current page in each
         slot at request time and requires explicit customer approval for every
-        included page. Composes a US Letter PDF with a template Front Cover
-        (selected `coverTemplate` and `coverColorMode`, title with curated
-        typography, optional child subtitle), all included interior pages in
-        photo order, and a matching Back Dedication & Bookplate keepsake page.
+        included page. Composes a US Letter (612 × 792 pt, default) or A4
+        (595.28 × 841.89 pt) PDF with a template Front Cover (selected
+        `coverTemplate` and `coverColorMode`, title with curated typography,
+        optional child subtitle), all included interior pages in photo order,
+        and a matching Back Dedication & Bookplate keepsake page.
+      parameters:
+        - name: paperSize
+          in: query
+          required: false
+          description: Target print paper size. Defaults to `letter` (US Letter, 8.5 × 11 in) when omitted.
+          schema:
+            type: string
+            enum: [letter, a4]
+            default: letter
       responses:
         "200":
-          description: Private US Letter PDF attachment
+          description: Private US Letter or A4 PDF attachment
           headers:
             Cache-Control:
               schema:
@@ -397,11 +407,13 @@ paths:
             Content-Disposition:
               schema:
                 type: string
-                const: attachment; filename="pictobook.pdf"
+                enum:
+                  - attachment; filename="pictobook.pdf"
+                  - attachment; filename="pictobook-a4.pdf"
           content:
             application/pdf: {}
         "400":
-          description: Invalid book or run identifier
+          description: Invalid book or run identifier, or unsupported `paperSize` (`invalid_paper_size`)
           content:
             application/json:
               schema:

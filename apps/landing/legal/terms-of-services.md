@@ -6,7 +6,7 @@
 
 Welcome to **Pictobook** ("Pictobook", "we", "our", or "us").
 
-Pictobook provides a web service (`pictobook.app` and `studio.pictobook.app`) that lets parents and gift-givers upload family photographs and generate personalized, printable **US Letter (8.5×11") PDF coloring books** featuring a custom cover, a personal dedication note, and 5 to 30 approved coloring pages.
+Pictobook provides a web service (`pictobook.app` and `studio.pictobook.app`) that lets parents and gift-givers upload family photographs and generate personalized, printable **US Letter (8.5×11") or A4 (210×297 mm) PDF coloring books** featuring a custom cover, a personal dedication note, and 5 to 30 approved coloring pages.
 
 These Terms of Service ("Terms") govern your access to and use of the Pictobook website, studio application, and related services (collectively, the **Service**). By accessing or using the Service, you agree to be bound by these Terms. If you do not agree, please do not use the Service.
 
@@ -20,7 +20,7 @@ You must be **at least 18 years old** (or at least 13 years old with the permiss
 
 ## 3. Product Description & Free 5-Page Preview
 
-- **Printable Digital PDF:** Each Pictobook coloring book is delivered as a high-resolution, print-ready **US Letter (8.5×11") PDF**.
+- **Printable Digital PDF:** Each Pictobook coloring book is delivered as a high-resolution, print-ready **US Letter (8.5×11") or A4 (210×297 mm) PDF**.
 - **Book Length:** You can create books containing **5 to 30 coloring pages**, plus a custom cover page and dedication note.
 - **Free 5-Page Preview:** Before paying, Pictobook lets you generate and review your **first 5 coloring pages free** so you can verify the style and quality for your child's age level (Preschool, ages 3–6, or Elementary, ages 7–11).
 
@@ -30,7 +30,7 @@ You must be **at least 18 years old** (or at least 13 years old with the permiss
 
 - **Transparent Pricing:** Printable PDF coloring books cost **$4.99** for the first 5 pages, plus **$0.75 per additional page** (up to 30 pages = **$23.74** maximum).
 - **One-Time Payment:** Every purchase is a **one-time payment**. There is **no recurring subscription** or automatic renewal.
-- **Instant Digital Delivery:** Once your one-time payment is confirmed, your complete US Letter PDF coloring book is unlocked for immediate digital download.
+- **Instant Digital Delivery:** Once your one-time payment is confirmed, your complete US Letter or A4 PDF coloring book is unlocked for immediate digital download.
 - **Payment Processing:** Payments are processed securely through our third-party payment processor. By completing a purchase, you agree to provide valid payment information and pay all applicable fees and taxes.
 
 ---
