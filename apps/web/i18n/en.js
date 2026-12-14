@@ -185,6 +185,9 @@ export const en = {
       downloadError: "Couldn't download PDF. Try again or open the book.",
       preparingPdf: "Preparing…",
       downloadPdf: "Download PDF",
+      paperSizeAria: "PDF paper size",
+      paperSizeLetter: "US Letter",
+      paperSizeA4: "A4",
     },
   },
 
@@ -483,9 +486,15 @@ export const en = {
     preparingPdf: "Preparing your PDF…",
     retryPdfDownload: "Retry PDF download",
     downloadPrintablePdf: "Download printable PDF",
+    paperSizeLabel: "Paper size",
+    paperSizeAria: "Choose PDF paper size",
+    paperSizeLetter: "US Letter",
+    paperSizeA4: "A4",
     printTipsLabel: "Print tips:",
-    printTipsBody:
-      " US Letter (8.5 × 11 in) · Print at actual size or fit to page",
+    printTipsLetter:
+      " US Letter (8.5 × 11 in) · Print at actual size (100%) or fit to page",
+    printTipsA4:
+      " A4 (210 × 297 mm) · Print at actual size (100%) or fit to page",
     pdfNotReady:
       "Your book isn't ready to download. Check that every included page is approved.",
     pdfTooLarge: "This book is too large to download as a PDF.",
@@ -504,7 +513,7 @@ export const en = {
       "Skip the remaining {{count}} photos and download your {{pages}}-page PDF now.",
     unlockAndDownload: "Unlock & download {{count}}-page PDF — {{price}}",
     unlockSingleSub:
-      "One-time payment. Instant printable PDF formatted for US Letter (8.5 × 11 in).",
+      "One-time payment. Instant printable PDF in US Letter (8.5 × 11 in) or A4 (210 × 297 mm).",
     backToReview: "Back to page review",
     frontCoverCaptionColor: "Page 1 · Front cover (Soft color)",
     frontCoverCaptionBw: "Page 1 · Front cover (B&W color-in)",

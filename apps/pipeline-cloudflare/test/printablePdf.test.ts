@@ -12,6 +12,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/api/auth.js";
 import {
   createPrintablePdf,
+  fitInBox,
+  normalizePaperSize,
+  PAPER_SIZE_DIMENSIONS,
   PrintablePdfError,
   sanitizeWinAnsi,
 } from "../src/api/printablePdf.js";
@@ -637,5 +640,168 @@ describe("createPrintablePdf 1-bit and 8-bit PNG embedding", () => {
         }),
       ])
     );
+  });
+});
+
+describe("paper size support (US Letter & A4)", () => {
+  beforeEach(async () => {
+    await reset();
+    await applyD1Migrations(
+      env.PIPELINE_DB,
+      Reflect.get(env, "TEST_MIGRATIONS") as D1Migration[]
+    );
+  });
+
+  it("normalizes valid paper sizes and rejects unsupported values", () => {
+    expect(normalizePaperSize("letter")).toBe("letter");
+    expect(normalizePaperSize("LETTER")).toBe("letter");
+    expect(normalizePaperSize(" a4 ")).toBe("a4");
+    expect(normalizePaperSize("A4")).toBe("a4");
+    expect(normalizePaperSize("")).toBeNull();
+    expect(normalizePaperSize("legal")).toBeNull();
+    expect(normalizePaperSize("a5")).toBeNull();
+    expect(normalizePaperSize(null)).toBeNull();
+    expect(normalizePaperSize(undefined)).toBeNull();
+    expect(normalizePaperSize(4)).toBeNull();
+  });
+
+  it("scales artwork uniformly without clipping or distortion on US Letter and A4", () => {
+    const [letterW, letterH] = PAPER_SIZE_DIMENSIONS.letter;
+    const [a4W, a4H] = PAPER_SIZE_DIMENSIONS.a4;
+    const margin = 36;
+
+    // Cover artwork (1275x1650, aspect ~0.7727) fitted into full A4 page
+    const coverOnA4 = fitInBox(
+      { x: 0, y: 0, width: a4W, height: a4H },
+      1275,
+      1650
+    );
+    expect(coverOnA4.width).toBeCloseTo(a4W, 2);
+    expect(coverOnA4.height).toBeLessThan(a4H);
+    expect(coverOnA4.x).toBeCloseTo(0, 2);
+    expect(coverOnA4.y).toBeCloseTo((a4H - coverOnA4.height) / 2, 2);
+    expect(coverOnA4.width / coverOnA4.height).toBeCloseTo(1275 / 1650, 4);
+
+    // Interior 1700x2200 artwork fitted into Letter and A4 interior boxes
+    const interiorLetter = fitInBox(
+      {
+        x: margin,
+        y: margin,
+        width: letterW - 2 * margin,
+        height: letterH - 2 * margin,
+      },
+      1700,
+      2200
+    );
+    expect(interiorLetter.x).toBeGreaterThanOrEqual(margin - 0.01);
+    expect(interiorLetter.y).toBeGreaterThanOrEqual(margin - 0.01);
+    expect(interiorLetter.x + interiorLetter.width).toBeLessThanOrEqual(
+      letterW - margin + 0.01
+    );
+    expect(interiorLetter.y + interiorLetter.height).toBeLessThanOrEqual(
+      letterH - margin + 0.01
+    );
+    expect(interiorLetter.width / interiorLetter.height).toBeCloseTo(
+      1700 / 2200,
+      4
+    );
+
+    const interiorA4 = fitInBox(
+      {
+        x: margin,
+        y: margin,
+        width: a4W - 2 * margin,
+        height: a4H - 2 * margin,
+      },
+      1700,
+      2200
+    );
+    expect(interiorA4.x).toBeGreaterThanOrEqual(margin - 0.01);
+    expect(interiorA4.y).toBeGreaterThanOrEqual(margin - 0.01);
+    expect(interiorA4.x + interiorA4.width).toBeLessThanOrEqual(
+      a4W - margin + 0.01
+    );
+    expect(interiorA4.y + interiorA4.height).toBeLessThanOrEqual(
+      a4H - margin + 0.01
+    );
+    expect(interiorA4.width / interiorA4.height).toBeCloseTo(1700 / 2200, 4);
+  });
+
+  it("renders all pages with US Letter MediaBox by default and A4 MediaBox when requested", async () => {
+    const png = await make1BitGrayPng(120, 160, 1);
+    await seedPrintableBook({
+      bookId: "book-paper-sizes",
+      runId: "run-paper-sizes",
+      userId: "user-1",
+      pages: [png],
+      title: "Les vacances de Léa",
+      childName: "Léa",
+      dedicationNote: "Un souvenir à colorier ensemble.",
+      dedicationFrom: "Maman & Papa",
+    });
+
+    const defaultBytes = await createPrintablePdf(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      "user-1",
+      "book-paper-sizes",
+      "run-paper-sizes",
+      "2026-12-14T12:00:00.000Z",
+      false
+    );
+    const defaultPdf = await PDFDocument.load(defaultBytes);
+    expect(defaultPdf.getPageCount()).toBe(3);
+    for (const page of defaultPdf.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(612, 2);
+      expect(page.getHeight()).toBeCloseTo(792, 2);
+    }
+
+    const a4Bytes = await createPrintablePdf(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      "user-1",
+      "book-paper-sizes",
+      "run-paper-sizes",
+      "2026-12-14T12:00:00.000Z",
+      false,
+      "a4"
+    );
+    const a4Pdf = await PDFDocument.load(a4Bytes);
+    expect(a4Pdf.getPageCount()).toBe(3);
+    for (const page of a4Pdf.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(595.28, 2);
+      expect(page.getHeight()).toBeCloseTo(841.89, 2);
+    }
+  });
+
+  it("renders A4 back page empty-state bookplate without dedication note cleanly", async () => {
+    const png = await make1BitGrayPng(64, 96, 2);
+    await seedPrintableBook({
+      bookId: "book-a4-empty-note",
+      runId: "run-a4-empty-note",
+      userId: "user-1",
+      pages: [png],
+      title: "Empty Note A4",
+      childName: "",
+      dedicationNote: "",
+      dedicationFrom: "",
+    });
+
+    const a4Bytes = await createPrintablePdf(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      "user-1",
+      "book-a4-empty-note",
+      "run-a4-empty-note",
+      "2026-12-14T12:00:00.000Z",
+      false,
+      "a4"
+    );
+    const a4Pdf = await PDFDocument.load(a4Bytes);
+    expect(a4Pdf.getPageCount()).toBe(3);
+    for (const page of a4Pdf.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(595.28, 2);
+      expect(page.getHeight()).toBeCloseTo(841.89, 2);
+    }
   });
 });

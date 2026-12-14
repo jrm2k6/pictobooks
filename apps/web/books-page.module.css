@@ -403,6 +403,43 @@
   flex-wrap: wrap;
 }
 
+.downloadGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.paperSizeToggle {
+  display: inline-flex;
+  background: var(--color-bg-subtle, #f3efe8);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.paperSizeBtn {
+  border: none;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.paperSizeBtnActive {
+  background: var(--color-navy);
+  color: #fff;
+}
+
 .downloadBtn {
   display: inline-flex;
   align-items: center;

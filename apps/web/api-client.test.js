@@ -428,3 +428,77 @@ describe("checkout and orders API client", () => {
     );
   });
 });
+
+describe("downloadPrintablePdf", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("VITE_API_BASE_URL", undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+    getToken.mockReset().mockResolvedValue("clerk-token");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("downloads the printable PDF without a query string by default and with ?paperSize= when specified", async () => {
+    const { useApiClient } = await import("./api-client.js");
+    const client = useApiClient();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      })
+    );
+    const defaultBlob = await client.downloadPrintablePdf("book-1", "run-1");
+    expect(defaultBlob).toBeInstanceOf(Blob);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/runs/run-1/printable-pdf",
+      expect.objectContaining({
+        method: "GET",
+        cache: "no-store",
+        headers: { Authorization: "Bearer clerk-token" },
+      })
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      })
+    );
+    const a4Blob = await client.downloadPrintablePdf("book-1", "run-1", {
+      paperSize: "a4",
+    });
+    expect(a4Blob).toBeInstanceOf(Blob);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/runs/run-1/printable-pdf?paperSize=a4",
+      expect.objectContaining({
+        method: "GET",
+        cache: "no-store",
+      })
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      })
+    );
+    await client.downloadPrintablePdf("book-1", "run-1", {
+      paperSize: "letter",
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/runs/run-1/printable-pdf?paperSize=letter",
+      expect.objectContaining({
+        method: "GET",
+        cache: "no-store",
+      })
+    );
+  });
+});

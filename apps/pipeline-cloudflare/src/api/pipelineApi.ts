@@ -17,7 +17,13 @@ import {
   maximumPageCostMicros,
 } from "../domain/generationPolicy.js";
 import { R2ArtifactStore } from "../storage/r2ArtifactStore.js";
-import { createPrintablePdf, PrintablePdfError } from "./printablePdf.js";
+import {
+  createPrintablePdf,
+  DEFAULT_PAPER_SIZE,
+  normalizePaperSize,
+  PrintablePdfError,
+  type PaperSize,
+} from "./printablePdf.js";
 import { sha256Hex, type Principal } from "./auth.js";
 import {
   BASE_INCLUDED_PAGES,
@@ -2086,8 +2092,17 @@ export class PipelineApi {
   async downloadPrintablePdf(
     principal: Principal,
     bookId: string,
-    runId: string
+    runId: string,
+    rawPaperSize?: unknown
   ): Promise<Response> {
+    let paperSize: PaperSize = DEFAULT_PAPER_SIZE;
+    if (rawPaperSize !== undefined) {
+      const normalized = normalizePaperSize(rawPaperSize);
+      if (!normalized) {
+        throw new ApiProblem(400, "invalid_paper_size");
+      }
+      paperSize = normalized;
+    }
     const paidOrder = await this.database
       .prepare(
         `SELECT order_id, mode, remainder_run_id
@@ -2119,12 +2134,15 @@ export class PipelineApi {
         bookId,
         runId,
         this.isoNow(),
-        this.localCustomerApi
+        this.localCustomerApi,
+        paperSize
       );
+      const filename =
+        paperSize === "a4" ? "pictobook-a4.pdf" : "pictobook.pdf";
       return new Response(pdf, {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": 'attachment; filename="pictobook.pdf"',
+          "Content-Disposition": `attachment; filename="${filename}"`,
           "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
         },

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -15,6 +15,10 @@ import {
 import { BASE_PRICE_CENTS, formatBookPrice } from "./pricing.js";
 import { getActiveLocale } from "./i18n/index.js";
 import { captureEvent } from "./analytics.js";
+import {
+  defaultPaperSizeForLocale,
+  pdfFilenameForPaperSize,
+} from "./paper-size.js";
 import styles from "./books-page.module.css";
 
 /* ── Loading skeleton ─────────────────────────────────────────────────── */
@@ -119,8 +123,12 @@ function formatRunProgress(latestRun, t) {
 
 function BookCard({ book }) {
   const { t } = useTranslation();
+  const locale = getActiveLocale();
   const api = useApiClient();
   const navigate = useNavigate();
+  const [paperSize, setPaperSize] = useState(() =>
+    defaultPaperSizeForLocale(locale)
+  );
   const dest = resolveBookDestination(book, {
     hasSavedOrder: hasSavedOrderPhotos(book.latestRun?.runId),
     t,
@@ -135,16 +143,19 @@ function BookCard({ book }) {
     mutationFn: async () => {
       const targetRunId = dest.search.runId;
       if (!targetRunId) return;
-      const blob = await api.downloadPrintablePdf(book.bookId, targetRunId);
+      const blob = await api.downloadPrintablePdf(book.bookId, targetRunId, {
+        paperSize,
+      });
       captureEvent("pdf_downloaded", {
         bookId: book.bookId,
         runId: targetRunId,
+        paperSize,
         source: "bookshelf",
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "pictobook.pdf";
+      link.download = pdfFilenameForPaperSize(paperSize);
       document.body.append(link);
       link.click();
       link.remove();
@@ -243,16 +254,40 @@ function BookCard({ book }) {
 
       <div className={styles.bookCardActions}>
         {isReadyToDownload && (
-          <button
-            type="button"
-            className={styles.downloadBtn}
-            disabled={downloadPdf.isPending}
-            onClick={() => downloadPdf.mutate()}
-          >
-            {downloadPdf.isPending
-              ? t("books.card.preparingPdf")
-              : t("books.card.downloadPdf")}
-          </button>
+          <div className={styles.downloadGroup}>
+            <div
+              className={styles.paperSizeToggle}
+              role="group"
+              aria-label={t("books.card.paperSizeAria")}
+            >
+              <button
+                type="button"
+                className={`${styles.paperSizeBtn} ${paperSize === "letter" ? styles.paperSizeBtnActive : ""}`}
+                aria-pressed={paperSize === "letter"}
+                onClick={() => setPaperSize("letter")}
+              >
+                {t("books.card.paperSizeLetter")}
+              </button>
+              <button
+                type="button"
+                className={`${styles.paperSizeBtn} ${paperSize === "a4" ? styles.paperSizeBtnActive : ""}`}
+                aria-pressed={paperSize === "a4"}
+                onClick={() => setPaperSize("a4")}
+              >
+                {t("books.card.paperSizeA4")}
+              </button>
+            </div>
+            <button
+              type="button"
+              className={styles.downloadBtn}
+              disabled={downloadPdf.isPending}
+              onClick={() => downloadPdf.mutate()}
+            >
+              {downloadPdf.isPending
+                ? t("books.card.preparingPdf")
+                : t("books.card.downloadPdf")}
+            </button>
+          </div>
         )}
         <Link to={dest.to} search={dest.search} className={styles.openBtn}>
           {dest.actionLabel}

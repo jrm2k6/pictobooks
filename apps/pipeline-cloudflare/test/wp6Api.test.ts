@@ -322,9 +322,54 @@ describe("WP6 authenticated pipeline API", () => {
     expect(response?.headers.get("Access-Control-Allow-Origin")).toBe(
       "https://studio.pictobook.app"
     );
-    expect(
-      (await PDFDocument.load(await response!.arrayBuffer())).getPageCount()
-    ).toBe(3);
+    const letterDoc = await PDFDocument.load(await response!.arrayBuffer());
+    expect(letterDoc.getPageCount()).toBe(3);
+    expect(letterDoc.getPage(0).getWidth()).toBeCloseTo(612, 2);
+    expect(letterDoc.getPage(0).getHeight()).toBeCloseTo(792, 2);
+
+    const a4Response = await handleApiRequest(
+      await request(`${downloadUrl}?paperSize=a4`),
+      enabled
+    );
+    expect(a4Response?.status).toBe(200);
+    expect(a4Response?.headers.get("Content-Type")).toBe("application/pdf");
+    expect(a4Response?.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="pictobook-a4.pdf"'
+    );
+    const a4Doc = await PDFDocument.load(await a4Response!.arrayBuffer());
+    expect(a4Doc.getPageCount()).toBe(3);
+    for (const page of a4Doc.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(595.28, 2);
+      expect(page.getHeight()).toBeCloseTo(841.89, 2);
+    }
+
+    const explicitLetterResponse = await handleApiRequest(
+      await request(`${downloadUrl}?paperSize=letter`),
+      enabled
+    );
+    expect(explicitLetterResponse?.status).toBe(200);
+    expect(explicitLetterResponse?.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="pictobook.pdf"'
+    );
+
+    const invalidPaperResponse = await handleApiRequest(
+      await request(`${downloadUrl}?paperSize=legal`),
+      enabled
+    );
+    expect(invalidPaperResponse?.status).toBe(400);
+    expect(await invalidPaperResponse?.json()).toMatchObject({
+      code: "invalid_paper_size",
+    });
+
+    const emptyPaperResponse = await handleApiRequest(
+      await request(`${downloadUrl}?paperSize=`),
+      enabled
+    );
+    expect(emptyPaperResponse?.status).toBe(400);
+    expect(await emptyPaperResponse?.json()).toMatchObject({
+      code: "invalid_paper_size",
+    });
+
     const runRequest = await request(runUrl);
     expect(
       await (await handleApiRequest(runRequest, runtime))?.json()
