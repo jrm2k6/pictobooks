@@ -5,6 +5,7 @@ import {
   EXTRA_PAGE_CENTS,
   MAX_BOOK_PAGES,
   calculateBookPriceCents,
+  calculateRegenerationLimit,
   formatBookPrice,
   formatUsd,
 } from "./pricing.js";
@@ -64,5 +65,29 @@ describe("formatBookPrice", () => {
     expect(formatBookPrice(75, "en")).toBe("$0.75");
     expect(formatBookPrice(499, "fr")).toBe("4,99 €");
     expect(formatBookPrice(75, "fr")).toBe("0,75 €");
+  });
+});
+
+describe("calculateRegenerationLimit", () => {
+  it("grants 1 preview regeneration before payment and scales with paid pages after payment", () => {
+    expect(calculateRegenerationLimit(null)).toBe(1);
+    expect(
+      calculateRegenerationLimit({ status: "pending", paidPageCount: 25 })
+    ).toBe(1);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 5 })
+    ).toBe(3);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 15 })
+    ).toBe(3);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 16 })
+    ).toBe(4);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 25 })
+    ).toBe(5);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 30 })
+    ).toBe(6);
   });
 });

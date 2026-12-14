@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useApiClient, UnauthorizedError } from "../api-client.js";
 import { useNavigate } from "@tanstack/react-router";
 import { reconcilePageSlots } from "./reconcile-page-slots.js";
+import { calculateRegenerationLimit } from "../pricing.js";
 
 /**
  * Resolves the current page per slot for a book, across however many
@@ -32,6 +33,12 @@ export function useBookPages(bookId, primaryRunId) {
           printablePdfEnabled: primaryRun.printablePdfEnabled === true,
           queuedPhotoCount: primaryRun.queuedPhotoCount ?? 0,
           order: primaryRun.order ?? null,
+          regenerationLimit:
+            typeof primaryRun.regenerationLimit === "number" &&
+            Number.isInteger(primaryRun.regenerationLimit) &&
+            primaryRun.regenerationLimit >= 0
+              ? primaryRun.regenerationLimit
+              : calculateRegenerationLimit(primaryRun.order),
         };
       } catch (err) {
         if (err instanceof UnauthorizedError) {
@@ -69,6 +76,9 @@ export function useBookPages(bookId, primaryRunId) {
     printablePdfEnabled: query.data?.printablePdfEnabled ?? false,
     queuedPhotoCount: query.data?.queuedPhotoCount ?? 0,
     order: query.data?.order ?? null,
+    regenerationLimit:
+      query.data?.regenerationLimit ??
+      calculateRegenerationLimit(query.data?.order),
     regenerationsUsed: query.data?.regenerationsUsed ?? 0,
     replacementsUsed: query.data?.replacementsUsed ?? 0,
     isLoading: query.isLoading,

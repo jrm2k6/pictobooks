@@ -112,12 +112,15 @@ or Clerk secret key belongs in the browser or D1.
   `currentIncludedCount + photos.length <= maxPhotosPerRun` (`400 too_many_photos`),
   and returns signed `uploadIntents`; after uploading, the client starts the
   child run with `POST /v1/books/{bookId}/runs/{childRunId}/start`.
-- `regeneratePage` (reuses the existing source artifact) caps at 3 per book per
-  customer; a capped call returns `403` with `regeneration_limit_reached`.
-  `createPhotoReplacement` (uploads a fresh photo for an `intake_rejected` or
-  `intake_needs_review` page) is not capped at 3 per book because intake
-  failures occur before any coloring page is generated, and it does not count
-  against `regeneratePage`'s cap. `GET` run exposes explicit `runKind`
+- `regeneratePage` (reuses the existing source artifact) caps at **1 per book
+  before payment** and **`max(3, ceil(paidPageCount / 5))` per book after
+  payment** (5–15 paid pages → 3, 16–20 → 4, 21–25 → 5, 26–30 → 6; any preview
+  regeneration used before payment counts toward the paid total). A capped call
+  returns `403` with `regeneration_limit_reached`, and `GET` run exposes the
+  effective `regenerationLimit`. `createPhotoReplacement` (uploads a fresh photo
+  for an `intake_rejected` or `intake_needs_review` page) is uncapped because
+  intake failures occur before any coloring page is generated, and it does not
+  count against `regeneratePage`'s cap. `GET` run exposes explicit `runKind`
   (`primary` | `page_addition` | `candidate_regeneration` | `photo_replacement`)
   and `parentRunId`, keeps `regenerationKind`
   (`candidate_regeneration` | `photo_replacement` | `null`) backward-compatible,

@@ -156,7 +156,9 @@ export function PageReviewPage() {
 
       {review.regenerationsRemaining === 0 && (
         <div className={styles.capBanner} role="status">
-          {t("pageReview.capBanner", { count: 3 })}
+          {isPaid
+            ? t("pageReview.capBanner", { count: review.regenerationLimit })
+            : t("pageReview.capBannerPreview")}
         </div>
       )}
 
