@@ -57,6 +57,16 @@ const addCors = (
   });
 };
 
+const withNoStore = (response: Response): Response => {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};
+
 export type HandleApiRequestOptions = {
   stripeClient?: StripeClient | null;
   launcher?: BookRunLauncher;
@@ -160,6 +170,77 @@ export const handleApiRequest = async (
       return Response.json(response.body, { status: response.status });
     }
 
+    // Public token-gated routes (no Clerk JWT or alpha allowlist required).
+    const shareArtifact = url.pathname.match(
+      /^\/v1\/shares\/([^/]+)\/artifacts\/([^/]+)$/
+    );
+    if (request.method === "GET" && shareArtifact) {
+      const api = createPipelineApi(env, options);
+      const response = await api.readSharedBookArtifact(
+        decodePathValue(shareArtifact[1]),
+        decodePathValue(shareArtifact[2])
+      );
+      return addCors(withNoStore(response), cors);
+    }
+
+    const sharePreview = url.pathname.match(/^\/v1\/shares\/([^/]+)$/);
+    if (request.method === "GET" && sharePreview) {
+      const api = createPipelineApi(env, options);
+      const response = await api.getSharedBookPreview(
+        decodePathValue(sharePreview[1])
+      );
+      return addCors(
+        withNoStore(Response.json(response.body, { status: response.status })),
+        cors
+      );
+    }
+
+    const giftOrderArtifact = url.pathname.match(
+      /^\/v1\/gift-orders\/([^/]+)\/artifacts\/([^/]+)$/
+    );
+    if (request.method === "GET" && giftOrderArtifact) {
+      const api = createPipelineApi(env, options);
+      const response = await api.readGiftOrderArtifact(
+        decodePathValue(giftOrderArtifact[1]),
+        decodePathValue(giftOrderArtifact[2])
+      );
+      return addCors(withNoStore(response), cors);
+    }
+
+    const giftOrderCheckout = url.pathname.match(
+      /^\/v1\/gift-orders\/([^/]+)\/checkout$/
+    );
+    if (request.method === "POST" && giftOrderCheckout) {
+      const body = await readJson<{
+        expectedVersionHash?: unknown;
+        acceptUpdatedVersion?: unknown;
+        payerName?: unknown;
+        giftMessage?: unknown;
+        locale?: unknown;
+        successUrl?: unknown;
+        cancelUrl?: unknown;
+      }>(request);
+      const api = createPipelineApi(env, options);
+      const response = await api.createGiftOrderCheckout(
+        decodePathValue(giftOrderCheckout[1]),
+        body
+      );
+      return addCors(
+        withNoStore(Response.json(response.body, { status: response.status })),
+        cors
+      );
+    }
+
+    const giftOrderGet = url.pathname.match(/^\/v1\/gift-orders\/([^/]+)$/);
+    if (request.method === "GET" && giftOrderGet) {
+      const api = createPipelineApi(env, options);
+      const response = await api.getGiftOrder(decodePathValue(giftOrderGet[1]));
+      return addCors(
+        withNoStore(Response.json(response.body, { status: response.status })),
+        cors
+      );
+    }
+
     const localCustomerApi = env.LOCAL_CUSTOMER_API === "true";
     const authorization = request.headers.get("authorization") ?? "";
     const isOpaqueLocalToken =
@@ -233,11 +314,16 @@ export const handleApiRequest = async (
       cors
     );
   } catch (error) {
+    const isPublicTokenRoute =
+      url.pathname.startsWith("/v1/shares/") ||
+      url.pathname.startsWith("/v1/gift-orders/");
+    const finalize = (res: Response): Response =>
+      addCors(isPublicTokenRoute ? withNoStore(res) : res, cors);
     if (error instanceof AuthenticationError) {
-      return addCors(problem(401, "authentication_required"), cors);
+      return finalize(problem(401, "authentication_required"));
     }
     if (error instanceof ApiProblem) {
-      return addCors(problem(error.status, error.code), cors);
+      return finalize(problem(error.status, error.code));
     }
     console.error(
       JSON.stringify({
@@ -247,7 +333,7 @@ export const handleApiRequest = async (
         error: error instanceof Error ? error.message : String(error),
       })
     );
-    return addCors(problem(500, "internal_error"), cors);
+    return finalize(problem(500, "internal_error"));
   }
 };
 
@@ -418,6 +504,45 @@ const route = async (
   const bookOrders = url.pathname.match(/^\/v1\/books\/([^/]+)\/orders$/);
   if (request.method === "GET" && bookOrders) {
     return api.listBookOrders(principal, safePathId(bookOrders[1]));
+  }
+
+  const bookShare = url.pathname.match(/^\/v1\/books\/([^/]+)\/share$/);
+  if (bookShare) {
+    if (request.method === "GET") {
+      return api.getBookShare(principal, safePathId(bookShare[1]));
+    }
+    if (request.method === "POST") {
+      const body = await readJson<{ rotate?: unknown }>(request);
+      return api.createOrRotateBookShare(principal, safePathId(bookShare[1]), {
+        rotate: body.rotate === true,
+      });
+    }
+    if (request.method === "DELETE") {
+      return api.revokeBookShare(principal, safePathId(bookShare[1]));
+    }
+  }
+
+  const bookDraftOrders = url.pathname.match(
+    /^\/v1\/books\/([^/]+)\/draft-orders$/
+  );
+  if (request.method === "POST" && bookDraftOrders) {
+    const body = await readJson<{
+      runId?: string;
+      mode?: string;
+      currency?: unknown;
+      locale?: unknown;
+    }>(request);
+    return api.createGiftDraftOrder(
+      principal,
+      idempotencyKey(request),
+      safePathId(bookDraftOrders[1]),
+      {
+        runId: body.runId === undefined ? undefined : safePathId(body.runId),
+        mode: body.mode,
+        currency: body.currency,
+        locale: body.locale,
+      }
+    );
   }
 
   const bookRuns = url.pathname.match(/^\/v1\/books\/([^/]+)\/runs$/);

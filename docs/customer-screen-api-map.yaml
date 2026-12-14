@@ -97,6 +97,49 @@ operationStatus:
     reactClient: connected
     hook: useBookOrders (apps/web/hooks/use-book-orders.js)
     details: Lists orders for a book; polled every 1.5 s on BookPreviewPage while confirming Stripe payment after ?checkout=success.
+  getBookShare:
+    worker: implemented
+    reactClient: connected
+    hook: useBookShare (apps/web/hooks/use-book-share.js)
+    details: Loads the active read-only share link for an owned book (or null when none is active).
+  createBookShare:
+    worker: implemented
+    reactClient: connected
+    hook: useCreateBookShare (apps/web/hooks/use-book-share.js)
+    details: "Creates an active read-only share link or rotates it (`rotate: true`) by atomically revoking the previous link."
+  revokeBookShare:
+    worker: implemented
+    reactClient: connected
+    hook: useRevokeBookShare (apps/web/hooks/use-book-share.js)
+    details: Revokes the book's active read-only share link so the token immediately returns 404.
+  createDraftOrder:
+    worker: implemented
+    reactClient: connected
+    hook: useCreateDraftOrder (apps/web/hooks/use-create-draft-order.js)
+    details: Creates a 7-day unpaid forwardable gift draft order with a checkoutToken and bookVersionHash snapshot.
+  getSharedBook:
+    worker: implemented
+    reactClient: connected
+    hook: useSharedBook (apps/web/hooks/use-shared-book.js)
+    details: Unauthenticated token-gated read of a live shared book preview (cover, dedication, approved page image URLs).
+  getSharedBookArtifact:
+    worker: implemented
+    reactClient: connected
+    details: Local-only unauthenticated artifact proxy scoped to the active shared book's approved candidate clean/thumb images.
+  getGiftOrder:
+    worker: implemented
+    reactClient: connected
+    hook: useGiftOrder (apps/web/hooks/use-gift-order.js)
+    details: Unauthenticated token-gated read of a pending gift order preview/pricing/versionStatus, expired notice, or redacted post-payment receipt.
+  getGiftOrderArtifact:
+    worker: implemented
+    reactClient: connected
+    details: Local-only unauthenticated artifact proxy scoped to a pending, unexpired gift order's approved candidate clean/thumb images.
+  startGiftOrderCheckout:
+    worker: implemented
+    reactClient: connected
+    hook: useStartGiftCheckout (apps/web/hooks/use-gift-order.js)
+    details: Unauthenticated guest Stripe Checkout creation for a pending gift draft order; enforces expectedVersionHash (409 book_version_changed on drift).
   createOrder:
     worker: planned
     reactClient: disconnected
@@ -150,6 +193,9 @@ integrationRules:
     bookRuns: [book-runs, bookId]
     bookRun: [book-run, bookId, runId]
     bookOrders: [book-orders, bookId]
+    bookShare: [book-share, bookId]
+    sharedBook: [shared-book, shareToken]
+    giftOrder: [gift-order, checkoutToken]
     editions: [editions]
     order: [order, orderId]
     adminBookCosts: [admin, book-costs]
@@ -165,6 +211,10 @@ integrationRules:
     reviewCandidate: [[books], [book-run, bookId, runId]]
     regeneratePage: [[books], [book-runs, bookId], [book-run, bookId, runId]]
     createCheckoutSession: [[books], [book-orders, bookId]]
+    createBookShare: [[book-share, bookId]]
+    revokeBookShare: [[book-share, bookId]]
+    createDraftOrder: [[book-orders, bookId]]
+    startGiftOrderCheckout: [[gift-order, checkoutToken]]
     createOrder: [[books], [order, orderId]]
     addAdminAlphaInvite: [[admin, alpha-invites]]
     removeAdminAlphaInvite: [[admin, alpha-invites]]
@@ -393,11 +443,26 @@ screens:
       - operationId: listBookOrders
         hook: useBookOrders
         when: Polled every 1.5 s after returning from Stripe (?checkout=success) until order.status becomes paid.
+      - operationId: getBookShare
+        hook: useBookShare
+        when: Load the active read-only share link when the owner opens the Share / Gift modal on the preview screen.
     actions:
       - event: Save cover & note
         operationId: updateBook
         mutationHook: useUpdateBook
         note: Saves title, childName, coverTemplate, coverColorMode, dedicationNote, and dedicationFrom via PATCH /v1/books/{bookId}. Also invoked automatically before checkout or downloadPrintablePdf if there are unsaved changes.
+      - event: Share read-only preview link
+        operationId: createBookShare
+        mutationHook: useCreateBookShare
+        note: "Creates or rotates (`rotate: true`) the active `/b/<shareToken>` preview link for the book."
+      - event: Revoke read-only preview link
+        operationId: revokeBookShare
+        mutationHook: useRevokeBookShare
+        note: Immediately revokes the active `/b/<shareToken>` link.
+      - event: Create forwardable gift checkout link
+        operationId: createDraftOrder
+        mutationHook: useCreateDraftOrder
+        note: Saves dirty cover/dedication first, creates an unpaid 7-day gift draft order via POST /v1/books/{bookId}/draft-orders, and returns a copyable `/g/<checkoutToken>` link.
       - event: Unlock printable PDF (preview_only or full_book)
         operationId: createCheckoutSession
         mutationHook: useCreateCheckout
@@ -408,6 +473,39 @@ screens:
       - event: Back to page review
         operationId: getBookRun
         nextScreen: review
+
+  - id: shared-preview
+    title: Shared book preview
+    route: /b/$shareToken
+    component: apps/web/pages/shared-book-preview-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: getSharedBook
+        hook: useSharedBook
+        when: On public route entry; fetches cover, dedication, and short-lived approved candidate image URLs without requiring sign-in.
+      - operationId: getSharedBookArtifact
+        when: Local-only image streaming for previewUrl and thumbnailUrl returned by getSharedBook.
+    actions:
+      - event: Browse flipbook pages
+        operationId: none
+        note: Read-only flipbook navigation; never exposes source photos, edit controls, or PDF downloads.
+
+  - id: gift-checkout
+    title: Gift checkout
+    route: /g/$checkoutToken
+    component: apps/web/pages/gift-checkout-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: getGiftOrder
+        hook: useGiftOrder
+        when: On public route entry; polled every 1.5 s after returning from Stripe (?checkout=success) until status becomes paid.
+      - operationId: getGiftOrderArtifact
+        when: Local-only image streaming for previewUrl and thumbnailUrl while the gift order is pending and unexpired.
+    actions:
+      - event: Pay for book as a gift
+        operationId: startGiftOrderCheckout
+        mutationHook: useStartGiftCheckout
+        note: Submits expectedVersionHash (plus acceptUpdatedVersion when the owner edited the book after creating the link), optional payerName and giftMessage, and redirects to the guest Stripe Checkout URL.
 
   - id: edition
     title: Choose an edition

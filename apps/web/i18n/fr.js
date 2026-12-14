@@ -31,6 +31,8 @@ export const fr = {
     pageReview: "Vérifier les pages",
     bookPreview: "Aperçu du livre",
     bookResume: "Ouverture du livre",
+    sharedBookPreview: "Aperçu partagé du livre",
+    giftCheckout: "Paiement cadeau",
   },
 
   auth: {
@@ -557,5 +559,119 @@ export const fr = {
       nextPage: "Page suivante →",
       referenceLabel: "Photo d’origine · référence",
     },
+    share: {
+      heading: "Partager un aperçu en lecture seule",
+      description:
+        "Envoyez à vos proches un lien privé pour feuilleter la couverture, la dédicace et les coloriages sans connexion et sans exposer vos photos d’origine.",
+      linkAria: "Lien d’aperçu en lecture seule",
+      copyLink: "Copier le lien",
+      copied: "Copié !",
+      rotateLink: "Générer un nouveau lien",
+      revokeLink: "Révoquer le lien",
+      createLink: "Créer un lien d’aperçu",
+      creating: "Création du lien…",
+      error:
+        "Impossible de mettre à jour votre lien d’aperçu. Veuillez réessayer.",
+    },
+    gift: {
+      heading: "Faire payer par un proche (Lien cadeau)",
+      description:
+        "Créez un lien de paiement à partager pour qu’un proche puisse débloquer ce livre pour vous sans se connecter à votre compte.",
+      modeAria: "Choisir l’option du livre à offrir",
+      modeFullBook: "Livre complet de {{count}} pages ({{price}})",
+      modePreviewOnly: "{{count}} pages d’aperçu ({{price}})",
+      linkAria: "Lien de paiement cadeau à partager",
+      copyLink: "Copier le lien cadeau",
+      createLink: "Créer un lien de paiement cadeau",
+      createNewLink: "Créer un nouveau lien cadeau",
+      creating: "Création du lien…",
+      expiryNote: "Le lien reste valable 7 jours.",
+      createError:
+        "Impossible de créer un lien de paiement cadeau. Veuillez réessayer.",
+      paidByName: "Offert par {{name}}",
+      paidAsGift: "Payé en cadeau",
+    },
+  },
+
+  sharedPreview: {
+    loading: "Chargement de l’aperçu partagé…",
+    notFoundTitle: "Ce lien d’aperçu n’est plus disponible",
+    notFoundBody:
+      "Le créateur a peut-être révoqué ou remplacé ce lien. Demandez-lui un nouveau lien d’aperçu.",
+    eyebrow: "Aperçu partagé du livre de coloriage",
+    previewCountBadge: "Aperçu : {{shown}} sur {{total}} pages",
+    pageCountBadge_one: "{{count}} page à colorier",
+    pageCountBadge_other: "{{count}} pages à colorier",
+    readOnlyBadge: "Aperçu en lecture seule",
+    pagesHeading: "Pages à colorier",
+    openPageAria: "Afficher la page {{number}} en grand",
+    closePreview: "Fermer l’aperçu de la page",
+  },
+
+  giftCheckout: {
+    loading: "Chargement du paiement cadeau…",
+    confirmingTitle: "Confirmation de votre paiement…",
+    confirmingBody:
+      "Veuillez patienter un instant pendant que Stripe confirme votre cadeau et débloque le livre pour son créateur.",
+    confirmingTimeoutTitle: "Confirmation du paiement toujours en cours…",
+    confirmingTimeoutBody:
+      "La confirmation peut prendre quelques secondes supplémentaires. Actualisez ci-dessous pour vérifier à nouveau.",
+    notFoundTitle: "Ce lien de paiement cadeau n’est plus disponible",
+    notFoundBody:
+      "Ce lien est peut-être invalide ou n’est plus actif. Demandez un nouveau lien au créateur du livre.",
+    paidTitle: "Merci ! Ce livre de coloriage est débloqué.",
+    paidBody:
+      "Votre paiement cadeau est confirmé. Le livre de coloriage est désormais débloqué pour son créateur dans son compte Pictobook.",
+    receiptBookLabel: "Livre",
+    receiptAmountLabel: "Montant payé",
+    receiptDateLabel: "Payé le",
+    expiredTitle: "Ce lien de paiement cadeau a expiré",
+    expiredBody:
+      "Les liens de paiement cadeau restent valables 7 jours. Demandez un nouveau lien au créateur.",
+    expiredBodyWithTitle:
+      "Le lien cadeau pour « {{title}} » a expiré. Demandez un nouveau lien au créateur.",
+    cancelBanner:
+      "Le paiement a été annulé — aucun montant n’a été débité. Vous pourrez finaliser le paiement dès que vous serez prêt.",
+    eyebrow: "Paiement cadeau",
+    headingSponsorFull: "Offrir le livre complet de {{count}} pages",
+    headingUnlock: "Débloquer ce livre de coloriage de {{count}} pages",
+    leadSponsorFull:
+      "Consultez la couverture et les pages d’exemple ci-dessous. Dès le paiement confirmé, les pages restantes seront générées automatiquement et débloquées pour le créateur.",
+    leadUnlock:
+      "Consultez la couverture et les coloriages ci-dessous. Dès le paiement confirmé, le PDF imprimable sera immédiatement débloqué pour le créateur.",
+    sponsorSampleNote:
+      "{{shown}} pages d’exemple affichées · {{queued}} pages supplémentaires seront générées dès le déblocage",
+    samplePagesHeading: "Pages d’exemple ({{count}})",
+    allPagesHeading: "Pages à colorier ({{count}})",
+    summaryHeading: "Récapitulatif",
+    baseLineItem: "Livre de coloriage ({{count}} premières pages)",
+    extraPagesLineItem_one:
+      "{{count}} page supplémentaire ({{unitPrice}}/page)",
+    extraPagesLineItem_other:
+      "{{count}} pages supplémentaires ({{unitPrice}}/page)",
+    totalLabel: "Total",
+    linkExpiresAt: "Lien valable jusqu’au {{date}}",
+    notReadyTitle: "Le créateur est encore en train de modifier ce livre",
+    notReadyBody:
+      "Le paiement sera disponible dès que toutes les pages auront été validées. Actualisez dans un instant.",
+    refreshButton: "Actualiser le statut du livre",
+    versionChangedTitle: "Ce livre a été modifié depuis l’envoi du lien",
+    versionChangedBody:
+      "Le créateur a modifié la couverture, la dédicace ou les pages après avoir créé ce lien. Vérifiez le dernier aperçu et le montant avant de payer.",
+    versionChangedDiff:
+      "Mis à jour de {{oldPages}} pages ({{oldPrice}}) à {{newPages}} pages ({{newPrice}}).",
+    confirmUpdatedCheckbox: "J’ai vérifié le livre mis à jour et le total",
+    versionConflictReloaded:
+      "Le livre vient d’être modifié — nous avons actualisé le dernier aperçu et le montant à confirmer.",
+    payerNameLabel: "Votre nom (facultatif)",
+    payerNamePlaceholder: "ex. Mamie & Papi",
+    giftMessageLabel: "Petit mot pour le créateur (facultatif)",
+    giftMessagePlaceholder:
+      "ex. Joyeux anniversaire ! Hâte de colorier ensemble.",
+    payWithStripe: "Payer {{price}} avec Stripe",
+    stripeHint:
+      "Paiement invité via Stripe — aucun compte Pictobook requis. Stripe enverra votre reçu directement à votre adresse e-mail.",
+    checkoutStartError:
+      "Impossible de lancer le paiement Stripe. Veuillez réessayer.",
   },
 };
