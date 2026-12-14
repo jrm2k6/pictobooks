@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAnalytics, DEFAULT_POSTHOG_HOST } from "./analytics.js";
+import {
+  createAnalytics,
+  DEFAULT_POSTHOG_HOST,
+  extractClerkPersonProperties,
+} from "./analytics.js";
 
 function createMockClient() {
   return {
@@ -110,5 +114,70 @@ describe("analytics (configured)", () => {
     // Can re-identify after reset
     analytics.identifyUser("user_123");
     expect(client.identify).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes sanitized person properties on identify and updates when they arrive", () => {
+    const client = createMockClient();
+    const analytics = createAnalytics({
+      client,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+    });
+
+    analytics.initAnalytics();
+
+    analytics.identifyUser("user_123");
+    expect(client.identify).toHaveBeenLastCalledWith("user_123");
+
+    // Re-calling with person properties updates the profile
+    analytics.identifyUser("user_123", {
+      email: "  ada@example.com  ",
+      name: "Ada Lovelace",
+      empty: "   ",
+      missing: undefined,
+    });
+    expect(client.identify).toHaveBeenCalledTimes(2);
+    expect(client.identify).toHaveBeenLastCalledWith("user_123", {
+      email: "ada@example.com",
+      name: "Ada Lovelace",
+    });
+
+    // Identical repeat call is deduplicated regardless of key order
+    analytics.identifyUser("user_123", {
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+    });
+    expect(client.identify).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("extractClerkPersonProperties", () => {
+  it("extracts primary email and full name from a Clerk user", () => {
+    expect(
+      extractClerkPersonProperties({
+        primaryEmailAddress: { emailAddress: "parent@example.com" },
+        fullName: "Jane Doe",
+      })
+    ).toEqual({
+      email: "parent@example.com",
+      name: "Jane Doe",
+    });
+  });
+
+  it("falls back to emailAddresses[0] and firstName/lastName", () => {
+    expect(
+      extractClerkPersonProperties({
+        emailAddresses: [{ emailAddress: "fallback@example.com" }],
+        firstName: "Jean",
+        lastName: "Dupont",
+      })
+    ).toEqual({
+      email: "fallback@example.com",
+      name: "Jean Dupont",
+    });
+  });
+
+  it("returns undefined when no usable identity fields are present", () => {
+    expect(extractClerkPersonProperties(null)).toBeUndefined();
+    expect(extractClerkPersonProperties({})).toBeUndefined();
   });
 });
