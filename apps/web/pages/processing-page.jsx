@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useBookRun } from "../hooks/use-book-run.js";
 import { computeRunProgress } from "./processing-progress.js";
@@ -22,6 +23,7 @@ const TONE_CLASS = {
  * error state on failure.
  */
 export function ProcessingPage() {
+  const { t } = useTranslation();
   const { bookId, runId } = useSearch({ strict: false });
   const navigate = useNavigate();
 
@@ -49,7 +51,7 @@ export function ProcessingPage() {
     weightedProgress,
     summaryText,
     pages,
-  } = computeRunProgress(run);
+  } = computeRunProgress(run, t);
   const progressPercent = Math.round(weightedProgress * 100);
   const isFailed = run ? TERMINAL_FAILED.has(run.status) : false;
 
@@ -63,33 +65,31 @@ export function ProcessingPage() {
   const isPreviewWithQueued = !isRemainderRun && queuedPhotoCount > 0;
 
   const headingCopy = isRemainderRun
-    ? "Creating your remaining pages…"
+    ? t("processing.headingRemainder")
     : isPreviewWithQueued
-      ? "Creating your 5-page preview…"
-      : "Your pages are taking shape.";
+      ? t("processing.headingPreview")
+      : t("processing.headingDefault");
 
   const leadCopy = isRemainderRun
-    ? "We're turning the rest of your photos into coloring pages. Your approved preview pages are already saved."
+    ? t("processing.leadRemainder")
     : isPreviewWithQueued
-      ? queuedPhotoCount === 1
-        ? "Your remaining photo is saved and ready when you unlock the full book."
-        : `Your remaining ${queuedPhotoCount} photos are saved and ready when you unlock the full book.`
-      : "We're turning each photo into a page. You can leave this screen and come back at any time.";
+      ? t("processing.leadPreview", { count: queuedPhotoCount })
+      : t("processing.leadDefault");
 
   const footerCopy =
     attentionCount > 0
-      ? "We’ll take you to review as soon as all pages finish — you can swap any flagged photos there."
-      : "We’ll take you to review as soon as all pages finish.";
+      ? t("processing.footerAttention")
+      : t("processing.footerDefault");
 
   return (
     <WizardShell step={4}>
       <header className={styles.header}>
         <span className={styles.eyebrow}>
           {isRemainderRun
-            ? "Finishing your full book"
+            ? t("processing.eyebrowRemainder")
             : isPreviewWithQueued
-              ? "Free preview"
-              : "Creating your book"}
+              ? t("processing.eyebrowPreview")
+              : t("processing.eyebrowDefault")}
         </span>
         <h1 className={styles.heading}>{headingCopy}</h1>
         <p className={styles.lead}>{leadCopy}</p>
@@ -101,10 +101,11 @@ export function ProcessingPage() {
             !
           </div>
           <div>
-            <strong className={styles.errorTitle}>Something went wrong</strong>
+            <strong className={styles.errorTitle}>
+              {t("processing.errorTitle")}
+            </strong>
             <p className={styles.errorDetail}>
-              {error?.message ??
-                "The book run failed. Please try creating a new book."}
+              {error?.message ?? t("processing.errorFallback")}
             </p>
           </div>
           <button
@@ -112,7 +113,7 @@ export function ProcessingPage() {
             className={styles.secondaryBtn}
             onClick={() => navigate({ to: "/books" })}
           >
-            Back to my books
+            {t("processing.backToBooks")}
           </button>
         </div>
       ) : (
@@ -120,7 +121,10 @@ export function ProcessingPage() {
           <div
             className={styles.progressSummary}
             role="group"
-            aria-label={`${completedCount} of ${totalPages || "?"} pages finished`}
+            aria-label={t("processing.progressGroupAriaLabel", {
+              completed: completedCount,
+              total: totalPages || "?",
+            })}
           >
             <div className={styles.progressCount}>
               {completedCount}
@@ -130,12 +134,12 @@ export function ProcessingPage() {
               </span>
             </div>
             <div className={styles.progressInfo}>
-              <strong>Pages finished</strong>
+              <strong>{t("processing.pagesFinished")}</strong>
               <small aria-live="polite">{summaryText}</small>
               <div
                 className={styles.progressTrack}
                 role="progressbar"
-                aria-label="Book creation progress"
+                aria-label={t("processing.progressBarAriaLabel")}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={totalPages ? progressPercent : undefined}
@@ -149,19 +153,22 @@ export function ProcessingPage() {
             </div>
             <span className={styles.statusPill}>
               <span className={styles.statusDot} aria-hidden="true" />
-              In progress
+              {t("processing.inProgress")}
             </span>
           </div>
 
           {pages.length > 0 && (
-            <ul className={styles.pageGrid} aria-label="Per-page progress">
+            <ul
+              className={styles.pageGrid}
+              aria-label={t("processing.perPageAriaLabel")}
+            >
               {pages.map(page => (
                 <li
                   key={page.pageId}
                   className={`${styles.pageChip} ${TONE_CLASS[page.tone] ?? styles.toneQueued}`}
                 >
                   <span className={styles.pageChipNumber}>
-                    Page {page.pageNumber}
+                    {t("common.pageNumber", { number: page.pageNumber })}
                   </span>
                   <span className={styles.pageChipStage}>
                     <span className={styles.pageChipDot} aria-hidden="true" />
@@ -177,8 +184,8 @@ export function ProcessingPage() {
               i
             </span>
             <span>
-              <strong>No need to keep this tab open.</strong> The remaining
-              pages can finish while you do something else.
+              <strong>{t("processing.calloutTitle")}</strong>
+              {t("processing.calloutBody")}
             </span>
           </div>
 
@@ -189,7 +196,7 @@ export function ProcessingPage() {
               className={styles.secondaryBtn}
               onClick={() => navigate({ to: "/books" })}
             >
-              Go to my books
+              {t("processing.goToBooks")}
             </button>
           </div>
         </>

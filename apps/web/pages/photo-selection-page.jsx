@@ -1,11 +1,13 @@
 import React, { useState, useCallback } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useCreateBookRun } from "../hooks/use-create-book-run.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useApiClient } from "../api-client.js";
 import { formatApiError } from "../alpha-limits.js";
-import { calculateBookPriceCents, formatUsd } from "../pricing.js";
+import { calculateBookPriceCents, formatBookPrice } from "../pricing.js";
+import { getActiveLocale } from "../i18n/index.js";
 import { sha256Hex } from "../sha256.js";
 import { normalizeStylePackVersion } from "../style-packs.js";
 import { captureEvent } from "../analytics.js";
@@ -21,6 +23,8 @@ const MAX_BYTES = 26_214_400; // 25 MB per photo
  * each file to its returned uploadUrl, then navigates to /books/new/order.
  */
 export function PhotoSelectionPage() {
+  const { t } = useTranslation();
+  const locale = getActiveLocale();
   const { bookId, stylePackVersion: rawStylePackVersion } = useSearch({
     strict: false,
   });
@@ -136,7 +140,8 @@ export function PhotoSelectionPage() {
         formatApiError(err, {
           minPhotosPerRun: minPhotos,
           maxPhotosPerRun: maxPhotos,
-          fallback: "Upload failed. Please try again.",
+          fallback: t("photoSelection.uploadFailed"),
+          t,
         })
       );
     }
@@ -148,20 +153,17 @@ export function PhotoSelectionPage() {
     basePriceCents,
     extraPageCents,
   });
-  const basePriceLabel = formatUsd(basePriceCents);
-  const fullBookPriceLabel = formatUsd(fullBookPriceCents);
+  const basePriceLabel = formatBookPrice(basePriceCents, locale);
+  const fullBookPriceLabel = formatBookPrice(fullBookPriceCents, locale);
 
   return (
     <WizardShell step={2}>
       <header className={styles.header}>
-        <span className={styles.eyebrow}>Choose the moments</span>
+        <span className={styles.eyebrow}>{t("photoSelection.eyebrow")}</span>
         <h1 className={styles.heading}>
-          Pick {minPhotos}–{maxPhotos} photos.
+          {t("photoSelection.heading", { min: minPhotos, max: maxPhotos })}
         </h1>
-        <p className={styles.lead}>
-          Choose clear photos of family, pets, and favourite places. Each photo
-          becomes one page in the book.
-        </p>
+        <p className={styles.lead}>{t("photoSelection.lead")}</p>
       </header>
 
       <label className={styles.uploadZone} htmlFor="photo-picker">
@@ -169,10 +171,10 @@ export function PhotoSelectionPage() {
           ＋
         </span>
         <strong className={styles.uploadPrimary}>
-          Choose photos from your device
+          {t("photoSelection.uploadPrimary")}
         </strong>
         <span className={styles.uploadSecondary}>
-          JPEG, PNG, or WEBP · 25 MB max per photo
+          {t("photoSelection.uploadSecondary")}
         </span>
         <input
           id="photo-picker"
@@ -186,18 +188,23 @@ export function PhotoSelectionPage() {
       </label>
 
       {photos.length > 0 && (
-        <div className={styles.grid} aria-label="Selected photos">
+        <div
+          className={styles.grid}
+          aria-label={t("photoSelection.selectedPhotosAriaLabel")}
+        >
           {photos.map((photo, index) => (
             <div className={styles.tile} key={`${photo.name}-${index}`}>
               <img
                 src={photo.preview}
-                alt={`Preview of ${photo.name}`}
+                alt={t("photoSelection.previewAlt", { name: photo.name })}
                 className={styles.tileImg}
               />
               <button
                 type="button"
                 className={styles.removeBtn}
-                aria-label={`Remove ${photo.name}`}
+                aria-label={t("photoSelection.removeAriaLabel", {
+                  name: photo.name,
+                })}
                 disabled={isUploading}
                 onClick={() => removePhoto(index)}
               >
@@ -214,27 +221,41 @@ export function PhotoSelectionPage() {
       <div className={styles.countLine} aria-live="polite">
         <span className={styles.pricingSummary}>
           <strong>
-            {photos.length} photo{photos.length !== 1 ? "s" : ""} selected
+            {t("photoSelection.selectedCount", { count: photos.length })}
           </strong>
           {photos.length < minPhotos ? (
             <>
-              {" · "}at least {minPhotos}, up to {maxPhotos} photos
-              {" · "}first {previewPageCount} preview free
+              {" · "}
+              {t("photoSelection.minMaxHint", {
+                min: minPhotos,
+                max: maxPhotos,
+                preview: previewPageCount,
+              })}
             </>
           ) : photos.length <= previewPageCount ? (
             <>
-              {" · "}Free to preview{" · "}
-              {basePriceLabel} to unlock PDF
+              {" · "}
+              {t("photoSelection.freePreviewUnlock", {
+                basePrice: basePriceLabel,
+              })}
             </>
           ) : (
             <>
-              {" · "}First {previewPageCount} preview free{" · "}Full book{" "}
-              <strong>{fullBookPriceLabel}</strong> (or {basePriceLabel} for{" "}
-              {previewPageCount} pages)
+              {" · "}
+              {t("photoSelection.fullBookSummaryStart", {
+                preview: previewPageCount,
+              })}
+              <strong>{fullBookPriceLabel}</strong>
+              {t("photoSelection.fullBookSummaryEnd", {
+                basePrice: basePriceLabel,
+                preview: previewPageCount,
+              })}
             </>
           )}
         </span>
-        <span className={styles.privacy}>All photos stay private</span>
+        <span className={styles.privacy}>
+          {t("photoSelection.privacyNote")}
+        </span>
       </div>
 
       {uploadError && (
@@ -250,7 +271,9 @@ export function PhotoSelectionPage() {
           disabled={!hasValidCount || isUploading}
           onClick={handleContinue}
         >
-          {isUploading ? "Uploading…" : "Arrange pages →"}
+          {isUploading
+            ? t("photoSelection.uploading")
+            : t("photoSelection.continueCta")}
         </button>
       </div>
     </WizardShell>

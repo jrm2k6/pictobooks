@@ -54,4 +54,17 @@ describe("resolveTitleFromMatches", () => {
     expect(resolveTitleFromMatches([])).toBe(APP_TITLE);
     expect(resolveTitleFromMatches(null)).toBe(APP_TITLE);
   });
+
+  it("translates staticData.titleKey when a translate function is provided", () => {
+    const matches = [
+      { staticData: {} },
+      { staticData: { titleKey: "pageTitles.books", title: "Your bookshelf" } },
+    ];
+    const translate = key =>
+      key === "pageTitles.books" ? "Votre bibliothèque" : key;
+    expect(resolveTitleFromMatches(matches, translate)).toBe(
+      "Votre bibliothèque · Pictobook"
+    );
+    expect(resolveTitleFromMatches(matches)).toBe("Your bookshelf · Pictobook");
+  });
 });

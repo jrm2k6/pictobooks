@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 import { AppShell } from "../app-shell.jsx";
 import styles from "./wizard-shell.module.css";
 
@@ -21,16 +22,16 @@ export function WizardShell({ step, children }) {
 }
 
 function StepTrack({ current, total }) {
+  const { t } = useTranslation();
+
   return (
     <div
       className={styles.stepTrack}
-      aria-label={`Step ${current} of ${total}`}
+      aria-label={t("wizard.stepAriaLabel", { current, total })}
     >
       <span className={styles.stepLabel}>
-        <strong>
-          Step {current} of {total}
-        </strong>{" "}
-        · Create your book
+        <strong>{t("wizard.stepLabel", { current, total })}</strong> ·{" "}
+        {t("wizard.createYourBook")}
       </span>
       <span className={styles.dots} aria-hidden="true">
         {Array.from({ length: total }, (_, i) => (

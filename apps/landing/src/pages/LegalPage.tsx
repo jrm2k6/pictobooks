@@ -1,6 +1,10 @@
+import { getLocaleFromPath, localizePath } from "@pictobook/shared/i18n";
+import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Seo from "@/components/Seo";
+import { getStudioUrl } from "@/i18n";
 import { captureEvent } from "@/lib/analytics";
 
 interface LegalPageProps {
@@ -16,23 +20,34 @@ export default function LegalPage({
   description,
   path,
 }: LegalPageProps) {
+  const [location] = useLocation();
+  const locale = getLocaleFromPath(location);
+  const { t: tCommon } = useTranslation("common");
   const logoImage = "/images/pictobook-logo.optimized.webp";
+  const homePath = localizePath("/", locale);
+  const studioUrl = getStudioUrl(locale);
+
   return (
     <div
       className="min-h-screen"
       style={{ background: "oklch(0.99 0.005 80)" }}
     >
-      <Seo title={title} description={description} path={path} />
+      <Seo
+        title={title}
+        description={description}
+        path={localizePath(path, locale)}
+        locale={locale}
+      />
       {/* Nav */}
       <nav
         className="fixed top-0 left-0 right-0 z-50 backdrop-blur-md border-b border-[oklch(0.9_0.01_80)/60]"
         style={{ background: "oklch(0.99 0.005 80 / 0.9)" }}
       >
-        <div className="container flex items-center justify-between h-16">
-          <Link href="/" className="flex items-center gap-2">
+        <div className="container flex items-center justify-between h-16 gap-3">
+          <Link href={homePath} className="flex items-center gap-2 shrink-0">
             <img
               src={logoImage}
-              alt="Pictobook logo"
+              alt={tCommon("logoAlt")}
               className="w-8 h-8"
               width={128}
               height={128}
@@ -46,18 +61,21 @@ export default function LegalPage({
                 color: "oklch(0.22 0.04 255)",
               }}
             >
-              Pictobook
+              {tCommon("brand")}
             </span>
           </Link>
-          <a
-            href="https://studio.pictobook.app"
-            onClick={() =>
-              captureEvent("cta_clicked", { placement: "legal_nav" })
-            }
-            className="btn-coral rounded-full px-5 py-2 text-sm font-bold"
-          >
-            Create Your Book
-          </a>
+          <div className="flex items-center gap-3 sm:gap-4">
+            <LanguageSwitcher />
+            <a
+              href={studioUrl}
+              onClick={() =>
+                captureEvent("cta_clicked", { placement: "legal_nav" })
+              }
+              className="btn-coral rounded-full px-4 sm:px-5 py-2 text-xs sm:text-sm font-bold whitespace-nowrap"
+            >
+              {tCommon("nav.createBook")}
+            </a>
+          </div>
         </div>
       </nav>
 
@@ -119,7 +137,7 @@ export default function LegalPage({
             ),
             ul: ({ children }) => (
               <ul
-                className="list-disc list-inside mb-4 space-y-1 text-sm"
+                className="list-disc list-outside pl-5 mb-4 space-y-1.5 text-sm leading-relaxed"
                 style={{
                   fontFamily: "Plus Jakarta Sans, sans-serif",
                   color: "oklch(0.35 0.03 255)",
@@ -130,7 +148,7 @@ export default function LegalPage({
             ),
             ol: ({ children }) => (
               <ol
-                className="list-decimal list-inside mb-4 space-y-1 text-sm"
+                className="list-decimal list-outside pl-5 mb-4 space-y-1.5 text-sm leading-relaxed"
                 style={{
                   fontFamily: "Plus Jakarta Sans, sans-serif",
                   color: "oklch(0.35 0.03 255)",
@@ -139,15 +157,33 @@ export default function LegalPage({
                 {children}
               </ol>
             ),
-            a: ({ href, children }) => (
-              <a
-                href={href}
-                className="underline hover:text-[oklch(0.65_0.18_30)] transition-colors"
-                style={{ color: "oklch(0.22 0.04 255)" }}
-              >
+            li: ({ children }) => (
+              <li className="[&>p]:mb-1.5 [&>p:last-child]:mb-0 [&>ul]:mt-1.5 [&>ul]:mb-1 [&>ol]:mt-1.5 [&>ol]:mb-1">
                 {children}
-              </a>
+              </li>
             ),
+            a: ({ href, children }) => {
+              if (href && href.startsWith("/")) {
+                return (
+                  <Link
+                    href={localizePath(href, locale)}
+                    className="underline hover:text-[oklch(0.65_0.18_30)] transition-colors"
+                    style={{ color: "oklch(0.22 0.04 255)" }}
+                  >
+                    {children}
+                  </Link>
+                );
+              }
+              return (
+                <a
+                  href={href}
+                  className="underline hover:text-[oklch(0.65_0.18_30)] transition-colors"
+                  style={{ color: "oklch(0.22 0.04 255)" }}
+                >
+                  {children}
+                </a>
+              );
+            },
             hr: () => <hr className="my-8 border-[oklch(0.9_0.01_80)]" />,
           }}
         >
@@ -165,7 +201,7 @@ export default function LegalPage({
           style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
         >
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-            <span>© 2026 Pictobook. All rights reserved.</span>
+            <span>{tCommon("footer.copyright")}</span>
             <span aria-hidden="true">·</span>
             <a
               href="mailto:support@pictobook.app"
@@ -176,22 +212,22 @@ export default function LegalPage({
           </div>
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
             <Link
-              href="/legal/privacy-policy"
+              href={localizePath("/legal/privacy-policy", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Privacy Policy
+              {tCommon("footer.privacy")}
             </Link>
             <Link
-              href="/legal/terms-of-service"
+              href={localizePath("/legal/terms-of-service", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Terms of Service
+              {tCommon("footer.terms")}
             </Link>
             <Link
-              href="/legal/refunds"
+              href={localizePath("/legal/refunds", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Refund Policy
+              {tCommon("footer.refunds")}
             </Link>
           </div>
         </div>

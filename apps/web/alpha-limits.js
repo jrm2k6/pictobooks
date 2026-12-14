@@ -128,28 +128,48 @@ export function formatApiError(
   {
     minPhotosPerRun = DEFAULT_PIPELINE_CONFIG.minPhotosPerRun,
     maxPhotosPerRun = DEFAULT_PIPELINE_CONFIG.maxPhotosPerRun,
-    fallback = "Something went wrong. Please try again.",
+    fallback,
+    t,
   } = {}
 ) {
+  const defaultFallback =
+    typeof t === "function"
+      ? t("errors.generic")
+      : "Something went wrong. Please try again.";
+  const effectiveFallback = fallback ?? defaultFallback;
+
   if (error?.code === "alpha_access_required") {
-    return "Pictobook is currently in invite-only alpha. Contact us if you received an invite.";
+    return typeof t === "function"
+      ? t("errors.alphaAccessRequired")
+      : "Pictobook is currently in invite-only alpha. Contact us if you received an invite.";
   }
   if (error?.code === "book_limit_reached") {
-    return "You've already created your free alpha book.";
+    return typeof t === "function"
+      ? t("errors.bookLimitReached")
+      : "You've already created your free alpha book.";
   }
   if (error?.code === "invalid_photo_count") {
-    return `Please choose between ${minPhotosPerRun} and ${maxPhotosPerRun} photos.`;
+    return typeof t === "function"
+      ? t("errors.invalidPhotoCount", {
+          min: minPhotosPerRun,
+          max: maxPhotosPerRun,
+        })
+      : `Please choose between ${minPhotosPerRun} and ${maxPhotosPerRun} photos.`;
   }
-  return error?.message ?? fallback;
+  return error?.message ?? effectiveFallback;
 }
 
 /**
  * Subtle header note shown on the bookshelf when the alpha book cap is reached.
  *
  * @param {number | null | undefined} maxBooksPerUser
+ * @param {(key: string, options?: object) => string} [t]
  * @returns {string}
  */
-export function formatBookLimitNote(maxBooksPerUser) {
+export function formatBookLimitNote(maxBooksPerUser, t) {
+  if (typeof t === "function") {
+    return t("books.limitNote", { count: maxBooksPerUser });
+  }
   if (maxBooksPerUser === 1) {
     return "Alpha includes 1 free book — open yours below";
   }

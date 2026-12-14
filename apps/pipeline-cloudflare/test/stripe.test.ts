@@ -171,5 +171,55 @@ describe("HttpStripeClient", () => {
       params.get("line_items[1][price_data][product_data][tax_code]")
     ).toBe("txcd_10505001");
     expect(params.get("line_items[1][quantity]")).toBe("7");
+    expect(params.get("locale")).toBeNull();
+  });
+
+  it("sends locale and EUR line items when creating a localized French Checkout Session", async () => {
+    let capturedBody = "";
+    const mockFetch: typeof fetch = async (_input, init) => {
+      capturedBody = String(init?.body ?? "");
+      return Response.json({
+        id: "cs_test_session_fr",
+        url: "https://checkout.stripe.com/c/pay/cs_test_session_fr",
+      });
+    };
+
+    const client = new HttpStripeClient("sk_test_123", mockFetch);
+    await client.createCheckoutSession({
+      orderId: "order-fr",
+      bookId: "book-1",
+      runId: "run-1",
+      userId: "user-1",
+      mode: "full_book",
+      locale: "fr",
+      lineItems: [
+        {
+          name: "Livre de coloriage imprimable Pictobook (5 pages)",
+          unitAmountCents: 499,
+          quantity: 1,
+          currency: "eur",
+        },
+        {
+          name: "Pages de coloriage supplémentaires",
+          unitAmountCents: 75,
+          quantity: 3,
+          currency: "eur",
+        },
+      ],
+      successUrl: "https://studio.pictobook.app/success",
+      cancelUrl: "https://studio.pictobook.app/cancel",
+      idempotencyKey: "order-fr",
+    });
+
+    const params = new URLSearchParams(capturedBody);
+    expect(params.get("locale")).toBe("fr");
+    expect(params.get("line_items[0][price_data][currency]")).toBe("eur");
+    expect(params.get("line_items[0][price_data][product_data][name]")).toBe(
+      "Livre de coloriage imprimable Pictobook (5 pages)"
+    );
+    expect(params.get("line_items[1][price_data][currency]")).toBe("eur");
+    expect(params.get("line_items[1][price_data][product_data][name]")).toBe(
+      "Pages de coloriage supplémentaires"
+    );
   });
 });

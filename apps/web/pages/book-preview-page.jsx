@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { useApiClient, UnauthorizedError } from "../api-client.js";
 import {
   canContinueReview,
@@ -13,7 +14,9 @@ import { useCreateCheckout } from "../hooks/use-create-checkout.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useUpdateBook } from "../hooks/use-update-book.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
-import { calculateBookPriceCents, formatUsd } from "../pricing.js";
+import { calculateBookPriceCents, formatBookPrice } from "../pricing.js";
+import { getActiveLocale } from "../i18n/index.js";
+import { currencyForLocale } from "@pictobook/shared/i18n";
 import {
   COVER_TEMPLATES,
   getCoverTemplate,
@@ -21,8 +24,8 @@ import {
 } from "@pictobook/shared/covers";
 import {
   BOOK_TEXT_LIMITS,
-  DEFAULT_COVER_TITLE,
   buildBookUpdatePayload,
+  getDefaultCoverTitle,
   hasBookFormChanges,
   initialBookForm,
 } from "./book-cover-note.js";
@@ -48,6 +51,9 @@ function displayCandidate(page) {
 
 /** A single-sided print preview, using the included pages in book order. */
 export function BookPreviewPage() {
+  const { t } = useTranslation();
+  const locale = getActiveLocale();
+  const defaultCoverTitle = getDefaultCoverTitle(t);
   const { bookId, runId, checkout, orderId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const api = useApiClient();
@@ -181,10 +187,13 @@ export function BookPreviewPage() {
         await updateBook.mutateAsync(buildBookUpdatePayload(form));
         setJustSaved(true);
       }
+      const currency = currencyForLocale(locale).toLowerCase();
       const basePreviewUrl = `${window.location.origin}/books/new/preview?bookId=${encodeURIComponent(bookId)}&runId=${encodeURIComponent(runId)}`;
       const session = await createCheckout.mutateAsync({
         runId,
         mode,
+        currency,
+        locale,
         successUrl: `${basePreviewUrl}&checkout=success`,
         cancelUrl: `${basePreviewUrl}&checkout=cancelled`,
       });
@@ -193,20 +202,20 @@ export function BookPreviewPage() {
           bookId,
           runId,
           mode,
+          currency,
+          locale,
           pageCount: mode === "full_book" ? fullBookPageCount : slots.length,
           priceCents:
             mode === "full_book" ? fullBookPriceCents : previewOnlyPriceCents,
         });
         window.location.assign(session.checkoutUrl);
       } else {
-        setCheckoutError("Could not start checkout. Please try again.");
+        setCheckoutError(t("bookPreview.checkoutStartError"));
         setPendingCheckoutMode(null);
       }
     } catch (err) {
       if (!(err instanceof UnauthorizedError)) {
-        setCheckoutError(
-          err?.message ?? "Could not start checkout. Please try again."
-        );
+        setCheckoutError(err?.message ?? t("bookPreview.checkoutStartError"));
       }
       setPendingCheckoutMode(null);
     }
@@ -256,33 +265,35 @@ export function BookPreviewPage() {
   return (
     <AppShell>
       <header className={styles.header}>
-        <span className={styles.eyebrow}>Your book, start to finish</span>
-        <h1 className={styles.heading}>Take a look through the book.</h1>
+        <span className={styles.eyebrow}>{t("bookPreview.eyebrow")}</span>
+        <h1 className={styles.heading}>{t("bookPreview.heading")}</h1>
         {!isLoading && !isError && (
           <p className={styles.lead}>
             {slots.length === 0
-              ? "Add a page in review to make your printable PDF."
+              ? t("bookPreview.leadEmpty")
               : !canDownload
-                ? "Approve every included page in review to unlock your printable PDF."
+                ? t("bookPreview.leadNeedsApproval")
                 : canDownloadPdf
-                  ? `Cover, ${slots.length} coloring page${slots.length === 1 ? "" : "s"}, and back dedication page — ready to print.`
+                  ? t("bookPreview.leadReadyToPrint", { count: slots.length })
                   : queuedPhotoCount > 0
-                    ? `Your ${slots.length}-page free preview is ready, with ${queuedPhotoCount} more ${queuedPhotoCount === 1 ? "photo" : "photos"} waiting to unlock.`
-                    : `Cover, ${slots.length} coloring page${slots.length === 1 ? "" : "s"}, and back dedication page — ready to unlock.`}
+                    ? t("bookPreview.leadPreviewWithQueued", {
+                        pages: slots.length,
+                        count: queuedPhotoCount,
+                      })
+                    : t("bookPreview.leadReadyToUnlock", {
+                        count: slots.length,
+                      })}
           </p>
         )}
       </header>
 
       {isReturningFromCancel && (
         <div className={styles.cancelBanner} role="status">
-          <span>
-            Checkout was cancelled — your cover edits and photos are still
-            saved. You can unlock whenever you&apos;re ready.
-          </span>
+          <span>{t("bookPreview.cancelBanner")}</span>
           <button
             type="button"
             className={styles.dismissBtn}
-            aria-label="Dismiss notice"
+            aria-label={t("common.dismiss")}
             onClick={() => setDismissedCancel(true)}
           >
             ×
@@ -291,13 +302,13 @@ export function BookPreviewPage() {
       )}
 
       {isLoading ? (
-        <p className={styles.loading}>Loading your book…</p>
+        <p className={styles.loading}>{t("bookPreview.loading")}</p>
       ) : isError ? (
         <p className={styles.loading} role="alert">
-          Something went wrong loading this book. Try reloading the page.
+          {t("bookPreview.loadError")}
         </p>
       ) : slots.length === 0 ? (
-        <p className={styles.loading}>No pages yet</p>
+        <p className={styles.loading}>{t("bookPreview.noPages")}</p>
       ) : (
         <>
           <section
@@ -306,12 +317,10 @@ export function BookPreviewPage() {
           >
             <div className={styles.sectionHeader}>
               <h2 id="cover-and-note-heading" className={styles.sectionHeading}>
-                Cover &amp; back dedication page
+                {t("bookPreview.coverSectionHeading")}
               </h2>
               <p className={styles.sectionLead}>
-                Pick a cover theme, choose black-and-white (color-in) or soft
-                color, and add an optional keepsake note for the back page.
-                Edits save automatically when you download your PDF.
+                {t("bookPreview.coverSectionLead")}
               </p>
             </div>
 
@@ -333,11 +342,13 @@ export function BookPreviewPage() {
             <div className={styles.editorCard}>
               <div className={styles.pickerBlock}>
                 <div className={styles.pickerHeaderRow}>
-                  <span className={styles.fieldLabel}>Cover template</span>
+                  <span className={styles.fieldLabel}>
+                    {t("bookPreview.coverTemplateLabel")}
+                  </span>
                   <div
                     className={styles.colorModeToggle}
                     role="group"
-                    aria-label="Cover print style"
+                    aria-label={t("bookPreview.coverPrintStyleAria")}
                   >
                     <button
                       type="button"
@@ -345,7 +356,7 @@ export function BookPreviewPage() {
                       aria-pressed={activeColorMode === "bw"}
                       onClick={() => updateField({ coverColorMode: "bw" })}
                     >
-                      B&amp;W (color-in)
+                      {t("bookPreview.colorModeBw")}
                     </button>
                     <button
                       type="button"
@@ -353,14 +364,14 @@ export function BookPreviewPage() {
                       aria-pressed={activeColorMode === "color"}
                       onClick={() => updateField({ coverColorMode: "color" })}
                     >
-                      Soft color
+                      {t("bookPreview.colorModeColor")}
                     </button>
                   </div>
                 </div>
                 <div
                   className={styles.coverPicker}
                   role="group"
-                  aria-label="Choose cover template"
+                  aria-label={t("bookPreview.chooseCoverTemplateAria")}
                 >
                   {COVER_TEMPLATES.map(template => (
                     <TemplatePickerItem
@@ -382,7 +393,7 @@ export function BookPreviewPage() {
                     htmlFor="preview-book-title"
                     className={styles.fieldLabel}
                   >
-                    Book title
+                    {t("bookPreview.bookTitleLabel")}
                   </label>
                   <input
                     id="preview-book-title"
@@ -391,7 +402,7 @@ export function BookPreviewPage() {
                     maxLength={BOOK_TEXT_LIMITS.title}
                     value={form.title}
                     onChange={e => updateField({ title: e.target.value })}
-                    placeholder={DEFAULT_COVER_TITLE}
+                    placeholder={defaultCoverTitle}
                   />
                 </div>
 
@@ -400,7 +411,7 @@ export function BookPreviewPage() {
                     htmlFor="preview-child-name"
                     className={styles.fieldLabel}
                   >
-                    Child&apos;s name (optional)
+                    {t("bookPreview.childNameLabel")}
                   </label>
                   <input
                     id="preview-child-name"
@@ -409,7 +420,7 @@ export function BookPreviewPage() {
                     maxLength={BOOK_TEXT_LIMITS.childName}
                     value={form.childName}
                     onChange={e => updateField({ childName: e.target.value })}
-                    placeholder="e.g. Lily"
+                    placeholder={t("bookPreview.childNamePlaceholder")}
                   />
                 </div>
 
@@ -419,7 +430,7 @@ export function BookPreviewPage() {
                       htmlFor="preview-dedication-note"
                       className={styles.fieldLabel}
                     >
-                      Back-page dedication note (optional)
+                      {t("bookPreview.dedicationNoteLabel")}
                     </label>
                     <span className={styles.charCount}>
                       {form.dedicationNote.length}/
@@ -435,7 +446,7 @@ export function BookPreviewPage() {
                     onChange={e =>
                       updateField({ dedicationNote: e.target.value })
                     }
-                    placeholder="e.g. Happy 5th birthday! We loved turning our favorite summer memories into a book for you."
+                    placeholder={t("bookPreview.dedicationNotePlaceholder")}
                   />
                 </div>
 
@@ -444,7 +455,7 @@ export function BookPreviewPage() {
                     htmlFor="preview-dedication-from"
                     className={styles.fieldLabel}
                   >
-                    Signed by (optional)
+                    {t("bookPreview.dedicationFromLabel")}
                   </label>
                   <input
                     id="preview-dedication-from"
@@ -455,7 +466,7 @@ export function BookPreviewPage() {
                     onChange={e =>
                       updateField({ dedicationFrom: e.target.value })
                     }
-                    placeholder="e.g. Love, Mom & Dad"
+                    placeholder={t("bookPreview.dedicationFromPlaceholder")}
                   />
                 </div>
 
@@ -466,17 +477,19 @@ export function BookPreviewPage() {
                     onClick={saveBookDetails}
                     disabled={!isDirty || updateBook.isPending}
                   >
-                    {updateBook.isPending ? "Saving…" : "Save cover & note"}
+                    {updateBook.isPending
+                      ? t("bookPreview.saving")
+                      : t("bookPreview.saveCoverAndNote")}
                   </button>
                   {justSaved && !isDirty && (
                     <span className={styles.savedStatus} role="status">
-                      Saved
+                      {t("bookPreview.saved")}
                     </span>
                   )}
                   {updateBook.isError &&
                     !(updateBook.error instanceof UnauthorizedError) && (
                       <span className={styles.errorText} role="alert">
-                        We couldn&apos;t save your changes. Please try again.
+                        {t("bookPreview.saveError")}
                       </span>
                     )}
                 </div>
@@ -490,7 +503,7 @@ export function BookPreviewPage() {
           >
             <div className={styles.sectionHeader}>
               <h2 id="interior-pages-heading" className={styles.sectionHeading}>
-                Interior coloring pages
+                {t("bookPreview.interiorHeading")}
               </h2>
             </div>
             <BookReader key={`${bookId}/${runId}`} slots={slots} />
@@ -501,7 +514,7 @@ export function BookPreviewPage() {
       {!isLoading && !isError && slots.length > 0 && (
         <section
           className={styles.actionPanel}
-          aria-label="Unlock or download your book"
+          aria-label={t("bookPreview.actionPanelAria")}
         >
           {isConfirmingPayment ? (
             <div className={styles.confirmBox} role="status" aria-live="polite">
@@ -512,13 +525,13 @@ export function BookPreviewPage() {
                 <div>
                   <strong className={styles.confirmTitle}>
                     {pollTimedOut
-                      ? "Still confirming your payment…"
-                      : "Confirming your payment…"}
+                      ? t("bookPreview.confirmingPaymentTimeout")
+                      : t("bookPreview.confirmingPayment")}
                   </strong>
                   <p className={styles.confirmCopy}>
                     {pollTimedOut
-                      ? "Your payment may take a few extra seconds to appear. Refresh below to check again."
-                      : "Hold on a moment while Stripe confirms your order."}
+                      ? t("bookPreview.confirmingPaymentTimeoutCopy")
+                      : t("bookPreview.confirmingPaymentCopy")}
                   </p>
                 </div>
               </div>
@@ -528,7 +541,7 @@ export function BookPreviewPage() {
                   className={styles.secondaryBtn}
                   onClick={handleManualRefreshPayment}
                 >
-                  Check payment status
+                  {t("bookPreview.checkPaymentStatus")}
                 </button>
               )}
             </div>
@@ -544,24 +557,24 @@ export function BookPreviewPage() {
                   }
                 >
                   {download.isPending
-                    ? "Preparing your PDF…"
+                    ? t("bookPreview.preparingPdf")
                     : download.isError
-                      ? "Retry PDF download"
-                      : "Download printable PDF"}
+                      ? t("bookPreview.retryPdfDownload")
+                      : t("bookPreview.downloadPrintablePdf")}
                 </button>
                 <p className={styles.printTips}>
-                  <strong>Print tips:</strong> US Letter (8.5 × 11 in) · Print
-                  at actual size or fit to page
+                  <strong>{t("bookPreview.printTipsLabel")}</strong>
+                  {t("bookPreview.printTipsBody")}
                 </p>
               </div>
               {download.isError &&
                 !(download.error instanceof UnauthorizedError) && (
                   <p className={styles.downloadMessage} role="alert">
                     {download.error.code === "printable_pdf_not_ready"
-                      ? "Your book isn’t ready to download. Check that every included page is approved."
+                      ? t("bookPreview.pdfNotReady")
                       : download.error.code === "printable_pdf_too_large"
-                        ? "This book is too large to download as a PDF."
-                        : "We couldn’t download your PDF. Please try again."}
+                        ? t("bookPreview.pdfTooLarge")
+                        : t("bookPreview.pdfDownloadError")}
                   </p>
                 )}
             </div>
@@ -581,13 +594,16 @@ export function BookPreviewPage() {
                   onClick={() => handleStartCheckout("full_book")}
                 >
                   {pendingCheckoutMode === "full_book"
-                    ? "Redirecting to checkout…"
-                    : `Unlock full ${fullBookPageCount}-page book — ${formatUsd(fullBookPriceCents)}`}
+                    ? t("bookPreview.redirectingCheckout")
+                    : t("bookPreview.unlockFullBook", {
+                        count: fullBookPageCount,
+                        price: formatBookPrice(fullBookPriceCents, locale),
+                      })}
                 </button>
                 <p className={styles.unlockSubtext}>
-                  Generates your remaining {queuedPhotoCount}{" "}
-                  {queuedPhotoCount === 1 ? "page" : "pages"} right after
-                  checkout, then unlocks the full PDF.
+                  {t("bookPreview.unlockFullBookSub", {
+                    count: queuedPhotoCount,
+                  })}
                 </p>
               </div>
 
@@ -603,13 +619,17 @@ export function BookPreviewPage() {
                   onClick={() => handleStartCheckout("preview_only")}
                 >
                   {pendingCheckoutMode === "preview_only"
-                    ? "Redirecting to checkout…"
-                    : `Just these ${slots.length} pages — ${formatUsd(previewOnlyPriceCents)}`}
+                    ? t("bookPreview.redirectingCheckout")
+                    : t("bookPreview.unlockPreviewOnly", {
+                        count: slots.length,
+                        price: formatBookPrice(previewOnlyPriceCents, locale),
+                      })}
                 </button>
                 <p className={styles.unlockSubtext}>
-                  Skip the remaining {queuedPhotoCount}{" "}
-                  {queuedPhotoCount === 1 ? "photo" : "photos"} and download
-                  your {slots.length}-page PDF now.
+                  {t("bookPreview.unlockPreviewOnlySub", {
+                    count: queuedPhotoCount,
+                    pages: slots.length,
+                  })}
                 </p>
               </div>
             </div>
@@ -626,12 +646,14 @@ export function BookPreviewPage() {
                 onClick={() => handleStartCheckout("preview_only")}
               >
                 {pendingCheckoutMode === "preview_only"
-                  ? "Redirecting to checkout…"
-                  : `Unlock & download ${slots.length}-page PDF — ${formatUsd(previewOnlyPriceCents)}`}
+                  ? t("bookPreview.redirectingCheckout")
+                  : t("bookPreview.unlockAndDownload", {
+                      count: slots.length,
+                      price: formatBookPrice(previewOnlyPriceCents, locale),
+                    })}
               </button>
               <p className={styles.unlockSubtext}>
-                One-time payment. Instant printable PDF formatted for US Letter
-                (8.5 × 11 in).
+                {t("bookPreview.unlockSingleSub")}
               </p>
             </div>
           )}
@@ -650,7 +672,7 @@ export function BookPreviewPage() {
           className={styles.secondaryBtn}
           onClick={handleBackToReview}
         >
-          Back to page review
+          {t("bookPreview.backToReview")}
         </button>
       </div>
     </AppShell>
@@ -678,11 +700,15 @@ const FONT_PRESET_CLASS = {
 };
 
 function FrontCoverPreview({ title, childName, template, colorMode }) {
-  const displayTitle = title.trim() || DEFAULT_COVER_TITLE;
+  const { t } = useTranslation();
+  const displayTitle = title.trim() || getDefaultCoverTitle(t);
   const trimmedChild = childName.trim();
+  const templateName = t(`coverTemplates.${template.id}.name`, {
+    defaultValue: template.name,
+  });
   const subtitle = trimmedChild
-    ? `A coloring book for ${trimmedChild}`
-    : "A personalized coloring book";
+    ? t("bookPreview.coverSubtitleForChild", { name: trimmedChild })
+    : t("bookPreview.coverSubtitleDefault");
   const fontClass =
     FONT_PRESET_CLASS[template.fontPreset] ?? styles.fontFraunces;
   const titleLenClass =
@@ -701,13 +727,14 @@ function FrontCoverPreview({ title, childName, template, colorMode }) {
   return (
     <div className={styles.previewColumn}>
       <span className={styles.previewCaption}>
-        Page 1 · Front cover (
-        {colorMode === "color" ? "Soft color" : "B&W color-in"})
+        {colorMode === "color"
+          ? t("bookPreview.frontCoverCaptionColor")
+          : t("bookPreview.frontCoverCaptionBw")}
       </span>
       <div className={`${styles.sheet} ${styles.coverSheet} ${fontClass}`}>
         <img
           src={template.artwork[colorMode]}
-          alt={`${template.name} cover frame`}
+          alt={t("bookPreview.coverFrameAlt", { name: templateName })}
           className={styles.coverArtBg}
         />
         <div className={styles.coverOverlay} style={safeStyle}>
@@ -890,6 +917,7 @@ function BackNotePreview({
   dedicationFrom,
   template,
 }) {
+  const { t } = useTranslation();
   const trimmedChild = childName.trim();
   const trimmedNote = dedicationNote.trim();
   const trimmedFrom = dedicationFrom.trim();
@@ -899,7 +927,9 @@ function BackNotePreview({
 
   return (
     <div className={styles.previewColumn}>
-      <span className={styles.previewCaption}>Last page · Back dedication</span>
+      <span className={styles.previewCaption}>
+        {t("bookPreview.backCoverCaption")}
+      </span>
       <div className={`${styles.sheet} ${styles.printSheet} ${fontClass}`}>
         <div
           className={`${styles.printFrame} ${template.notesFrameStyle === "dashed" ? styles.printFrameDashed : ""}`}
@@ -907,7 +937,7 @@ function BackNotePreview({
           <div className={styles.notesBelongs}>
             <NotesHeaderOrnament templateId={template.id} />
             <span className={styles.notesKicker}>
-              This coloring book belongs to
+              {t("bookPreview.belongsTo")}
             </span>
             {trimmedChild ? (
               <div className={styles.notesBelongsName}>{trimmedChild}</div>
@@ -930,8 +960,8 @@ function BackNotePreview({
                 <BookplateCrest templateId={template.id} />
                 <p className={styles.dedicationFrom}>
                   {trimmedFrom
-                    ? `With love from ${trimmedFrom}`
-                    : "A Keepsake Coloring Book"}
+                    ? t("bookPreview.withLoveFrom", { name: trimmedFrom })
+                    : t("bookPreview.keepsakeSubtitle")}
                 </p>
               </>
             )}
@@ -941,7 +971,7 @@ function BackNotePreview({
           <div className={styles.timeCapsule}>
             <div className={styles.capsuleRow}>
               <span className={styles.capsuleField}>
-                <span>Colored by</span>
+                <span>{t("bookPreview.coloredBy")}</span>
                 <span className={styles.coloredByLine} aria-hidden="true" />
               </span>
             </div>
@@ -949,27 +979,30 @@ function BackNotePreview({
               <span
                 className={`${styles.capsuleField} ${styles.capsuleNarrow}`}
               >
-                <span>Age</span>
+                <span>{t("bookPreview.age")}</span>
                 <span className={styles.coloredByLine} aria-hidden="true" />
               </span>
               <span className={styles.capsuleField}>
-                <span>Date</span>
+                <span>{t("bookPreview.date")}</span>
                 <span className={styles.coloredByLine} aria-hidden="true" />
               </span>
             </div>
             <div className={styles.capsuleChecks} aria-hidden="true">
               <span className={styles.capsuleCheckItem}>
-                <span className={styles.capsuleBox} /> Crayons
+                <span className={styles.capsuleBox} />{" "}
+                {t("bookPreview.crayons")}
               </span>
               <span className={styles.capsuleCheckItem}>
-                <span className={styles.capsuleBox} /> Markers
+                <span className={styles.capsuleBox} />{" "}
+                {t("bookPreview.markers")}
               </span>
               <span className={styles.capsuleCheckItem}>
-                <span className={styles.capsuleBox} /> Colored pencils
+                <span className={styles.capsuleBox} />{" "}
+                {t("bookPreview.coloredPencils")}
               </span>
             </div>
             <div className={styles.colophon}>
-              Made with pictobook.app · {year}
+              {t("bookPreview.madeWithColophon", { year })}
             </div>
           </div>
         </div>
@@ -979,23 +1012,32 @@ function BackNotePreview({
 }
 
 function TemplatePickerItem({ template, colorMode, selected, onSelect }) {
+  const { t } = useTranslation();
+  const templateName = t(`coverTemplates.${template.id}.name`, {
+    defaultValue: template.name,
+  });
+  const templateTagline = t(`coverTemplates.${template.id}.tagline`, {
+    defaultValue: template.tagline,
+  });
+
   return (
     <button
       type="button"
       className={`${styles.coverThumbBtn} ${selected ? styles.coverThumbSelected : ""}`}
       aria-pressed={selected}
+      title={templateTagline}
       onClick={onSelect}
     >
       <span className={styles.coverThumbFrame}>
         <img
           src={template.artwork[colorMode]}
-          alt={template.name}
+          alt={templateName}
           loading="lazy"
           decoding="async"
           className={styles.coverThumbImg}
         />
       </span>
-      <span className={styles.coverThumbLabel}>{template.name}</span>
+      <span className={styles.coverThumbLabel}>{templateName}</span>
     </button>
   );
 }
@@ -1035,6 +1077,7 @@ function usePageAssets(slot) {
 }
 
 function BookReader({ slots }) {
+  const { t } = useTranslation();
   const [reader, setReader] = useState({
     index: 0,
     turn: null,
@@ -1154,13 +1197,17 @@ function BookReader({ slots }) {
         <div className={`${styles.sheet} ${styles.leftSheet}`}>
           <ReferencePhoto
             url={referenceImage}
-            alt={`Original uploaded photo for page ${referencePage}`}
+            alt={t("bookPreview.reader.originalPhotoAlt", {
+              number: referencePage,
+            })}
           />
         </div>
         <div className={`${styles.sheet} ${styles.rightSheet}`}>
           <PageArt
             url={artBeneathLeaf}
-            alt={`Coloring artwork for page ${current + (forward ? 2 : 1)}`}
+            alt={t("bookPreview.reader.coloringArtworkAlt", {
+              number: current + (forward ? 2 : 1),
+            })}
           />
         </div>
         {turn && (
@@ -1191,10 +1238,13 @@ function BookReader({ slots }) {
           onClick={event => move(-1, event)}
           aria-disabled={previousDisabled}
         >
-          ← Previous page
+          {t("bookPreview.reader.previousPage")}
         </button>
         <span className={styles.pageCount} role="status">
-          Page {current + 1} of {slots.length}
+          {t("bookPreview.reader.pageOf", {
+            current: current + 1,
+            total: slots.length,
+          })}
         </span>
         <button
           type="button"
@@ -1202,7 +1252,7 @@ function BookReader({ slots }) {
           onClick={event => move(1, event)}
           aria-disabled={nextDisabled}
         >
-          Next page →
+          {t("bookPreview.reader.nextPage")}
         </button>
       </div>
     </>
@@ -1241,10 +1291,13 @@ function startPageStep(state, target, slots, nearbyAssets, decodedUrls) {
 }
 
 function ReferencePhoto({ url, alt }) {
+  const { t } = useTranslation();
   return (
     <>
       <PageArt url={url} alt={alt} />
-      <span className={styles.referenceLabel}>Original photo · reference</span>
+      <span className={styles.referenceLabel}>
+        {t("bookPreview.reader.referenceLabel")}
+      </span>
     </>
   );
 }

@@ -20,7 +20,7 @@ You must be **at least 18 years old** (or at least 13 years old with the permiss
 
 ## 3. Product Description & Free 5-Page Preview
 
-- **Printable Digital PDF:** Each Pictobook coloring book is delivered as a high-resolution, print-ready **US Letter (8.5×11") PDF** designed to be printed at home or at any local print shop.
+- **Printable Digital PDF:** Each Pictobook coloring book is delivered as a high-resolution, print-ready **US Letter (8.5×11") PDF**.
 - **Book Length:** You can create books containing **5 to 30 coloring pages**, plus a custom cover page and dedication note.
 - **Free 5-Page Preview:** Before paying, Pictobook lets you generate and review your **first 5 coloring pages free** so you can verify the style and quality for your child's age level (Preschool, ages 3–6, or Elementary, ages 7–11).
 
@@ -60,7 +60,7 @@ You are solely responsible for the content you upload.
 
 Pictobook uses automated AI image generation (Google Gemini) to transform photos into coloring page line art. Because AI outputs vary with photo lighting, resolution, and composition, we provide a **free 5-page preview** before you pay so you can check the results first.
 
-Your purchased PDF coloring book is licensed for **personal, non-commercial use** (including printing copies at home or at a local print shop for your family and gift recipients).
+Your purchased PDF coloring book is licensed for **personal, non-commercial use** (including printing copies for your family and gift recipients).
 
 ---
 

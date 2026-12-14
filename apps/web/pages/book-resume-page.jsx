@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { AppShell } from "../app-shell.jsx";
 import { useBooks } from "../hooks/use-books.js";
 import { hasSavedOrderPhotos, resolveBookDestination } from "../book-resume.js";
@@ -11,6 +12,7 @@ import styles from "../books-page.module.css";
  * wizard, review, or preview route based on its latest run.
  */
 export function BookResumePage() {
+  const { t } = useTranslation();
   const { bookId } = useParams({ strict: false });
   const navigate = useNavigate();
   const { data: books, isLoading, isError, error } = useBooks();
@@ -36,10 +38,10 @@ export function BookResumePage() {
         <div className={styles.errorState} role="alert">
           <div className={styles.emptyCopy}>
             <p className={styles.errorMsg}>
-              {error?.message ?? "Could not open this book. Please try again."}
+              {error?.message ?? t("bookResume.errorFallback")}
             </p>
             <Link to="/books" className={styles.openBtn}>
-              ← Back to your bookshelf
+              {t("bookResume.backToBookshelf")}
             </Link>
           </div>
         </div>

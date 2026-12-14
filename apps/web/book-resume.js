@@ -36,7 +36,11 @@ export function hasSavedOrderPhotos(runId) {
  *   isProcessing?: boolean,
  * }}
  */
-export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
+export function resolveBookDestination(
+  book,
+  { hasSavedOrder = false, t } = {}
+) {
+  const tr = (key, fallback) => (typeof t === "function" ? t(key) : fallback);
   const { bookId, latestRun, order } = book;
   const isPaid = order?.status === "paid";
   const isPaidFullBook = isPaid && order?.mode === "full_book";
@@ -45,8 +49,8 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
     return {
       to: "/books/new/photos",
       search: { bookId },
-      actionLabel: "Add photos →",
-      statusLabel: "Draft",
+      actionLabel: tr("bookResume.actions.addPhotos", "Add photos →"),
+      statusLabel: tr("bookResume.statuses.draft", "Draft"),
     };
   }
 
@@ -66,8 +70,11 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
     return {
       to: "/books/new/creating",
       search: { bookId, runId: order.remainderRunId },
-      actionLabel: "View progress →",
-      statusLabel: "Generating remaining pages",
+      actionLabel: tr("bookResume.actions.viewProgress", "View progress →"),
+      statusLabel: tr(
+        "bookResume.statuses.generatingRemaining",
+        "Generating remaining pages"
+      ),
       isProcessing: true,
     };
   }
@@ -77,15 +84,15 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
       return {
         to: "/books/new/order",
         search: { bookId, runId },
-        actionLabel: "Order pages →",
-        statusLabel: "Draft",
+        actionLabel: tr("bookResume.actions.orderPages", "Order pages →"),
+        statusLabel: tr("bookResume.statuses.draft", "Draft"),
       };
     }
     return {
       to: "/books/new/photos",
       search: { bookId },
-      actionLabel: "Choose photos →",
-      statusLabel: "Draft",
+      actionLabel: tr("bookResume.actions.choosePhotos", "Choose photos →"),
+      statusLabel: tr("bookResume.statuses.draft", "Draft"),
     };
   }
 
@@ -93,10 +100,13 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
     return {
       to: "/books/new/creating",
       search: { bookId, runId },
-      actionLabel: "View progress →",
+      actionLabel: tr("bookResume.actions.viewProgress", "View progress →"),
       statusLabel: isPaidFullBook
-        ? "Generating remaining pages"
-        : "In progress",
+        ? tr(
+            "bookResume.statuses.generatingRemaining",
+            "Generating remaining pages"
+          )
+        : tr("bookResume.statuses.inProgress", "In progress"),
       isProcessing: true,
     };
   }
@@ -107,23 +117,26 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
         return {
           to: "/books/new/preview",
           search: { bookId, runId: primaryRunId },
-          actionLabel: "Open book →",
-          statusLabel: "Ready to download",
+          actionLabel: tr("bookResume.actions.openBook", "Open book →"),
+          statusLabel: tr(
+            "bookResume.statuses.readyToDownload",
+            "Ready to download"
+          ),
           canDownloadPdf: true,
         };
       }
       return {
         to: "/books/new/preview",
         search: { bookId, runId: primaryRunId },
-        actionLabel: "Open preview →",
-        statusLabel: "Preview ready",
+        actionLabel: tr("bookResume.actions.openPreview", "Open preview →"),
+        statusLabel: tr("bookResume.statuses.previewReady", "Preview ready"),
       };
     }
     return {
       to: "/books/new/pages",
       search: { bookId, runId: primaryRunId },
-      actionLabel: "Review pages →",
-      statusLabel: "Ready to review",
+      actionLabel: tr("bookResume.actions.reviewPages", "Review pages →"),
+      statusLabel: tr("bookResume.statuses.readyToReview", "Ready to review"),
     };
   }
 
@@ -131,15 +144,18 @@ export function resolveBookDestination(book, { hasSavedOrder = false } = {}) {
     return {
       to: "/books/new/creating",
       search: { bookId, runId },
-      actionLabel: "View status →",
-      statusLabel: status === "cancelled" ? "Cancelled" : "Needs attention",
+      actionLabel: tr("bookResume.actions.viewStatus", "View status →"),
+      statusLabel:
+        status === "cancelled"
+          ? tr("bookResume.statuses.cancelled", "Cancelled")
+          : tr("bookResume.statuses.needsAttention", "Needs attention"),
     };
   }
 
   return {
     to: "/books/new/photos",
     search: { bookId },
-    actionLabel: "Open →",
-    statusLabel: "Draft",
+    actionLabel: tr("bookResume.actions.open", "Open →"),
+    statusLabel: tr("bookResume.statuses.draft", "Draft"),
   };
 }

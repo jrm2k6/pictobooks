@@ -1,4 +1,9 @@
 import { useEffect } from "react";
+import {
+  getLocaleFromPath,
+  localizePath,
+  type Locale,
+} from "@pictobook/shared/i18n";
 
 const DEFAULT_SITE_NAME = "Pictobook";
 const DEFAULT_SITE_URL = "https://pictobook.app";
@@ -8,6 +13,7 @@ type SeoProps = {
   title: string;
   description: string;
   path?: string;
+  locale?: Locale;
   image?: string;
   robots?: string;
   type?: "website" | "article";
@@ -61,29 +67,56 @@ function upsertLink(rel: string, href: string) {
   tag.setAttribute("href", href);
 }
 
+function upsertAlternateLinks(
+  alternates: Array<{ hreflang: string; href: string }>
+) {
+  document.head
+    .querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')
+    .forEach(node => node.remove());
+
+  for (const { hreflang, href } of alternates) {
+    const link = document.createElement("link");
+    link.setAttribute("rel", "alternate");
+    link.setAttribute("hreflang", hreflang);
+    link.setAttribute("href", href);
+    document.head.appendChild(link);
+  }
+}
+
 export default function Seo({
   title,
   description,
   path = "/",
+  locale,
   image = DEFAULT_OG_IMAGE,
   robots = "index,follow",
   type = "website",
   jsonLd,
 }: SeoProps) {
+  const activeLocale: Locale = locale ?? getLocaleFromPath(path);
+
   useEffect(() => {
     const siteUrl = getSiteUrl();
-    const canonicalUrl = toAbsoluteUrl(siteUrl, path);
+    const localizedPath = localizePath(path, activeLocale);
+    const canonicalUrl = toAbsoluteUrl(siteUrl, localizedPath);
+    const enUrl = toAbsoluteUrl(siteUrl, localizePath(path, "en"));
+    const frUrl = toAbsoluteUrl(siteUrl, localizePath(path, "fr"));
     const imageUrl = toAbsoluteUrl(siteUrl, image);
     const fullTitle = title.includes(DEFAULT_SITE_NAME)
       ? title
       : `${title} | ${DEFAULT_SITE_NAME}`;
+    const ogLocale = activeLocale === "fr" ? "fr_FR" : "en_US";
+    const ogLocaleAlternate = activeLocale === "fr" ? "en_US" : "fr_FR";
 
+    document.documentElement.lang = activeLocale;
     document.title = fullTitle;
 
     upsertMeta("name", "description", description);
     upsertMeta("name", "robots", robots);
     upsertMeta("property", "og:type", type);
     upsertMeta("property", "og:site_name", DEFAULT_SITE_NAME);
+    upsertMeta("property", "og:locale", ogLocale);
+    upsertMeta("property", "og:locale:alternate", ogLocaleAlternate);
     upsertMeta("property", "og:title", fullTitle);
     upsertMeta("property", "og:description", description);
     upsertMeta("property", "og:url", canonicalUrl);
@@ -93,6 +126,11 @@ export default function Seo({
     upsertMeta("name", "twitter:description", description);
     upsertMeta("name", "twitter:image", imageUrl);
     upsertLink("canonical", canonicalUrl);
+    upsertAlternateLinks([
+      { hreflang: "en", href: enUrl },
+      { hreflang: "fr", href: frUrl },
+      { hreflang: "x-default", href: enUrl },
+    ]);
 
     const existingJsonLd = document.head.querySelector(
       'script[data-seo-json-ld="true"]'
@@ -108,7 +146,7 @@ export default function Seo({
       script.textContent = JSON.stringify(jsonLd);
       document.head.appendChild(script);
     }
-  }, [description, image, jsonLd, path, robots, title, type]);
+  }, [activeLocale, description, image, jsonLd, path, robots, title, type]);
 
   return null;
 }

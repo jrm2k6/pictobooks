@@ -7,11 +7,19 @@
  */
 
 import { useState, useEffect, useRef } from "react";
-import { Link } from "wouter";
+import {
+  currencyForLocale,
+  formatPrice,
+  getLocaleFromPath,
+  localizePath,
+} from "@pictobook/shared/i18n";
+import { useTranslation } from "react-i18next";
+import { Link, useLocation } from "wouter";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Seo from "@/components/Seo";
+import { getStudioUrl } from "@/i18n";
 import { captureEvent } from "@/lib/analytics";
 
-const STUDIO_URL = "https://studio.pictobook.app";
 const SUPPORT_EMAIL = "support@pictobook.app";
 
 const HERO_IMAGE = "/images/hero_main.optimized.webp";
@@ -19,6 +27,16 @@ const FEATURE_UPLOAD = "/images/feature_upload.optimized.webp";
 const FEATURE_BOOK = "/images/feature_book.optimized.webp";
 const FEATURE_AGES = "/images/feature_ages.optimized.webp";
 const LOGO_IMAGE = "/images/pictobook-logo.optimized.webp";
+
+const STEP_IMAGES = [FEATURE_UPLOAD, FEATURE_AGES, FEATURE_BOOK] as const;
+const FEATURE_BACKGROUNDS = [
+  "oklch(0.95 0.04 35)",
+  "oklch(0.96 0.06 85)",
+  "oklch(0.96 0.06 85)",
+  "oklch(0.95 0.04 35)",
+] as const;
+const AGE_ROW_BACKGROUNDS = ["oklch(0.95 0.04 35)", "white"] as const;
+const TIER_CENTS = [499, 874, 1249, 1624, 2374] as const;
 
 // Sparkle SVG
 function Sparkle({
@@ -98,12 +116,26 @@ function scrollToSection(id: string) {
 }
 
 export default function Home() {
+  const [location] = useLocation();
+  const locale = getLocaleFromPath(location);
+  const { t } = useTranslation("home");
+  const { t: tCommon } = useTranslation("common");
+
+  const currency = currencyForLocale(locale);
+  const basePrice = formatPrice(499, currency, locale);
+  const extraPrice = formatPrice(75, currency, locale);
+  const maxPrice = formatPrice(2374, currency, locale);
+  const studioUrl = getStudioUrl(locale);
+  const homePath = localizePath("/", locale);
+  const canonicalHomeUrl =
+    locale === "fr" ? "https://pictobook.app/fr" : "https://pictobook.app/";
+
   const schema = [
     {
       "@context": "https://schema.org",
       "@type": "Organization",
       name: "Pictobook",
-      url: "https://pictobook.app/",
+      url: canonicalHomeUrl,
       logo: "https://pictobook.app/images/pictobook-logo.optimized.webp",
       email: SUPPORT_EMAIL,
     },
@@ -111,38 +143,60 @@ export default function Home() {
       "@context": "https://schema.org",
       "@type": "WebSite",
       name: "Pictobook",
-      url: "https://pictobook.app/",
-      description:
-        "Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3 to 11. Preview your first 5 pages free, starting at $4.99.",
+      url: canonicalHomeUrl,
+      inLanguage: locale,
+      description: t("seo.websiteDescription", { basePrice }),
     },
     {
       "@context": "https://schema.org",
       "@type": "Product",
-      name: "Pictobook Printable PDF Coloring Book",
-      description:
-        'Personalized US Letter (8.5×11") printable PDF coloring book with custom cover, dedication note, and 5–30 coloring pages from your family photos.',
+      name: t("seo.productName"),
+      description: t("seo.productDescription"),
       brand: {
         "@type": "Brand",
         name: "Pictobook",
       },
       offers: {
         "@type": "AggregateOffer",
-        priceCurrency: "USD",
+        priceCurrency: currency,
         lowPrice: "4.99",
         highPrice: "23.74",
         availability: "https://schema.org/InStock",
-        url: STUDIO_URL,
+        url: studioUrl,
       },
     },
   ];
 
-  const pricingExamples = [
-    { pages: "5 pages", price: "$4.99", note: "Base book" },
-    { pages: "10 pages", price: "$8.74", note: "Great stocking stuffer" },
-    { pages: "15 pages", price: "$12.49", note: "Most popular gift" },
-    { pages: "20 pages", price: "$16.24", note: "Big holiday keepsake" },
-    { pages: "30 pages", price: "$23.74", note: "Full family edition" },
-  ];
+  const steps = t("howItWorks.steps", { returnObjects: true }) as Array<{
+    num: string;
+    title: string;
+    desc: string;
+  }>;
+
+  const features = t("features.items", { returnObjects: true }) as Array<{
+    icon: string;
+    title: string;
+    desc: string;
+  }>;
+
+  const ageRows = t("ageComparison.rows", { returnObjects: true }) as Array<{
+    age: string;
+    style: string;
+    best: string;
+  }>;
+
+  const checklist = t("pricing.checklist", { returnObjects: true }) as string[];
+
+  const tiers = t("pricing.tiers", { returnObjects: true }) as Array<{
+    pages: string;
+    note: string;
+  }>;
+
+  const pricingExamples = tiers.map((tier, index) => ({
+    pages: tier.pages,
+    note: tier.note,
+    price: formatPrice(TIER_CENTS[index] ?? 499, currency, locale),
+  }));
 
   return (
     <div
@@ -150,9 +204,10 @@ export default function Home() {
       style={{ background: "oklch(0.99 0.005 80)" }}
     >
       <Seo
-        title="Printable Personalized Coloring Books from Your Photos"
-        description="Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3–11. Preview your first 5 pages free. Starting at $4.99 — instant download, print at home or any local print shop."
-        path="/"
+        title={t("seo.title")}
+        description={t("seo.description", { basePrice })}
+        path={homePath}
+        locale={locale}
         image="/images/hero_main.png"
         jsonLd={schema}
       />
@@ -162,11 +217,11 @@ export default function Home() {
         className="fixed top-0 left-0 right-0 z-50 backdrop-blur-md border-b border-[oklch(0.9_0.01_80)/60]"
         style={{ background: "oklch(0.99 0.005 80 / 0.9)" }}
       >
-        <div className="container flex items-center justify-between h-16">
-          <div className="flex items-center gap-2">
+        <div className="container flex items-center justify-between h-16 gap-3">
+          <Link href={homePath} className="flex items-center gap-2 shrink-0">
             <img
               src={LOGO_IMAGE}
-              alt="Pictobook logo"
+              alt={tCommon("logoAlt")}
               className="w-8 h-8"
               width={128}
               height={128}
@@ -180,13 +235,13 @@ export default function Home() {
                 color: "oklch(0.22 0.04 255)",
               }}
             >
-              Pictobook
+              {tCommon("brand")}
             </span>
-          </div>
+          </Link>
 
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3 sm:gap-5">
             <div
-              className="hidden sm:flex items-center gap-5 text-sm font-semibold text-[oklch(0.35_0.03_255)]"
+              className="hidden md:flex items-center gap-5 text-sm font-semibold text-[oklch(0.35_0.03_255)]"
               style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
             >
               <a
@@ -197,7 +252,7 @@ export default function Home() {
                   scrollToSection("how-it-works");
                 }}
               >
-                How It Works
+                {tCommon("nav.howItWorks")}
               </a>
               <a
                 href="#pricing"
@@ -207,15 +262,16 @@ export default function Home() {
                   scrollToSection("pricing");
                 }}
               >
-                Pricing
+                {tCommon("nav.pricing")}
               </a>
             </div>
+            <LanguageSwitcher />
             <a
-              href={STUDIO_URL}
+              href={studioUrl}
               onClick={() => captureEvent("cta_clicked", { placement: "nav" })}
-              className="btn-coral rounded-full px-5 py-2 text-sm font-bold"
+              className="btn-coral rounded-full px-4 sm:px-5 py-2 text-xs sm:text-sm font-bold whitespace-nowrap"
             >
-              Create Your Book
+              {tCommon("nav.createBook")}
             </a>
           </div>
         </div>
@@ -254,7 +310,7 @@ export default function Home() {
                     className="w-3 h-3"
                     style={{ color: "oklch(0.65 0.18 30)" }}
                   />
-                  Holiday Edition · Instant Printable PDF
+                  {t("hero.badge")}
                 </div>
 
                 <h1
@@ -264,38 +320,36 @@ export default function Home() {
                     color: "oklch(0.22 0.04 255)",
                   }}
                 >
-                  Turn Your
+                  {t("hero.titleLine1")}
                   <span
                     className="block italic"
                     style={{ color: "oklch(0.65 0.18 30)" }}
                   >
-                    Family Photos
+                    {t("hero.titleAccent")}
                   </span>
-                  Into Coloring Books
+                  {t("hero.titleLine2")}
                 </h1>
 
                 <p
                   className="text-lg text-[oklch(0.42_0.02_255)] leading-relaxed mb-8 max-w-lg"
                   style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                 >
-                  Upload 5–30 photos of your kids, pets, and favorite memories.
-                  Add a custom cover and dedication note, preview your first{" "}
+                  {t("hero.subtitleBefore")}
                   <strong className="font-semibold text-[oklch(0.22_0.04_255)]">
-                    5 pages free
+                    {t("hero.subtitleStrong")}
                   </strong>
-                  , and download a print-ready US Letter PDF to print at home or
-                  any local print shop.
+                  {t("hero.subtitleAfter")}
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <a
-                    href={STUDIO_URL}
+                    href={studioUrl}
                     onClick={() =>
                       captureEvent("cta_clicked", { placement: "hero" })
                     }
                     className="btn-coral inline-flex items-center justify-center rounded-xl px-7 py-3.5 text-base font-bold shadow-sm"
                   >
-                    Start Your Free 5-Page Preview
+                    {t("hero.primaryCta")}
                   </a>
                   <a
                     href="#pricing"
@@ -306,7 +360,7 @@ export default function Home() {
                     className="inline-flex items-center justify-center rounded-xl border-2 border-[oklch(0.22_0.04_255)/20] bg-white px-5 py-3.5 text-sm font-bold text-[oklch(0.22_0.04_255)] hover:border-[oklch(0.65_0.18_30)] transition-colors"
                     style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                   >
-                    See Pricing
+                    {t("hero.secondaryCta")}
                   </a>
                 </div>
 
@@ -314,8 +368,7 @@ export default function Home() {
                   className="mt-3.5 text-xs text-[oklch(0.45_0.02_255)]"
                   style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                 >
-                  Printable US Letter PDF starting at $4.99 (5 pages) +
-                  $0.75/extra page · One-time payment · No subscription
+                  {t("hero.priceFootnote", { basePrice, extraPrice })}
                 </p>
 
                 {/* Key launch highlights */}
@@ -328,10 +381,10 @@ export default function Home() {
                         color: "oklch(0.22 0.04 255)",
                       }}
                     >
-                      5 Free
+                      {t("hero.highlights.freePreviewValue")}
                     </div>
                     <div className="text-xs text-[oklch(0.5_0.02_255)] font-medium mt-0.5">
-                      Preview pages first
+                      {t("hero.highlights.freePreviewLabel")}
                     </div>
                   </div>
                   <div>
@@ -342,10 +395,10 @@ export default function Home() {
                         color: "oklch(0.22 0.04 255)",
                       }}
                     >
-                      5–30
+                      {t("hero.highlights.pagesRangeValue")}
                     </div>
                     <div className="text-xs text-[oklch(0.5_0.02_255)] font-medium mt-0.5">
-                      Pages per book
+                      {t("hero.highlights.pagesRangeLabel")}
                     </div>
                   </div>
                   <div>
@@ -356,10 +409,10 @@ export default function Home() {
                         color: "oklch(0.22 0.04 255)",
                       }}
                     >
-                      $4.99+
+                      {t("hero.highlights.priceValue", { basePrice })}
                     </div>
                     <div className="text-xs text-[oklch(0.5_0.02_255)] font-medium mt-0.5">
-                      Instant US Letter PDF
+                      {t("hero.highlights.priceLabel")}
                     </div>
                   </div>
                 </div>
@@ -375,7 +428,7 @@ export default function Home() {
                 <div className="relative float-anim">
                   <img
                     src={HERO_IMAGE}
-                    alt="Family photo transformed into a personalized coloring page"
+                    alt={t("hero.imageAlt")}
                     className="w-full max-w-[600px] rounded-2xl shadow-2xl"
                     width={1200}
                     height={670}
@@ -396,10 +449,10 @@ export default function Home() {
                     }}
                   >
                     <div className="text-xs font-semibold opacity-70 mb-0.5">
-                      Instant Download
+                      {t("hero.floatingDownloadLabel")}
                     </div>
                     <div className="text-sm font-bold">
-                      Print at Home or Local Shop
+                      {t("hero.floatingDownloadValue")}
                     </div>
                   </div>
                   <div
@@ -410,9 +463,11 @@ export default function Home() {
                     }}
                   >
                     <div className="text-xs font-semibold opacity-70 mb-0.5">
-                      Ages 3–11
+                      {t("hero.floatingAgesLabel")}
                     </div>
-                    <div className="text-sm font-bold">Difficulty Scaling</div>
+                    <div className="text-sm font-bold">
+                      {t("hero.floatingAgesValue")}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -447,56 +502,33 @@ export default function Home() {
                   style={{ background: "oklch(0.65 0.18 30)", color: "white" }}
                 >
                   <Sparkle className="w-3 h-3" />
-                  How It Works
+                  {t("howItWorks.badge")}
                 </div>
                 <h2
                   className="text-4xl sm:text-5xl font-black text-white leading-tight"
                   style={{ fontFamily: "Fraunces, serif" }}
                 >
-                  As easy as 1, 2, 3
+                  {t("howItWorks.heading")}
                 </h2>
                 <p
                   className="mt-4 text-[oklch(0.75_0.02_255)] max-w-lg mx-auto text-base"
                   style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                 >
-                  From family photos to a print-ready holiday gift in minutes —
-                  no design skills or shipping deadlines required.
+                  {t("howItWorks.subheading")}
                 </p>
               </div>
             </RevealSection>
 
             <div className="grid md:grid-cols-3 gap-6 lg:gap-8">
-              {[
-                {
-                  num: "01",
-                  title: "Upload 5–30 Photos",
-                  desc: "Pick photos of your family, pets, home, or holiday adventures. Personalize your book with a custom cover title and a dedication note.",
-                  image: FEATURE_UPLOAD,
-                  delay: 0,
-                },
-                {
-                  num: "02",
-                  title: "Preview 5 Pages Free",
-                  desc: "Choose your child's age level (Preschool 3–6 or Elementary 7–11) and generate your first 5 coloring pages free so you can approve the style before paying.",
-                  image: FEATURE_AGES,
-                  delay: 100,
-                },
-                {
-                  num: "03",
-                  title: "Download & Print",
-                  desc: 'Unlock your complete US Letter (8.5×11") PDF instantly. Print at home or take it to any local print shop for a thoughtful last-minute gift.',
-                  image: FEATURE_BOOK,
-                  delay: 200,
-                },
-              ].map(step => (
-                <RevealSection key={step.num} delay={step.delay}>
+              {steps.map((step, index) => (
+                <RevealSection key={step.num} delay={index * 100}>
                   <div
                     className="step-card rounded-2xl overflow-hidden transition-transform duration-300 h-full"
                     style={{ background: "oklch(0.28 0.04 255)" }}
                   >
                     <div className="aspect-square overflow-hidden">
                       <img
-                        src={step.image}
+                        src={STEP_IMAGES[index] ?? FEATURE_UPLOAD}
                         alt={step.title}
                         className="step-card-image w-full h-full object-cover transition-transform duration-500"
                         width={800}
@@ -562,7 +594,7 @@ export default function Home() {
                     className="w-3 h-3"
                     style={{ color: "oklch(0.65 0.18 30)" }}
                   />
-                  What's Inside Every Book
+                  {t("features.badge")}
                 </div>
                 <h2
                   className="text-4xl sm:text-5xl font-black leading-tight"
@@ -571,52 +603,26 @@ export default function Home() {
                     color: "oklch(0.22 0.04 255)",
                   }}
                 >
-                  A coloring book as unique
+                  {t("features.headingLine1")}
                   <span
                     className="block italic"
                     style={{ color: "oklch(0.65 0.18 30)" }}
                   >
-                    as your child
+                    {t("features.headingAccent")}
                   </span>
                 </h2>
               </div>
             </RevealSection>
 
             <div className="grid md:grid-cols-2 gap-6">
-              {[
-                {
-                  icon: "📸",
-                  title: "Personalized Cover, Dedication & 5–30 Pages",
-                  desc: "Every PDF includes a custom cover page, a personal dedication note, and 5 to 30 coloring pages featuring the people, pets, and places your child loves most.",
-                  bg: "oklch(0.95 0.04 35)",
-                  delay: 0,
-                },
-                {
-                  icon: "🎯",
-                  title: "Age-Appropriate Detail",
-                  desc: "Big, simple shapes and bold outlines for Preschool (ages 3–6), or richer storybook detail and scenery for Elementary (ages 7–11). The same photo produces a different page for each age group.",
-                  bg: "oklch(0.96 0.06 85)",
-                  delay: 100,
-                },
-                {
-                  icon: "📄",
-                  title: "Print-Ready US Letter PDF",
-                  desc: "Instant high-resolution 8.5×11 inch PDF download. Print on your home printer or drop it off at any local print shop — zero shipping delays for last-minute holiday gifting.",
-                  bg: "oklch(0.96 0.06 85)",
-                  delay: 200,
-                },
-                {
-                  icon: "🎁",
-                  title: "Preview 5 Pages Free Before Paying",
-                  desc: "See your actual family photos transformed into coloring pages before you buy. Approve every page, then unlock the full printable book with a single one-time payment.",
-                  bg: "oklch(0.95 0.04 35)",
-                  delay: 300,
-                },
-              ].map(feature => (
-                <RevealSection key={feature.title} delay={feature.delay}>
+              {features.map((feature, index) => (
+                <RevealSection key={feature.title} delay={index * 100}>
                   <div
                     className="rounded-2xl p-8 h-full hover:shadow-lg transition-shadow duration-300"
-                    style={{ background: feature.bg }}
+                    style={{
+                      background:
+                        FEATURE_BACKGROUNDS[index] ?? "oklch(0.95 0.04 35)",
+                    }}
                   >
                     <div className="text-4xl mb-4" aria-hidden="true">
                       {feature.icon}
@@ -661,14 +667,13 @@ export default function Home() {
                     color: "oklch(0.22 0.04 255)",
                   }}
                 >
-                  One photo. Two age levels.
+                  {t("ageComparison.heading")}
                 </h2>
                 <p
                   className="text-[oklch(0.4_0.02_255)] text-base"
                   style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                 >
-                  The same photo produces a completely different coloring page
-                  depending on your child's age — automatically.
+                  {t("ageComparison.subheading")}
                 </p>
               </div>
             </RevealSection>
@@ -685,38 +690,30 @@ export default function Home() {
                         className="px-6 py-4 text-left text-white text-sm font-bold"
                         style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                       >
-                        Age Group
+                        {t("ageComparison.columns.ageGroup")}
                       </th>
                       <th
                         className="px-6 py-4 text-left text-white text-sm font-bold"
                         style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                       >
-                        Output Style
+                        {t("ageComparison.columns.outputStyle")}
                       </th>
                       <th
                         className="px-6 py-4 text-left text-white text-sm font-bold"
                         style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                       >
-                        Best For
+                        {t("ageComparison.columns.bestFor")}
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {[
-                      {
-                        age: "Preschool (Ages 3–6)",
-                        style: "Big, simple shapes and bold outlines",
-                        best: "Preschoolers (made for crayons)",
-                        color: "oklch(0.95 0.04 35)",
-                      },
-                      {
-                        age: "Elementary (Ages 7–11)",
-                        style: "Richer storybook detail and scenery",
-                        best: "Elementary kids (made for colored pencils)",
-                        color: "white",
-                      },
-                    ].map(row => (
-                      <tr key={row.age} style={{ background: row.color }}>
+                    {ageRows.map((row, index) => (
+                      <tr
+                        key={row.age}
+                        style={{
+                          background: AGE_ROW_BACKGROUNDS[index] ?? "white",
+                        }}
+                      >
                         <td
                           className="px-6 py-4 font-bold text-sm"
                           style={{
@@ -771,7 +768,7 @@ export default function Home() {
                     className="w-3 h-3"
                     style={{ color: "oklch(0.65 0.18 30)" }}
                   />
-                  Simple One-Time Pricing
+                  {t("pricing.badge")}
                 </div>
                 <h2
                   className="text-4xl sm:text-5xl font-black leading-tight mb-4"
@@ -780,21 +777,19 @@ export default function Home() {
                     color: "oklch(0.22 0.04 255)",
                   }}
                 >
-                  Preview 5 pages free.
+                  {t("pricing.headingLine1")}
                   <span
                     className="block italic"
                     style={{ color: "oklch(0.65 0.18 30)" }}
                   >
-                    Pay only when you love it.
+                    {t("pricing.headingAccent")}
                   </span>
                 </h2>
                 <p
                   className="text-[oklch(0.42_0.02_255)] text-base"
                   style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                 >
-                  No subscriptions, no hidden fees, and no waiting for shipping.
-                  Build a 5 to 30 page printable US Letter PDF coloring book in
-                  minutes.
+                  {t("pricing.subheading")}
                 </p>
               </div>
             </RevealSection>
@@ -811,7 +806,7 @@ export default function Home() {
                 >
                   <div>
                     <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider mb-5 bg-[oklch(0.96_0.06_85)] text-[oklch(0.22_0.04_255)]">
-                      Printable US Letter PDF (8.5×11&quot;)
+                      {t("pricing.cardBadge")}
                     </div>
 
                     <div className="flex items-baseline gap-2 mb-2">
@@ -822,13 +817,13 @@ export default function Home() {
                           color: "oklch(0.22 0.04 255)",
                         }}
                       >
-                        $4.99
+                        {basePrice}
                       </span>
                       <span
                         className="text-sm font-semibold text-[oklch(0.45_0.02_255)]"
                         style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                       >
-                        for 5 pages
+                        {t("pricing.forPages")}
                       </span>
                     </div>
                     <p
@@ -838,20 +833,14 @@ export default function Home() {
                         color: "oklch(0.65 0.18 30)",
                       }}
                     >
-                      + $0.75 per extra page (up to 30 pages · $23.74 max)
+                      {t("pricing.extraPageSummary", { extraPrice, maxPrice })}
                     </p>
 
                     <ul
                       className="space-y-3 text-sm text-[oklch(0.35_0.03_255)] mb-8"
                       style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                     >
-                      {[
-                        "First 5 coloring pages generated free to preview before paying",
-                        "Custom cover page & personal dedication note included",
-                        '5 to 30 approved, high-resolution US Letter (8.5×11") pages',
-                        "Instant PDF download — print at home or any local print shop",
-                        "One-time payment, never a subscription",
-                      ].map(item => (
+                      {checklist.map(item => (
                         <li key={item} className="flex items-start gap-2.5">
                           <span
                             className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-black"
@@ -871,19 +860,19 @@ export default function Home() {
 
                   <div>
                     <a
-                      href={STUDIO_URL}
+                      href={studioUrl}
                       onClick={() =>
                         captureEvent("cta_clicked", { placement: "pricing" })
                       }
                       className="btn-coral w-full inline-flex items-center justify-center rounded-xl px-6 py-4 text-base font-bold"
                     >
-                      Create Your Coloring Book
+                      {t("pricing.cta")}
                     </a>
                     <p
                       className="mt-3 text-center text-xs text-[oklch(0.5_0.02_255)]"
                       style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                     >
-                      No credit card needed to preview your first 5 pages.
+                      {t("pricing.noCardNote")}
                     </p>
                   </div>
                 </div>
@@ -901,14 +890,13 @@ export default function Home() {
                         color: "oklch(0.22 0.04 255)",
                       }}
                     >
-                      Pick your exact length
+                      {t("pricing.lengthHeading")}
                     </h3>
                     <p
                       className="text-xs text-[oklch(0.42_0.02_255)] mb-6 leading-relaxed"
                       style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                     >
-                      Every book starts at 5 pages for $4.99. Add any number of
-                      extra pages up to 30 at $0.75 each.
+                      {t("pricing.lengthSubheading", { basePrice, extraPrice })}
                     </p>
 
                     <div className="space-y-2.5">
@@ -949,9 +937,8 @@ export default function Home() {
                     className="mt-6 pt-4 border-t border-[oklch(0.22_0.04_255)/10] text-xs text-[oklch(0.42_0.02_255)] leading-relaxed"
                     style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                   >
-                    <strong>Private by design:</strong> Your family photos are
-                    stored privately and used solely to create your book — never
-                    shared publicly or used to train public AI models.
+                    <strong>{t("pricing.privacyLabel")}</strong>
+                    {t("pricing.privacyText")}
                   </p>
                 </div>
               </div>
@@ -984,46 +971,43 @@ export default function Home() {
                   style={{ background: "oklch(0.65 0.18 30)", color: "white" }}
                 >
                   <Sparkle className="w-3 h-3" />
-                  Ready in Minutes · Great Last-Minute Gift
+                  {t("finalCta.badge")}
                 </div>
                 <h2
                   className="text-4xl sm:text-5xl lg:text-6xl font-black text-white leading-tight mb-6"
                   style={{ fontFamily: "Fraunces, serif" }}
                 >
-                  Make a Gift They'll
+                  {t("finalCta.headingLine1")}
                   <span
                     className="block italic"
                     style={{ color: "oklch(0.88 0.15 85)" }}
                   >
-                    Color All Winter
+                    {t("finalCta.headingAccent")}
                   </span>
                 </h2>
                 <p
                   className="text-[oklch(0.78_0.02_255)] text-lg mb-10 leading-relaxed"
                   style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                 >
-                  Preview your first 5 pages free, customize your cover and
-                  dedication note, and download a print-ready US Letter PDF
-                  starting at $4.99. Print at home or any local print shop
-                  today.
+                  {t("finalCta.subheading", { basePrice })}
                 </p>
 
                 <div className="flex justify-center">
                   <a
-                    href={STUDIO_URL}
+                    href={studioUrl}
                     onClick={() =>
                       captureEvent("cta_clicked", { placement: "final_cta" })
                     }
                     className="btn-coral inline-flex items-center justify-center rounded-xl px-8 py-4 text-base font-bold"
                   >
-                    Start Your Free 5-Page Preview
+                    {t("finalCta.cta")}
                   </a>
                 </div>
                 <p
                   className="mt-5 text-xs text-[oklch(0.68_0.02_255)]"
                   style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
                 >
-                  One-time payment · No subscription · Questions?{" "}
+                  {t("finalCta.footnotePrefix")}{" "}
                   <a
                     href={`mailto:${SUPPORT_EMAIL}`}
                     className="underline hover:text-[oklch(0.88_0.15_85)] transition-colors"
@@ -1043,10 +1027,10 @@ export default function Home() {
         style={{ background: "oklch(0.99 0.005 80)" }}
       >
         <div className="container flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2 shrink-0">
+          <Link href={homePath} className="flex items-center gap-2 shrink-0">
             <img
               src={LOGO_IMAGE}
-              alt="Pictobook logo"
+              alt={tCommon("logoAlt")}
               className="w-7 h-7"
               width={128}
               height={128}
@@ -1060,15 +1044,15 @@ export default function Home() {
                 color: "oklch(0.22 0.04 255)",
               }}
             >
-              Pictobook
+              {tCommon("brand")}
             </span>
-          </div>
+          </Link>
 
           <div
             className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-[oklch(0.45_0.02_255)]"
             style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
           >
-            <span>© 2026 Pictobook. All rights reserved.</span>
+            <span>{tCommon("footer.copyright")}</span>
             <span aria-hidden="true">·</span>
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
@@ -1083,40 +1067,40 @@ export default function Home() {
             style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
           >
             <Link
-              href="/legal/privacy-policy"
+              href={localizePath("/legal/privacy-policy", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Privacy Policy
+              {tCommon("footer.privacy")}
             </Link>
             <Link
-              href="/legal/terms-of-service"
+              href={localizePath("/legal/terms-of-service", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Terms of Service
+              {tCommon("footer.terms")}
             </Link>
             <Link
-              href="/legal/refunds"
+              href={localizePath("/legal/refunds", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Refund Policy
+              {tCommon("footer.refunds")}
             </Link>
             <Link
-              href="/legal/cookies"
+              href={localizePath("/legal/cookies", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Cookie Policy
+              {tCommon("footer.cookies")}
             </Link>
             <Link
-              href="/legal/dmca"
+              href={localizePath("/legal/dmca", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              DMCA
+              {tCommon("footer.dmca")}
             </Link>
             <Link
-              href="/legal/acceptable-use"
+              href={localizePath("/legal/acceptable-use", locale)}
               className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
             >
-              Acceptable Use
+              {tCommon("footer.acceptableUse")}
             </Link>
           </div>
         </div>

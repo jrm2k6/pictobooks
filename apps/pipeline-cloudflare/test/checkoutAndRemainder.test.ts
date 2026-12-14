@@ -1086,4 +1086,177 @@ describe("Christmas launch checkout, queued remainder, PDF gating & public signu
       .first<{ status: string }>();
     expect(orderRow?.status).toBe("paid");
   });
+
+  it("creates a localized French EUR checkout session and stores currency='eur' in D1", async () => {
+    const userId = "user-fr-checkout";
+    const jwt = await signJwt(userId, { email: "parent-fr@example.com" });
+    const { bookId, runId } = await createBookAndStartRun(
+      jwt,
+      runtimeEnv,
+      launcher,
+      8,
+      "fr-eur"
+    );
+    await approveAllPagesOnRun(runId, userId);
+
+    const checkoutRes = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/checkout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": "fr-eur-checkout-1",
+        },
+        body: JSON.stringify({
+          runId,
+          mode: "full_book",
+          currency: "EUR",
+          locale: "FR",
+        }),
+      }),
+      runtimeEnv,
+      { stripeClient: stripe, launcher }
+    );
+    expect(checkoutRes?.status).toBe(201);
+    const body = (await checkoutRes!.json()) as {
+      orderId: string;
+      checkoutUrl: string;
+      mode: string;
+      paidPageCount: number;
+      totalCents: number;
+      currency: string;
+    };
+    expect(body).toMatchObject({
+      mode: "full_book",
+      paidPageCount: 8,
+      totalCents: 499 + 3 * 75,
+      currency: "eur",
+    });
+
+    expect(stripe.calls).toHaveLength(1);
+    expect(stripe.calls[0]!.locale).toBe("fr");
+    expect(stripe.calls[0]!.lineItems).toEqual([
+      {
+        name: "Livre de coloriage imprimable Pictobook (5 pages)",
+        unitAmountCents: 499,
+        quantity: 1,
+        currency: "eur",
+      },
+      {
+        name: "Pages de coloriage supplémentaires",
+        unitAmountCents: 75,
+        quantity: 3,
+        currency: "eur",
+      },
+    ]);
+
+    const orderRow = await env.PIPELINE_DB.prepare(
+      `SELECT currency, total_cents FROM orders WHERE order_id = ?`
+    )
+      .bind(body.orderId)
+      .first<{ currency: string; total_cents: number }>();
+    expect(orderRow).toEqual({ currency: "eur", total_cents: 724 });
+  });
+
+  it("defaults checkout currency to usd and locale to en when omitted", async () => {
+    const userId = "user-default-usd";
+    const jwt = await signJwt(userId, { email: "parent-en@example.com" });
+    const { bookId, runId } = await createBookAndStartRun(
+      jwt,
+      runtimeEnv,
+      launcher,
+      5,
+      "default-usd"
+    );
+    await approveAllPagesOnRun(runId, userId);
+
+    const checkoutRes = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/checkout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": "default-usd-checkout-1",
+        },
+        body: JSON.stringify({ runId, mode: "preview_only" }),
+      }),
+      runtimeEnv,
+      { stripeClient: stripe, launcher }
+    );
+    expect(checkoutRes?.status).toBe(201);
+    const body = (await checkoutRes!.json()) as {
+      orderId: string;
+      currency: string;
+      totalCents: number;
+    };
+    expect(body.currency).toBe("usd");
+    expect(body.totalCents).toBe(499);
+    expect(stripe.calls).toHaveLength(1);
+    expect(stripe.calls[0]!.locale).toBe("en");
+    expect(stripe.calls[0]!.lineItems).toEqual([
+      {
+        name: "Pictobook Printable Coloring Book (5 pages)",
+        unitAmountCents: 499,
+        quantity: 1,
+        currency: "usd",
+      },
+    ]);
+
+    const orderRow = await env.PIPELINE_DB.prepare(
+      `SELECT currency FROM orders WHERE order_id = ?`
+    )
+      .bind(body.orderId)
+      .first<{ currency: string }>();
+    expect(orderRow?.currency).toBe("usd");
+  });
+
+  it("rejects unsupported currency or locale with 400 ApiProblem", async () => {
+    const userId = "user-invalid-checkout";
+    const jwt = await signJwt(userId, { email: "invalid@example.com" });
+    const { bookId, runId } = await createBookAndStartRun(
+      jwt,
+      runtimeEnv,
+      launcher,
+      5,
+      "invalid-curr"
+    );
+    await approveAllPagesOnRun(runId, userId);
+
+    const badCurrencyRes = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/checkout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": "bad-currency-key-1",
+        },
+        body: JSON.stringify({ runId, mode: "preview_only", currency: "gbp" }),
+      }),
+      runtimeEnv,
+      { stripeClient: stripe, launcher }
+    );
+    expect(badCurrencyRes?.status).toBe(400);
+    expect(await badCurrencyRes!.json()).toMatchObject({
+      code: "invalid_checkout_currency",
+    });
+
+    const badLocaleRes = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/checkout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": "bad-locale-key-1",
+        },
+        body: JSON.stringify({ runId, mode: "preview_only", locale: "de" }),
+      }),
+      runtimeEnv,
+      { stripeClient: stripe, launcher }
+    );
+    expect(badLocaleRes?.status).toBe(400);
+    expect(await badLocaleRes!.json()).toMatchObject({
+      code: "invalid_checkout_locale",
+    });
+    expect(stripe.calls).toHaveLength(0);
+  });
 });

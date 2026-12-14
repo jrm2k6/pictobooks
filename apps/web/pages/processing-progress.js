@@ -97,36 +97,60 @@ export const PAGE_STAGE_META = Object.freeze({
 /** Minimum visible progress when a run is actively running so the bar moves immediately. */
 export const RUNNING_PROGRESS_FLOOR = 0.04;
 
+const STAGE_LABEL_KEYS = Object.freeze({
+  created: "processing.stages.queued",
+  analyzing: "processing.stages.checkingPhoto",
+  generating: "processing.stages.drawing",
+  print_qa: "processing.stages.checkingQuality",
+  style_qa: "processing.stages.checkingQuality",
+  repairing: "processing.stages.polishingLines",
+  approved: "processing.stages.ready",
+  needs_human_review: "processing.stages.ready",
+  intake_needs_review: "processing.stages.needsNewPhoto",
+  intake_rejected: "processing.stages.needsNewPhoto",
+  provider_failed: "processing.stages.needsReview",
+  budget_exhausted: "processing.stages.needsReview",
+  rejected: "processing.stages.needsReview",
+});
+
 /**
  * Returns stage metadata `{ label, tone, weight, isActive, isDone }` for a
  * pipeline page state. Unknown or missing states default to queued.
  *
  * @param {string | null | undefined} state
+ * @param {(key: string, options?: object) => string} [t]
  */
-export function getPageStageMeta(state) {
-  if (state && Object.hasOwn(PAGE_STAGE_META, state)) {
-    return PAGE_STAGE_META[state];
+export function getPageStageMeta(state, t) {
+  const hasKnown = Boolean(state && Object.hasOwn(PAGE_STAGE_META, state));
+  const base = hasKnown ? PAGE_STAGE_META[state] : DEFAULT_STAGE_META;
+  if (typeof t !== "function") {
+    return base;
   }
-  return DEFAULT_STAGE_META;
+  const key = hasKnown ? STAGE_LABEL_KEYS[state] : STAGE_LABEL_KEYS.created;
+  return {
+    ...base,
+    label: t(key),
+  };
 }
 
 /**
  * Builds crisp human-readable progress copy from live page counts.
  *
  * @param {{ total: number, completedCount: number, activeCount: number, queuedCount: number }} counts
+ * @param {(key: string, options?: object) => string} [t]
  */
-export function buildProgressSummary({
-  total,
-  completedCount,
-  activeCount,
-  queuedCount,
-}) {
+export function buildProgressSummary(
+  { total, completedCount, activeCount, queuedCount },
+  t
+) {
+  const useT = typeof t === "function";
+
   if (!total || total <= 0) {
-    return "Starting your book…";
+    return useT ? t("processing.summary.starting") : "Starting your book…";
   }
 
   if (completedCount >= total) {
-    return "Wrapping up your book…";
+    return useT ? t("processing.summary.wrappingUp") : "Wrapping up your book…";
   }
 
   if (
@@ -135,27 +159,43 @@ export function buildProgressSummary({
     activeCount === 1 &&
     queuedCount === 0
   ) {
-    return "Finishing up the last page…";
+    return useT
+      ? t("processing.summary.lastPage")
+      : "Finishing up the last page…";
   }
 
   if (activeCount === 0 && completedCount === 0) {
-    return "Starting your book…";
+    return useT ? t("processing.summary.starting") : "Starting your book…";
   }
 
   const parts = [];
   if (activeCount > 0) {
     parts.push(
-      `Working on ${activeCount} ${activeCount === 1 ? "page" : "pages"} now`
+      useT
+        ? t("processing.summary.working", { count: activeCount })
+        : `Working on ${activeCount} ${activeCount === 1 ? "page" : "pages"} now`
     );
   }
   if (completedCount > 0) {
-    parts.push(`${completedCount} done`);
+    parts.push(
+      useT
+        ? t("processing.summary.done", { count: completedCount })
+        : `${completedCount} done`
+    );
   }
   if (queuedCount > 0) {
-    parts.push(`${queuedCount} queued`);
+    parts.push(
+      useT
+        ? t("processing.summary.queued", { count: queuedCount })
+        : `${queuedCount} queued`
+    );
   }
 
-  return parts.length > 0 ? parts.join(" · ") : "Starting your book…";
+  return parts.length > 0
+    ? parts.join(" · ")
+    : useT
+      ? t("processing.summary.starting")
+      : "Starting your book…";
 }
 
 /**
@@ -163,14 +203,15 @@ export function buildProgressSummary({
  * copy from a book run response.
  *
  * @param {object | null | undefined} run
+ * @param {(key: string, options?: object) => string} [t]
  */
-export function computeRunProgress(run) {
+export function computeRunProgress(run, t) {
   const rawPages = Array.isArray(run?.pages) ? run.pages : [];
   const totalPages =
     rawPages.length > 0 ? rawPages.length : (run?.totalPageCount ?? 0);
 
   const pages = rawPages.map((page, index) => {
-    const meta = getPageStageMeta(page?.state);
+    const meta = getPageStageMeta(page?.state, t);
     return {
       pageId: page?.pageId ?? `page-${index + 1}`,
       pageNumber: index + 1,
@@ -212,12 +253,15 @@ export function computeRunProgress(run) {
     weightedProgress = Math.max(RUNNING_PROGRESS_FLOOR, weightedProgress);
   }
 
-  const summaryText = buildProgressSummary({
-    total: totalPages,
-    completedCount,
-    activeCount,
-    queuedCount,
-  });
+  const summaryText = buildProgressSummary(
+    {
+      total: totalPages,
+      completedCount,
+      activeCount,
+      queuedCount,
+    },
+    t
+  );
 
   return {
     totalPages,

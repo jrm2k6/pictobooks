@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { AppShell } from "../app-shell.jsx";
 import {
   canApprovePage,
@@ -37,6 +38,7 @@ const PILL_TONE_CLASS = {
  * step of the intake wizard.
  */
 export function PageReviewPage() {
+  const { t } = useTranslation();
   const { bookId, runId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const review = usePageReview(bookId, runId);
@@ -69,32 +71,33 @@ export function PageReviewPage() {
       currentPage.state !== "approved" || currentPage.approvalSource !== "human"
   ).length;
   const continueReason = review.isBulkApproving
-    ? "Wait for page approvals to finish."
+    ? t("pageReview.continueReasonBulk")
     : review.canContinue
       ? null
       : includedCount === 0
-        ? "Keep at least one page to continue."
-        : `Approve or remove the remaining ${remaining} ${remaining === 1 ? "page" : "pages"} to continue.`;
+        ? t("pageReview.continueReasonEmpty")
+        : t("pageReview.continueReasonRemaining", { count: remaining });
 
   async function handleAddPhotos(files) {
     setAddError(null);
     if (!files.length) return;
     if (files.some(file => !ACCEPTED_TYPE_SET.has(file.type))) {
-      setAddError("Please choose JPEG, PNG, or WebP photos.");
+      setAddError(t("pageReview.addPhotosInvalidType"));
       return;
     }
     if (files.length > remainingSlots) {
       setAddError(
-        `You can add up to ${remainingSlots} more ${remainingSlots === 1 ? "photo" : "photos"} (max ${maxPhotosPerRun} pages per book).`
+        t("pageReview.addPhotosTooMany", {
+          count: remainingSlots,
+          max: maxPhotosPerRun,
+        })
       );
       return;
     }
     try {
       await review.addPhotos(files);
     } catch (err) {
-      setAddError(
-        err?.message ?? "Couldn’t add those photos. Please try again."
-      );
+      setAddError(err?.message ?? t("pageReview.addPhotosFailed"));
     }
   }
 
@@ -136,46 +139,38 @@ export function PageReviewPage() {
   return (
     <AppShell>
       <header className={styles.header}>
-        <span className={styles.eyebrow}>Review your pages</span>
+        <span className={styles.eyebrow}>{t("pageReview.eyebrow")}</span>
         <h1 className={styles.heading}>
           {selectedSlot
-            ? "Review this page"
-            : "Check each page before you continue."}
+            ? t("pageReview.headingDetail")
+            : t("pageReview.headingGrid")}
         </h1>
-        {!selectedSlot && (
-          <p className={styles.lead}>
-            Approve the pages you want to keep, or remove them from the book.
-            You can add removed pages back any time during review.
-          </p>
-        )}
+        {!selectedSlot && <p className={styles.lead}>{t("pageReview.lead")}</p>}
       </header>
 
       {!selectedSlot && !isPaid && queuedPhotoCount > 0 && (
         <div className={styles.queuedNote} role="status">
-          Your other {queuedPhotoCount}{" "}
-          {queuedPhotoCount === 1 ? "photo is" : "photos are"} saved and ready
-          once you unlock.
+          {t("pageReview.queuedNote", { count: queuedPhotoCount })}
         </div>
       )}
 
       {review.regenerationsRemaining === 0 && (
         <div className={styles.capBanner} role="status">
-          You've used all 3 free revisions for this book — our team can help
-          with anything that still needs a change.
+          {t("pageReview.capBanner", { count: 3 })}
         </div>
       )}
 
       {review.isError && review.slots.length > 0 && (
         <p className={styles.capBanner} role="alert">
-          Couldn’t refresh your pages. Showing the last loaded version.
+          {t("pageReview.refreshError")}
         </p>
       )}
 
       {review.isLoading ? (
-        <p className={styles.loading}>Loading your pages…</p>
+        <p className={styles.loading}>{t("pageReview.loading")}</p>
       ) : review.isError && review.slots.length === 0 ? (
         <p className={styles.errorMsg} role="alert">
-          Something went wrong loading this book. Try reloading the page.
+          {t("pageReview.loadError")}
         </p>
       ) : selectedSlot ? (
         <PageDetail
@@ -198,7 +193,11 @@ export function PageReviewPage() {
           />
           <div
             className={styles.grid}
-            aria-label={selection ? "Select pages to approve" : "Book pages"}
+            aria-label={
+              selection
+                ? t("pageReview.gridAriaSelecting")
+                : t("pageReview.gridAriaDefault")
+            }
           >
             {review.slots.map((slot, index) => {
               const target = readyBySlot.get(slot.originalPageId);
@@ -232,11 +231,10 @@ export function PageReviewPage() {
 
           <div className={styles.footer}>
             <span className={styles.footerNote}>
-              {includedCount} {includedCount === 1 ? "page" : "pages"} in the
-              book.
+              {t("pageReview.footerCount", { count: includedCount })}
               {includedCount > 0
-                ? " Approve the included pages to continue."
-                : " Add a page to continue."}
+                ? t("pageReview.footerApproveHint")
+                : t("pageReview.footerAddHint")}
             </span>
             <ContinueAction
               reason={continueReason}
@@ -260,6 +258,7 @@ function BulkApprovalAction({
   onCancel,
   onApprove,
 }) {
+  const { t } = useTranslation();
   const {
     readyApprovals,
     isBulkApproving,
@@ -292,8 +291,8 @@ function BulkApprovalAction({
             onClick={onApprove}
           >
             {isBulkApproving
-              ? "Approving pages…"
-              : `Approve selected (${selectedCount})`}
+              ? t("pageReview.bulk.approving")
+              : t("pageReview.bulk.approveSelected", { count: selectedCount })}
           </button>
           <button
             type="button"
@@ -301,7 +300,7 @@ function BulkApprovalAction({
             disabled={isBulkApproving}
             onClick={onCancel}
           >
-            Cancel selection
+            {t("pageReview.bulk.cancelSelection")}
           </button>
         </>
       ) : (
@@ -313,7 +312,7 @@ function BulkApprovalAction({
               disabled={isAddingPhotos}
               onClick={onStart}
             >
-              Select pages to approve
+              {t("pageReview.bulk.selectToApprove")}
             </button>
           )}
           {remainingSlots > 0 && (
@@ -324,7 +323,9 @@ function BulkApprovalAction({
                   : styles.addPhotosBtn
               }
             >
-              {isAddingPhotos ? "Adding photos…" : "+ Add photos"}
+              {isAddingPhotos
+                ? t("pageReview.bulk.addingPhotos")
+                : t("pageReview.bulk.addPhotos")}
               <input
                 type="file"
                 accept={ACCEPTED_TYPES}
@@ -339,16 +340,14 @@ function BulkApprovalAction({
       )}
       <p className={styles.bulkMessage} role="status">
         {isBulkApproving
-          ? "Checking and approving selected pages."
+          ? t("pageReview.bulk.checkingAndApproving")
           : completed && approved > 0
-            ? `${approved} ${approved === 1 ? "page" : "pages"} approved.`
+            ? t("pageReview.bulk.approvedCount", { count: approved })
             : ""}
       </p>
       {!isBulkApproving && skipped > 0 && (
         <p className={styles.bulkMessage} role="status">
-          {skipped === 1
-            ? "One selected page was skipped because it changed."
-            : `${skipped} selected pages were skipped because they changed.`}
+          {t("pageReview.bulk.skipped", { count: skipped })}
         </p>
       )}
       {addError && (
@@ -358,16 +357,19 @@ function BulkApprovalAction({
       )}
       {isBulkApprovalError && !review.isError && (
         <p className={styles.errorMsg} role="alert">
-          Couldn’t confirm your selection. Try again.
+          {t("pageReview.bulk.confirmError")}
         </p>
       )}
       {!isBulkApproving && unresolvedBulkFailures > 0 && (
         <p className={styles.errorMsg} role="alert">
-          {approved} of {bulkApprovalResult.total} pages approved in this batch.
-          {unresolvedBulkFailures === 1
-            ? " One page still needs approval."
-            : ` ${unresolvedBulkFailures} pages still need approval.`}
-          {" Try again or review those pages individually."}
+          {t("pageReview.bulk.partialApproved", {
+            approved,
+            total: bulkApprovalResult.total,
+          })}
+          {t("pageReview.bulk.stillNeedsApproval", {
+            count: unresolvedBulkFailures,
+          })}
+          {t("pageReview.bulk.tryAgainIndividually")}
         </p>
       )}
     </div>
@@ -375,6 +377,7 @@ function BulkApprovalAction({
 }
 
 function ContinueAction({ reason, onContinue }) {
+  const { t } = useTranslation();
   const tooltipId = useId();
   const wrapperRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -424,7 +427,7 @@ function ContinueAction({ reason, onContinue }) {
           onContinue();
         }}
       >
-        Continue →
+        {t("pageReview.continueCta")}
       </button>
       {reason && (
         <span
@@ -441,6 +444,7 @@ function ContinueAction({ reason, onContinue }) {
 }
 
 function PageCard({ slot, pageNumber, selecting, selected, disabled, onOpen }) {
+  const { t } = useTranslation();
   const page = slot.currentPage;
   const candidate = displayCandidate(page);
   const { url: candidateUrl } = useArtifactAccess(
@@ -450,18 +454,21 @@ function PageCard({ slot, pageNumber, selecting, selected, disabled, onOpen }) {
     candidate ? null : slot.sourceArtifactId
   );
   const thumbUrl = candidateUrl ?? sourceUrl;
-  const status = getPageCardStatus(slot);
+  const status = getPageCardStatus(slot, t);
   const isApproved = status?.tone === "ready";
   const isPending = status?.tone === "pending";
   const dimThumb = Boolean(status?.dimThumbnail || !candidate);
 
   const ariaLabel = selecting
-    ? `Page ${pageNumber}`
+    ? t("common.pageNumber", { number: pageNumber })
     : isApproved
-      ? "Open approved page review"
+      ? t("pageReview.card.openApprovedAria")
       : status
-        ? `Page ${pageNumber} — ${status.label}`
-        : "Open page review";
+        ? t("pageReview.card.openWithStatusAria", {
+            number: pageNumber,
+            status: status.label,
+          })
+        : t("pageReview.card.openDefaultAria");
 
   return (
     <button
@@ -510,11 +517,12 @@ function PageCard({ slot, pageNumber, selecting, selected, disabled, onOpen }) {
 /** A "Try again"-shaped action: a retry button while the regeneration cap
  * has room left, otherwise a contact-support link in its place — the book-
  * wide cap-reached banner above already explains why. */
-function RetryOrSupport({ remaining, pending, onClick, label = "Try again" }) {
+function RetryOrSupport({ remaining, pending, onClick, label }) {
+  const { t } = useTranslation();
   if (remaining === 0) {
     return (
       <a className={styles.ghostBtn} href={SUPPORT_LINK}>
-        Contact support
+        {t("pageReview.detail.contactSupport")}
       </a>
     );
   }
@@ -525,12 +533,13 @@ function RetryOrSupport({ remaining, pending, onClick, label = "Try again" }) {
       disabled={pending}
       onClick={onClick}
     >
-      {label}
+      {label ?? t("pageReview.detail.tryAgain")}
     </button>
   );
 }
 
 function PageDetail({ slot, review, onBack }) {
+  const { t } = useTranslation();
   const [compare, setCompare] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
   const pending = pendingAction !== null;
@@ -546,21 +555,27 @@ function PageDetail({ slot, review, onBack }) {
     included &&
     (isActive || pendingAction === "retry" || pendingAction === "replace");
   const detailPill = !included
-    ? { label: "Removed from book", tone: "attention" }
+    ? { label: t("pageReview.detail.statusRemoved"), tone: "attention" }
     : pendingAction === "replace"
-      ? { label: "Uploading photo…", tone: "pending" }
+      ? { label: t("pageReview.detail.statusUploading"), tone: "pending" }
       : isWorking
-        ? { label: "Making a new version…", tone: "pending" }
+        ? { label: t("pageReview.detail.statusMakingNew"), tone: "pending" }
         : isHumanApproved
-          ? { label: "Approved", tone: "ready" }
+          ? { label: t("pageReview.detail.statusApproved"), tone: "ready" }
           : state === "intake_rejected" || state === "intake_needs_review"
-            ? { label: "Needs new photo", tone: "attention" }
+            ? {
+                label: t("pageReview.detail.statusNeedsNewPhoto"),
+                tone: "attention",
+              }
             : state === "provider_failed" ||
                 state === "budget_exhausted" ||
                 state === "rejected"
-              ? { label: "Needs retry", tone: "attention" }
+              ? {
+                  label: t("pageReview.detail.statusNeedsRetry"),
+                  tone: "attention",
+                }
               : null;
-  const friendlyReason = formatTerminalReason(page.terminalReason);
+  const friendlyReason = formatTerminalReason(page.terminalReason, t);
 
   const candidate = displayCandidate(page);
   const hasCandidate = Boolean(candidate);
@@ -584,7 +599,7 @@ function PageDetail({ slot, review, onBack }) {
     try {
       await action();
     } catch (err) {
-      setError(err.message ?? "Something went wrong. Please try again.");
+      setError(err.message ?? t("common.somethingWentWrong"));
     } finally {
       setPendingAction(null);
     }
@@ -618,7 +633,7 @@ function PageDetail({ slot, review, onBack }) {
         disabled={pending}
         onClick={onBack}
       >
-        ← Back to all pages
+        {t("pageReview.detail.backToAll")}
       </button>
 
       <div className={styles.detailImageWrap}>
@@ -641,7 +656,7 @@ function PageDetail({ slot, review, onBack }) {
           ? sourceUrl && (
               <img
                 src={sourceUrl}
-                alt="Your original photo"
+                alt={t("pageReview.detail.originalPhotoAlt")}
                 decoding="async"
                 className={
                   isWorking
@@ -653,7 +668,7 @@ function PageDetail({ slot, review, onBack }) {
           : candidateUrl && (
               <img
                 src={candidateUrl}
-                alt="Coloring page candidate"
+                alt={t("pageReview.detail.candidateAlt")}
                 decoding="async"
                 className={
                   isWorking
@@ -670,7 +685,9 @@ function PageDetail({ slot, review, onBack }) {
       {hasCandidate && (
         <div className={styles.compareRow}>
           <span>
-            {compare ? "Your original photo" : "Coloring page preview"}
+            {compare
+              ? t("pageReview.detail.previewOriginal")
+              : t("pageReview.detail.previewCandidate")}
           </span>
           <button
             type="button"
@@ -678,7 +695,9 @@ function PageDetail({ slot, review, onBack }) {
             onClick={() => setCompare(v => !v)}
             aria-pressed={compare}
           >
-            {compare ? "Show page" : "Compare with photo"}
+            {compare
+              ? t("pageReview.detail.showPage")
+              : t("pageReview.detail.compareWithPhoto")}
           </button>
         </div>
       )}
@@ -697,14 +716,16 @@ function PageDetail({ slot, review, onBack }) {
           onClick={() => run(toggleSelection, "selection")}
         >
           {pendingAction === "selection"
-            ? "Saving…"
+            ? t("pageReview.detail.saving")
             : removesPage
-              ? "Remove from book"
-              : "Keep this page"}
+              ? t("pageReview.detail.removeFromBook")
+              : t("pageReview.detail.keepThisPage")}
         </button>
 
         {included && isActive && (
-          <span className={styles.pendingBadge}>Making a new version…</span>
+          <span className={styles.pendingBadge}>
+            {t("pageReview.detail.statusMakingNew")}
+          </span>
         )}
 
         {included && state === "approved" && (
@@ -717,8 +738,8 @@ function PageDetail({ slot, review, onBack }) {
             }
           >
             {pendingAction === "retry"
-              ? "Starting new version…"
-              : "Try another version"}
+              ? t("pageReview.detail.startingNewVersion")
+              : t("pageReview.detail.tryAnotherVersion")}
           </button>
         )}
 
@@ -727,7 +748,9 @@ function PageDetail({ slot, review, onBack }) {
             remaining={review.regenerationsRemaining}
             pending={pending}
             label={
-              pendingAction === "retry" ? "Starting new version…" : "Try again"
+              pendingAction === "retry"
+                ? t("pageReview.detail.startingNewVersion")
+                : t("pageReview.detail.tryAgain")
             }
             onClick={() =>
               run(() => review.tryAgain(slot.currentPageId), "retry")
@@ -740,7 +763,9 @@ function PageDetail({ slot, review, onBack }) {
             remaining={review.regenerationsRemaining}
             pending={pending}
             label={
-              pendingAction === "retry" ? "Starting new version…" : "Try again"
+              pendingAction === "retry"
+                ? t("pageReview.detail.startingNewVersion")
+                : t("pageReview.detail.tryAgain")
             }
             onClick={() =>
               run(() => review.tryAgain(slot.currentPageId), "retry")
@@ -761,12 +786,12 @@ function PageDetail({ slot, review, onBack }) {
                   }
                 >
                   {pendingAction === "retry"
-                    ? "Starting new version…"
-                    : "Try again"}
+                    ? t("pageReview.detail.startingNewVersion")
+                    : t("pageReview.detail.tryAgain")}
                 </button>
               )}
               <a className={styles.ghostBtn} href={SUPPORT_LINK}>
-                Contact support
+                {t("pageReview.detail.contactSupport")}
               </a>
             </>
           )}
@@ -785,8 +810,8 @@ function PageDetail({ slot, review, onBack }) {
                 }
               >
                 {pendingAction === "replace"
-                  ? "Uploading photo…"
-                  : "Upload a different photo"}
+                  ? t("pageReview.detail.uploadingPhoto")
+                  : t("pageReview.detail.uploadDifferentPhoto")}
                 <input
                   type="file"
                   accept={ACCEPTED_TYPES}

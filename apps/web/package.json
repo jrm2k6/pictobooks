@@ -13,14 +13,17 @@
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
+    "@clerk/localizations": "^4.29.5",
     "@clerk/react": "^6.18.8",
     "@pictobook/shared": "workspace:*",
     "@tanstack/react-query": "^5.107.1",
     "@tanstack/react-router": "^1.170.46",
     "@vitejs/plugin-react": "^5.0.4",
+    "i18next": "^27.2.12",
     "posthog-js": "^1.458.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3",
     "vite": "^7.1.7"
   },
   "devDependencies": {

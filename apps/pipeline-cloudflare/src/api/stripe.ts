@@ -1,3 +1,5 @@
+import type { CheckoutLocale } from "./pricing.js";
+
 export const STRIPE_WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
 // Digital Finished Artwork - downloaded - non subscription - with permanent rights
 export const STRIPE_DIGITAL_ARTWORK_TAX_CODE = "txcd_10505001";
@@ -21,6 +23,7 @@ export type CreateCheckoutSessionInput = {
   lineItems: StripeCheckoutLineItem[];
   successUrl: string;
   cancelUrl: string;
+  locale?: CheckoutLocale;
   idempotencyKey?: string;
 };
 
@@ -68,6 +71,9 @@ export class HttpStripeClient implements StripeClient {
     params.set("client_reference_id", input.orderId);
     if (input.customerEmail) {
       params.set("customer_email", input.customerEmail);
+    }
+    if (input.locale) {
+      params.set("locale", input.locale);
     }
     params.set("metadata[orderId]", input.orderId);
     params.set("metadata[bookId]", input.bookId);

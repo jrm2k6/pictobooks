@@ -1,24 +1,90 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:xhtml="http://www.w3.org/1999/xhtml"
+>
   <url>
     <loc>https://pictobook.app/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/" />
   </url>
   <url>
     <loc>https://pictobook.app/legal/privacy-policy</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/privacy-policy" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/privacy-policy" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/privacy-policy" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/legal/privacy-policy</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/privacy-policy" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/privacy-policy" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/privacy-policy" />
   </url>
   <url>
     <loc>https://pictobook.app/legal/terms-of-service</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/terms-of-service" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/terms-of-service" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/terms-of-service" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/legal/terms-of-service</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/terms-of-service" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/terms-of-service" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/terms-of-service" />
   </url>
   <url>
     <loc>https://pictobook.app/legal/cookies</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/cookies" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/cookies" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/cookies" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/legal/cookies</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/cookies" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/cookies" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/cookies" />
   </url>
   <url>
     <loc>https://pictobook.app/legal/refunds</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/refunds" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/refunds" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/refunds" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/legal/refunds</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/refunds" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/refunds" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/refunds" />
   </url>
   <url>
     <loc>https://pictobook.app/legal/dmca</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/dmca" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/dmca" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/dmca" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/legal/dmca</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/dmca" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/dmca" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/dmca" />
   </url>
   <url>
     <loc>https://pictobook.app/legal/acceptable-use</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/acceptable-use" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/acceptable-use" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/acceptable-use" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/legal/acceptable-use</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/acceptable-use" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/acceptable-use" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/legal/acceptable-use" />
   </url>
 </urlset>

@@ -22,9 +22,15 @@ import { sha256Hex, type Principal } from "./auth.js";
 import {
   BASE_INCLUDED_PAGES,
   BASE_PRICE_CENTS,
+  DEFAULT_CHECKOUT_CURRENCY,
+  DEFAULT_CHECKOUT_LOCALE,
   EXTRA_PAGE_CENTS,
   MAX_BOOK_PAGES,
   calculateBookPriceCents,
+  normalizeCheckoutCurrency,
+  normalizeCheckoutLocale,
+  type CheckoutCurrency,
+  type CheckoutLocale,
 } from "./pricing.js";
 import type { ArtifactSigner, SignedArtifactRequest } from "./r2Presigner.js";
 import { updatePhotoOrder as persistPhotoOrder } from "./photoOrderOperation.js";
@@ -2094,6 +2100,8 @@ export class PipelineApi {
       mode?: string;
       successUrl?: string;
       cancelUrl?: string;
+      currency?: unknown;
+      locale?: unknown;
     }
   ): Promise<ApiResponse> {
     return this.mutate(
@@ -2105,6 +2113,22 @@ export class PipelineApi {
           throw new ApiProblem(400, "invalid_checkout_mode");
         }
         const mode: OrderMode = input.mode;
+        let currency: CheckoutCurrency = DEFAULT_CHECKOUT_CURRENCY;
+        if (input.currency !== undefined) {
+          const normalizedCurrency = normalizeCheckoutCurrency(input.currency);
+          if (!normalizedCurrency) {
+            throw new ApiProblem(400, "invalid_checkout_currency");
+          }
+          currency = normalizedCurrency;
+        }
+        let locale: CheckoutLocale = DEFAULT_CHECKOUT_LOCALE;
+        if (input.locale !== undefined) {
+          const normalizedLocale = normalizeCheckoutLocale(input.locale);
+          if (!normalizedLocale) {
+            throw new ApiProblem(400, "invalid_checkout_locale");
+          }
+          locale = normalizedLocale;
+        }
         if (!this.stripe) {
           throw new ApiProblem(503, "stripe_not_configured");
         }
@@ -2188,20 +2212,29 @@ export class PipelineApi {
           orderId
         );
 
+        const baseLineItemName =
+          locale === "fr"
+            ? `Livre de coloriage imprimable Pictobook (${BASE_INCLUDED_PAGES} pages)`
+            : `Pictobook Printable Coloring Book (${BASE_INCLUDED_PAGES} pages)`;
+        const extraLineItemName =
+          locale === "fr"
+            ? "Pages de coloriage supplémentaires"
+            : "Additional Coloring Pages";
+
         const lineItems: StripeCheckoutLineItem[] = [
           {
-            name: "Pictobook Printable Coloring Book (5 pages)",
+            name: baseLineItemName,
             unitAmountCents: BASE_PRICE_CENTS,
             quantity: 1,
-            currency: "usd",
+            currency,
           },
         ];
         if (mode === "full_book" && paidPageCount > BASE_INCLUDED_PAGES) {
           lineItems.push({
-            name: "Additional Coloring Pages",
+            name: extraLineItemName,
             unitAmountCents: EXTRA_PAGE_CENTS,
             quantity: paidPageCount - BASE_INCLUDED_PAGES,
-            currency: "usd",
+            currency,
           });
         }
 
@@ -2213,7 +2246,7 @@ export class PipelineApi {
                 base_included_pages, base_cents, extra_page_cents, total_cents,
                 currency, stripe_checkout_session_id, stripe_payment_intent_id,
                 remainder_run_id, created_at, paid_at)
-             VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, 'usd', NULL, NULL, NULL, ?, NULL)
+             VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL)
              ON CONFLICT(order_id) DO NOTHING`
           )
           .bind(
@@ -2227,6 +2260,7 @@ export class PipelineApi {
             BASE_PRICE_CENTS,
             EXTRA_PAGE_CENTS,
             totalCents,
+            currency,
             now
           )
           .run();
@@ -2241,6 +2275,7 @@ export class PipelineApi {
           lineItems,
           successUrl,
           cancelUrl,
+          locale,
           idempotencyKey: orderId,
         });
 
@@ -2261,7 +2296,7 @@ export class PipelineApi {
             mode,
             paidPageCount,
             totalCents,
-            currency: "usd",
+            currency,
           },
         };
       }

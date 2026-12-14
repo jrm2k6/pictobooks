@@ -5,6 +5,7 @@ import {
   EXTRA_PAGE_CENTS,
   MAX_BOOK_PAGES,
   calculateBookPriceCents,
+  formatBookPrice,
   formatUsd,
 } from "./pricing.js";
 
@@ -54,5 +55,14 @@ describe("formatUsd", () => {
     expect(formatUsd(75)).toBe("$0.75");
     expect(formatUsd(499)).toBe("$4.99");
     expect(formatUsd(2374)).toBe("$23.74");
+  });
+});
+
+describe("formatBookPrice", () => {
+  it("formats USD in English and EUR in French", () => {
+    expect(formatBookPrice(499, "en")).toBe("$4.99");
+    expect(formatBookPrice(75, "en")).toBe("$0.75");
+    expect(formatBookPrice(499, "fr")).toBe("4,99 €");
+    expect(formatBookPrice(75, "fr")).toBe("0,75 €");
   });
 });

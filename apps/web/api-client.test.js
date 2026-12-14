@@ -331,6 +331,68 @@ describe("checkout and orders API client", () => {
     );
   });
 
+  it("includes currency and locale in POST /v1/books/:bookId/checkout when passed in data or options", async () => {
+    const { useApiClient } = await import("./api-client.js");
+    const client = useApiClient();
+    const baseBody = {
+      runId: "run-1",
+      mode: "full_book",
+      successUrl:
+        "https://app.pictobook.app/books/new/preview?checkout=success",
+      cancelUrl:
+        "https://app.pictobook.app/books/new/preview?checkout=cancelled",
+    };
+    const payload = {
+      orderId: "ord-fr-1",
+      checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_fr",
+      mode: "full_book",
+      paidPageCount: 12,
+      totalCents: 1024,
+      currency: "eur",
+    };
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await expect(
+      client.createCheckoutSession("book-1", {
+        ...baseBody,
+        currency: "eur",
+        locale: "fr",
+      })
+    ).resolves.toEqual(payload);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/checkout",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ ...baseBody, currency: "eur", locale: "fr" }),
+      })
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    await expect(
+      client.createCheckoutSession("book-1", baseBody, {
+        currency: "eur",
+        locale: "fr",
+      })
+    ).resolves.toEqual(payload);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/checkout",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ ...baseBody, currency: "eur", locale: "fr" }),
+      })
+    );
+  });
+
   it("fetches GET /v1/books/:bookId/orders", async () => {
     const { useApiClient } = await import("./api-client.js");
     const payload = {
