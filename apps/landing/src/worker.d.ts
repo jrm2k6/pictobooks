@@ -11,6 +11,10 @@ declare module "*_worker.js" {
     };
   }
 
+  export function getCanonicalHostRedirectUrl(
+    request: CloudflareRequest
+  ): string | null;
+
   export function getFranceRedirectUrl(
     request: CloudflareRequest
   ): string | null;

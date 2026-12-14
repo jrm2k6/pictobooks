@@ -3,6 +3,7 @@ import {
   createAnalytics,
   DEFAULT_POSTHOG_HOST,
   extractClerkPersonProperties,
+  isPagesDevHostname,
 } from "./analytics.js";
 
 function createMockClient() {
@@ -179,5 +180,30 @@ describe("extractClerkPersonProperties", () => {
   it("returns undefined when no usable identity fields are present", () => {
     expect(extractClerkPersonProperties(null)).toBeUndefined();
     expect(extractClerkPersonProperties({})).toBeUndefined();
+  });
+});
+
+describe("analytics hostname guard", () => {
+  it("skips PostHog initialization on *.pages.dev hostnames", () => {
+    expect(isPagesDevHostname("pictobook-app.pages.dev")).toBe(true);
+    expect(isPagesDevHostname("f3feee6d.pictobook-app.pages.dev")).toBe(true);
+    expect(isPagesDevHostname("studio.pictobook.app")).toBe(false);
+
+    for (const hostname of [
+      "pictobook-app.pages.dev",
+      "f3feee6d.pictobook-app.pages.dev",
+    ]) {
+      const client = createMockClient();
+      const analytics = createAnalytics({
+        client,
+        env: { VITE_POSTHOG_KEY: "phc_test_key" },
+        hostname,
+      });
+
+      expect(analytics.initAnalytics()).toBe(false);
+      analytics.capturePageview(`https://${hostname}/books`);
+      expect(client.init).not.toHaveBeenCalled();
+      expect(client.capture).not.toHaveBeenCalled();
+    }
   });
 });
