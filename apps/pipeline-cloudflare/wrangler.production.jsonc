@@ -12,7 +12,7 @@
     "PIPELINE_PAGE_CONCURRENCY": "3",
     "LOCAL_CUSTOMER_API": "false",
     "PRINTABLE_PDF_ENABLED": "false",
-    "PUBLIC_SIGNUP_ENABLED": "false",
+    "PUBLIC_SIGNUP_ENABLED": "true",
     "APP_BASE_URL": "https://studio.pictobook.app",
     "IMAGE_PROVIDER": "gemini",
     "R2_ENDPOINT": "https://80cab986d9f7c33ae20f05b088aa2604.r2.cloudflarestorage.com",
