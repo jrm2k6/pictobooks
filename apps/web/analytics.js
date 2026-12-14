@@ -2,6 +2,38 @@ import posthog from "posthog-js";
 
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 
+function sanitizePersonProperties(properties) {
+  if (!properties || typeof properties !== "object") return undefined;
+  const cleaned = {};
+  for (const key of Object.keys(properties).sort()) {
+    const value = properties[key];
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed) cleaned[key] = trimmed;
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      cleaned[key] = value;
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+/**
+ * Extract safe, non-empty PostHog person properties from a Clerk user object.
+ * Only includes account-level identity fields (email, name) — never child
+ * names, book titles, or photo data.
+ */
+export function extractClerkPersonProperties(user) {
+  if (!user || typeof user !== "object") return undefined;
+  const email =
+    user.primaryEmailAddress?.emailAddress ??
+    user.emailAddresses?.[0]?.emailAddress;
+  const name =
+    user.fullName ||
+    [user.firstName, user.lastName].filter(Boolean).join(" ") ||
+    undefined;
+  return sanitizePersonProperties({ email, name });
+}
+
 /**
  * Create a privacy-safe PostHog analytics wrapper.
  * When `VITE_POSTHOG_KEY` is missing or empty, all methods cleanly no-op
@@ -16,7 +48,7 @@ export function createAnalytics({
   env = import.meta.env ?? {},
 } = {}) {
   let initialized = false;
-  let identifiedUserId = null;
+  let identifiedSignature = null;
 
   function initAnalytics() {
     if (initialized) return true;
@@ -69,17 +101,23 @@ export function createAnalytics({
     }
   }
 
-  function identifyUser(userId) {
+  function identifyUser(userId, properties) {
     if (!initialized || !userId) return;
-    if (identifiedUserId === userId) return;
-    client.identify(userId);
-    identifiedUserId = userId;
+    const cleanProps = sanitizePersonProperties(properties);
+    const signature = JSON.stringify([userId, cleanProps ?? null]);
+    if (identifiedSignature === signature) return;
+    if (cleanProps) {
+      client.identify(userId, cleanProps);
+    } else {
+      client.identify(userId);
+    }
+    identifiedSignature = signature;
   }
 
   function resetAnalytics() {
     if (!initialized) return;
     client.reset();
-    identifiedUserId = null;
+    identifiedSignature = null;
   }
 
   return {

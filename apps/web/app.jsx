@@ -5,6 +5,7 @@ import {
   SignIn,
   SignUp,
   useAuth,
+  useUser,
 } from "@clerk/react";
 import { frFR } from "@clerk/localizations";
 import { useTranslation } from "react-i18next";
@@ -26,6 +27,7 @@ import { createClerkRouterNavigators } from "./clerk-navigation.js";
 import { resolveTitleFromMatches } from "./page-title.js";
 import {
   capturePageview,
+  extractClerkPersonProperties,
   identifyUser,
   initAnalytics,
   resetAnalytics,
@@ -55,8 +57,11 @@ function RootLayout() {
   const { t, i18n } = useTranslation();
   const matches = useMatches();
   const location = useLocation();
-  const { isLoaded, isSignedIn, userId } = useAuth();
+  const { isLoaded, isSignedIn, user } = useUser();
   const wasSignedInRef = useRef(false);
+  const personProps = extractClerkPersonProperties(user);
+  const personEmail = personProps?.email;
+  const personName = personProps?.name;
 
   useEffect(() => {
     document.title = resolveTitleFromMatches(matches, t);
@@ -69,14 +74,14 @@ function RootLayout() {
 
   useEffect(() => {
     if (!isLoaded) return;
-    if (isSignedIn && userId) {
-      identifyUser(userId);
+    if (isSignedIn && user?.id) {
+      identifyUser(user.id, { email: personEmail, name: personName });
       wasSignedInRef.current = true;
     } else if (wasSignedInRef.current) {
       resetAnalytics();
       wasSignedInRef.current = false;
     }
-  }, [isLoaded, isSignedIn, userId]);
+  }, [isLoaded, isSignedIn, user?.id, personEmail, personName]);
 
   return <Outlet />;
 }
