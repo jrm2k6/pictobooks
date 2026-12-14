@@ -30,10 +30,7 @@ import {
   initialBookForm,
 } from "./book-cover-note.js";
 import { captureEvent } from "../analytics.js";
-import {
-  defaultPaperSizeForLocale,
-  pdfFilenameForPaperSize,
-} from "../paper-size.js";
+import { pdfFilenameForPaperSize, resolvePaperSize } from "../paper-size.js";
 import styles from "./book-preview-page.module.css";
 
 const CHECKOUT_POLL_INTERVAL_MS = 1500;
@@ -89,9 +86,8 @@ export function BookPreviewPage() {
   const [dismissedCancel, setDismissedCancel] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
-  const [paperSize, setPaperSize] = useState(() =>
-    defaultPaperSizeForLocale(locale)
-  );
+  const [selectedPaperSize, setSelectedPaperSize] = useState(null);
+  const paperSize = resolvePaperSize(selectedPaperSize, locale);
 
   useEffect(() => {
     if (!book || hydratedBookId === book.bookId) return;
@@ -572,7 +568,8 @@ export function BookPreviewPage() {
                         type="button"
                         className={`${styles.colorModeBtn} ${paperSize === "letter" ? styles.colorModeBtnActive : ""}`}
                         aria-pressed={paperSize === "letter"}
-                        onClick={() => setPaperSize("letter")}
+                        disabled={download.isPending}
+                        onClick={() => setSelectedPaperSize("letter")}
                       >
                         {t("bookPreview.paperSizeLetter")}
                       </button>
@@ -580,7 +577,8 @@ export function BookPreviewPage() {
                         type="button"
                         className={`${styles.colorModeBtn} ${paperSize === "a4" ? styles.colorModeBtnActive : ""}`}
                         aria-pressed={paperSize === "a4"}
-                        onClick={() => setPaperSize("a4")}
+                        disabled={download.isPending}
+                        onClick={() => setSelectedPaperSize("a4")}
                       >
                         {t("bookPreview.paperSizeA4")}
                       </button>

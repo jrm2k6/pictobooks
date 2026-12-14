@@ -260,7 +260,7 @@ export function useApiClient() {
     downloadPrintablePdf: (bookId, runId, options) => {
       const paperSize = options?.paperSize;
       const query =
-        paperSize !== undefined
+        paperSize != null && paperSize !== ""
           ? `?paperSize=${encodeURIComponent(paperSize)}`
           : "";
       return request(

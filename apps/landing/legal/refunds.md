@@ -12,7 +12,7 @@ If something still goes wrong after you purchase your printable PDF, we will mak
 
 ## 2. What You Are Purchasing
 
-- **Product:** A personalized, print-ready **US Letter (8.5×11") PDF** coloring book (custom cover, personal dedication note, and 5–30 approved coloring pages) delivered immediately for download.
+- **Product:** A personalized, print-ready **US Letter (8.5×11") or A4 (210×297 mm) PDF** coloring book (custom cover, personal dedication note, and 5–30 approved coloring pages) delivered immediately for download.
 - **Pricing:** **$4.99** for 5 pages + **$0.75 per extra page** (up to 30 pages = **$23.74**). One-time payment, no subscription.
 - **Printing:** Your PDF is delivered ready to print. Pictobook does not currently ship physical printed books.
 

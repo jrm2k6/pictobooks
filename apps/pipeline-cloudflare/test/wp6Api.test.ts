@@ -343,6 +343,20 @@ describe("WP6 authenticated pipeline API", () => {
       expect(page.getHeight()).toBeCloseTo(841.89, 2);
     }
 
+    const upperA4Response = await handleApiRequest(
+      await request(`${downloadUrl}?paperSize=A4`),
+      enabled
+    );
+    expect(upperA4Response?.status).toBe(200);
+    expect(upperA4Response?.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="pictobook-a4.pdf"'
+    );
+    const upperA4Doc = await PDFDocument.load(
+      await upperA4Response!.arrayBuffer()
+    );
+    expect(upperA4Doc.getPage(0).getWidth()).toBeCloseTo(595.28, 2);
+    expect(upperA4Doc.getPage(0).getHeight()).toBeCloseTo(841.89, 2);
+
     const explicitLetterResponse = await handleApiRequest(
       await request(`${downloadUrl}?paperSize=letter`),
       enabled

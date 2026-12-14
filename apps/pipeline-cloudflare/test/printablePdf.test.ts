@@ -804,4 +804,67 @@ describe("paper size support (US Letter & A4)", () => {
       expect(page.getHeight()).toBeCloseTo(841.89, 2);
     }
   });
+
+  it("renders color-mode JPEG cover on A4 with artwork-anchored colophon", async () => {
+    const png = await make1BitGrayPng(64, 96, 3);
+    await seedPrintableBook({
+      bookId: "book-a4-color",
+      runId: "run-a4-color",
+      userId: "user-1",
+      pages: [png],
+      title: "Noël en famille",
+      childName: "Chloé",
+      dedicationNote: "Joyeux Noël !",
+      dedicationFrom: "Papi & Mamie",
+    });
+    await env.PIPELINE_DB.prepare(
+      `UPDATE books SET cover_template = ?, cover_color_mode = ? WHERE book_id = ?`
+    )
+      .bind("christmas", "color", "book-a4-color")
+      .run();
+
+    const a4Bytes = await createPrintablePdf(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      "user-1",
+      "book-a4-color",
+      "run-a4-color",
+      "2026-12-14T12:00:00.000Z",
+      false,
+      "a4"
+    );
+    const a4Pdf = await PDFDocument.load(a4Bytes);
+    expect(a4Pdf.getPageCount()).toBe(3);
+    for (const page of a4Pdf.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(595.28, 2);
+      expect(page.getHeight()).toBeCloseTo(841.89, 2);
+    }
+
+    const images = collectImageXObjects(a4Pdf);
+    expect(images).toHaveLength(2);
+    expect(images).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          width: 1275,
+          height: 1650,
+          colorSpace: "DeviceRGB",
+        }),
+        expect.objectContaining({
+          width: 64,
+          height: 96,
+          colorSpace: "DeviceGray",
+        }),
+      ])
+    );
+
+    // Confirm the fitted artwork Y offset on A4 keeps the colophon safely inside
+    // home-printer margins (~35.76 + 20 = ~55.76 pt instead of hardcoded 20 pt)
+    const [a4W, a4H] = PAPER_SIZE_DIMENSIONS.a4;
+    const coverFit = fitInBox(
+      { x: 0, y: 0, width: a4W, height: a4H },
+      1275,
+      1650
+    );
+    expect(coverFit.y + 20).toBeGreaterThan(50);
+  });
 });

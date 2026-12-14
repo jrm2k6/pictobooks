@@ -59,7 +59,7 @@ Pictobook uses **Google Gemini** (via paid API integration) solely to transform 
 
 We use collected information to:
 
-- Store your uploaded photos and generate your free 5-page preview and full 5–30 page printable US Letter PDF coloring book
+- Store your uploaded photos and generate your free 5-page preview and full 5–30 page printable US Letter or A4 PDF coloring book
 - Process one-time payments and deliver your downloadable PDF
 - Provide parent-friendly customer support via [support@pictobook.app](mailto:support@pictobook.app)
 - Maintain security, prevent fraud or abuse, and keep the Service reliable

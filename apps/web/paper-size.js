@@ -15,6 +15,19 @@ export function defaultPaperSizeForLocale(locale) {
 }
 
 /**
+ * Resolves the effective paper size from an optional explicit user override
+ * and the current UI locale. When no explicit override is set, switching the
+ * UI locale automatically updates the default paper size.
+ *
+ * @param {"letter" | "a4" | null | undefined} selectedPaperSize
+ * @param {string | null | undefined} locale
+ * @returns {"letter" | "a4"}
+ */
+export function resolvePaperSize(selectedPaperSize, locale) {
+  return selectedPaperSize ?? defaultPaperSizeForLocale(locale);
+}
+
+/**
  * Returns the suggested download filename for the chosen paper size.
  *
  * @param {"letter" | "a4"} paperSize

@@ -864,11 +864,11 @@ function drawCoverPage(
     cursorY -= subtitleLineHeight;
   }
 
-  // Quiet front-cover colophon
+  // Quiet front-cover colophon anchored to the fitted artwork frame
   drawTrackedCenteredText(
     page,
     COVER_COLOPHON_TEXT,
-    20,
+    artworkRect.y + 20,
     fonts.uiSemiBold,
     8.5,
     1.5,

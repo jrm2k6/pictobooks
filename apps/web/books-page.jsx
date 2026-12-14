@@ -15,10 +15,7 @@ import {
 import { BASE_PRICE_CENTS, formatBookPrice } from "./pricing.js";
 import { getActiveLocale } from "./i18n/index.js";
 import { captureEvent } from "./analytics.js";
-import {
-  defaultPaperSizeForLocale,
-  pdfFilenameForPaperSize,
-} from "./paper-size.js";
+import { pdfFilenameForPaperSize, resolvePaperSize } from "./paper-size.js";
 import styles from "./books-page.module.css";
 
 /* ── Loading skeleton ─────────────────────────────────────────────────── */
@@ -126,9 +123,8 @@ function BookCard({ book }) {
   const locale = getActiveLocale();
   const api = useApiClient();
   const navigate = useNavigate();
-  const [paperSize, setPaperSize] = useState(() =>
-    defaultPaperSizeForLocale(locale)
-  );
+  const [selectedPaperSize, setSelectedPaperSize] = useState(null);
+  const paperSize = resolvePaperSize(selectedPaperSize, locale);
   const dest = resolveBookDestination(book, {
     hasSavedOrder: hasSavedOrderPhotos(book.latestRun?.runId),
     t,
@@ -264,7 +260,8 @@ function BookCard({ book }) {
                 type="button"
                 className={`${styles.paperSizeBtn} ${paperSize === "letter" ? styles.paperSizeBtnActive : ""}`}
                 aria-pressed={paperSize === "letter"}
-                onClick={() => setPaperSize("letter")}
+                disabled={downloadPdf.isPending}
+                onClick={() => setSelectedPaperSize("letter")}
               >
                 {t("books.card.paperSizeLetter")}
               </button>
@@ -272,7 +269,8 @@ function BookCard({ book }) {
                 type="button"
                 className={`${styles.paperSizeBtn} ${paperSize === "a4" ? styles.paperSizeBtnActive : ""}`}
                 aria-pressed={paperSize === "a4"}
-                onClick={() => setPaperSize("a4")}
+                disabled={downloadPdf.isPending}
+                onClick={() => setSelectedPaperSize("a4")}
               >
                 {t("books.card.paperSizeA4")}
               </button>

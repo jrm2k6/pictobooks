@@ -500,5 +500,29 @@ describe("downloadPrintablePdf", () => {
         cache: "no-store",
       })
     );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      })
+    );
+    await client.downloadPrintablePdf("book-1", "run-1", { paperSize: null });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/runs/run-1/printable-pdf",
+      expect.objectContaining({ method: "GET", cache: "no-store" })
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      })
+    );
+    await client.downloadPrintablePdf("book-1", "run-1", { paperSize: "" });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "http://127.0.0.1:8787/v1/books/book-1/runs/run-1/printable-pdf",
+      expect.objectContaining({ method: "GET", cache: "no-store" })
+    );
   });
 });
