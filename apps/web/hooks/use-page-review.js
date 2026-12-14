@@ -7,8 +7,6 @@ import {
 } from "./reconcile-page-slots.js";
 import { sha256Hex } from "../sha256.js";
 
-const CAP = 3;
-
 /** Plain async function, no React — independently testable (Step 2). */
 export async function replacePhotoSequence({
   api,
@@ -92,6 +90,7 @@ export function usePageReview(bookId, primaryRunId) {
     slots,
     queuedPhotoCount,
     order,
+    regenerationLimit,
     regenerationsUsed,
     replacementsUsed,
     isLoading,
@@ -227,10 +226,10 @@ export function usePageReview(bookId, primaryRunId) {
     order,
     isLoading,
     isError,
+    regenerationLimit,
     regenerationsUsed,
-    regenerationsRemaining: Math.max(0, CAP - regenerationsUsed),
+    regenerationsRemaining: Math.max(0, regenerationLimit - regenerationsUsed),
     replacementsUsed,
-    replacementsRemaining: Math.max(0, CAP - replacementsUsed),
     canContinue,
     readyApprovals,
     isBulkApproving: bulkApproval.isPending,

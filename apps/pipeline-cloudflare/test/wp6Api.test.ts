@@ -1417,7 +1417,7 @@ describe("WP6 authenticated pipeline API", () => {
     expect(await scalar("SELECT count(*) FROM book_run_regenerations")).toBe(1);
   });
 
-  it("caps regeneratePage at 3 per book per customer", async () => {
+  it("caps regeneratePage at 1 before payment and scales with paid_page_count after payment", async () => {
     const seeded = await seedReviewablePage(); // existing helper, needs_human_review page
     await api.reviewCandidate(
       owner,
@@ -1429,7 +1429,56 @@ describe("WP6 authenticated pipeline API", () => {
         decision: "approved",
       }
     );
-    for (let i = 0; i < 3; i += 1) {
+
+    const unpaidRun = await api.getBookRun(owner, seeded.bookId, seeded.runId);
+    expect(unpaidRun.status).toBe(200);
+    expect(
+      (unpaidRun.body as { regenerationLimit: number }).regenerationLimit
+    ).toBe(1);
+
+    // 1st regeneration succeeds during unpaid preview.
+    const first = await api.regeneratePage(
+      owner,
+      "regen-cap-0",
+      seeded.bookId,
+      seeded.pageId
+    );
+    expect(first.status).toBe(202);
+
+    // 2nd regeneration is blocked before payment.
+    await expect(
+      api.regeneratePage(
+        owner,
+        "regen-cap-2nd-unpaid",
+        seeded.bookId,
+        seeded.pageId
+      )
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "regeneration_limit_reached",
+    });
+
+    // Once paid for 25 pages, cap rises to ceil(25 / 5) = 5 total (4 remaining).
+    const paidAt = new Date("2026-11-10T12:05:00.000Z").toISOString();
+    await env.PIPELINE_DB.prepare(
+      `INSERT INTO orders
+         (order_id, user_id, book_id, run_id, mode, status, paid_page_count,
+          base_included_pages, base_cents, extra_page_cents, total_cents,
+          currency, stripe_checkout_session_id, stripe_payment_intent_id,
+          remainder_run_id, created_at, paid_at)
+       VALUES ('ord-cap-25', ?, ?, ?, 'full_book', 'paid', 25, 5, 499, 75, 1999,
+               'usd', 'cs_test_cap_25', 'pi_test_cap_25', NULL, ?, ?)`
+    )
+      .bind(owner.userId, seeded.bookId, seeded.runId, paidAt, paidAt)
+      .run();
+
+    const paidRun = await api.getBookRun(owner, seeded.bookId, seeded.runId);
+    expect(paidRun.status).toBe(200);
+    expect(
+      (paidRun.body as { regenerationLimit: number }).regenerationLimit
+    ).toBe(5);
+
+    for (let i = 1; i < 5; i += 1) {
       const result = await api.regeneratePage(
         owner,
         `regen-cap-${i}`,
@@ -1438,8 +1487,9 @@ describe("WP6 authenticated pipeline API", () => {
       );
       expect(result.status).toBe(202);
     }
+
     await expect(
-      api.regeneratePage(owner, "regen-cap-4th", seeded.bookId, seeded.pageId)
+      api.regeneratePage(owner, "regen-cap-6th", seeded.bookId, seeded.pageId)
     ).rejects.toMatchObject({
       status: 403,
       code: "regeneration_limit_reached",
@@ -1448,7 +1498,7 @@ describe("WP6 authenticated pipeline API", () => {
       await scalar(
         "SELECT count(*) FROM book_run_regenerations WHERE kind = 'candidate_regeneration'"
       )
-    ).toBe(3);
+    ).toBe(5);
   });
 
   it("defaults book_run_regenerations.kind and rejects invalid values", async () => {
@@ -1591,18 +1641,16 @@ describe("WP6 authenticated pipeline API", () => {
         decision: "approved",
       }
     );
-    for (let i = 0; i < 3; i += 1) {
-      expect(
-        (
-          await api.regeneratePage(
-            owner,
-            `regen-indep-${i}`,
-            reviewable.bookId,
-            reviewable.pageId
-          )
-        ).status
-      ).toBe(202);
-    }
+    expect(
+      (
+        await api.regeneratePage(
+          owner,
+          "regen-indep-0",
+          reviewable.bookId,
+          reviewable.pageId
+        )
+      ).status
+    ).toBe(202);
     // seedIntakeRejectedPage uses a different bookId than seedReviewablePage, so make
     // this one share reviewable.bookId instead, by seeding its page directly into that book.
     const intakeRejectedPageId = "page-indep-intake";
