@@ -39,6 +39,8 @@ export type StoredArtifact = {
 export type RegisterExternalArtifactInput = Omit<PutArtifactInput, "body"> & {
   sha256: string;
   byteSize: number;
+  /** Optional already-fetched R2 HEAD result to avoid a duplicate R2 lookup. */
+  verifiedObject?: R2Object;
 };
 
 export type ArtifactRead = {
@@ -132,7 +134,8 @@ export class R2ArtifactStore {
     );
     if (existing) return this.reuse(existing, proposed);
 
-    const object = await this.bucket.head(input.objectKey);
+    const object =
+      input.verifiedObject ?? (await this.bucket.head(input.objectKey));
     if (!object || !objectMatchesRecord(proposed, object)) {
       throw new ArtifactIntegrityError(
         `External R2 object ${input.objectKey} does not match Artifact ${input.artifactId}`

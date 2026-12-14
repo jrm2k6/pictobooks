@@ -1651,32 +1651,72 @@ export class PipelineApi {
         throw new ApiProblem(409, "run_has_no_uploads");
       }
       const now = this.isoNow();
-      for (const intent of result.results) {
-        const object = await this.bucket.head(intent.object_key);
-        if (!object) throw new ApiProblem(409, "upload_missing");
-        if (
-          object.size !== intent.byte_size ||
-          object.httpMetadata?.contentType !== intent.content_type ||
-          metadataValue(object.customMetadata, "artifactId", "artifactid") !==
-            intent.artifact_id ||
-          metadataValue(object.customMetadata, "sha256", "sha256") !==
-            intent.sha256
-        ) {
-          throw new ApiProblem(409, "upload_metadata_mismatch");
+      const UPLOAD_CHECK_CONCURRENCY = 6;
+      const verifiedIntents: Array<{
+        intent: UploadIntentRow;
+        object: R2Object;
+      }> = [];
+      for (
+        let offset = 0;
+        offset < result.results.length;
+        offset += UPLOAD_CHECK_CONCURRENCY
+      ) {
+        const chunk = result.results.slice(
+          offset,
+          offset + UPLOAD_CHECK_CONCURRENCY
+        );
+        const objects = await Promise.all(
+          chunk.map(intent => this.bucket.head(intent.object_key))
+        );
+        for (let i = 0; i < chunk.length; i += 1) {
+          const intent = chunk[i]!;
+          const object = objects[i];
+          if (!object) throw new ApiProblem(409, "upload_missing");
+          if (
+            object.size !== intent.byte_size ||
+            object.httpMetadata?.contentType !== intent.content_type ||
+            metadataValue(object.customMetadata, "artifactId", "artifactid") !==
+              intent.artifact_id ||
+            metadataValue(object.customMetadata, "sha256", "sha256") !==
+              intent.sha256
+          ) {
+            throw new ApiProblem(409, "upload_metadata_mismatch");
+          }
+          verifiedIntents.push({ intent, object });
         }
-        await this.artifacts.registerExternalImmutable({
-          artifactId: intent.artifact_id,
-          runId,
-          objectKey: intent.object_key,
-          artifactKind: "source_photo",
-          schemaVersion: SCHEMA_VERSION,
-          sha256: intent.sha256,
-          byteSize: intent.byte_size,
-          mimeType: intent.content_type,
-          retentionClass: "source",
-          createdAt: intent.created_at,
-        });
-        await this.database.batch([
+      }
+
+      for (
+        let offset = 0;
+        offset < verifiedIntents.length;
+        offset += UPLOAD_CHECK_CONCURRENCY
+      ) {
+        const chunk = verifiedIntents.slice(
+          offset,
+          offset + UPLOAD_CHECK_CONCURRENCY
+        );
+        await Promise.all(
+          chunk.map(({ intent, object }) =>
+            this.artifacts.registerExternalImmutable({
+              artifactId: intent.artifact_id,
+              runId,
+              objectKey: intent.object_key,
+              artifactKind: "source_photo",
+              schemaVersion: SCHEMA_VERSION,
+              sha256: intent.sha256,
+              byteSize: intent.byte_size,
+              mimeType: intent.content_type,
+              retentionClass: "source",
+              createdAt: intent.created_at,
+              verifiedObject: object,
+            })
+          )
+        );
+      }
+
+      const updateStatements: D1PreparedStatement[] = [];
+      for (const { intent } of verifiedIntents) {
+        updateStatements.push(
           this.database
             .prepare(
               "UPDATE photos SET source_artifact_id = ? WHERE photo_id = ? AND source_artifact_id IS NULL"
@@ -1686,9 +1726,10 @@ export class PipelineApi {
             .prepare(
               "UPDATE upload_intents SET completed_at = coalesce(completed_at, ?) WHERE upload_intent_id = ?"
             )
-            .bind(now, intent.upload_intent_id),
-        ]);
+            .bind(now, intent.upload_intent_id)
+        );
       }
+      await this.database.batch(updateStatements);
       await this.launcher.start(runId);
       return { status: 202, body: { bookId, runId, status: "started" } };
     });

@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useApiClient } from "../api-client.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { captureEvent } from "../analytics.js";
+import {
+  isPhotoOrderLockedError,
+  resolveOrderPageRedirect,
+} from "./order-pages-redirect.js";
 import styles from "./order-pages-page.module.css";
 
 /**
@@ -44,6 +48,27 @@ export function OrderPagesPage() {
     }
   }, [runId]);
 
+  // Check whether this run has already started (e.g. browser Back button or
+  // dropped response after startBookRun succeeded on the server) and redirect
+  // away instead of letting the user hit photo_order_locked.
+  const { data: existingRun } = useQuery({
+    queryKey: ["book-run", bookId, runId],
+    queryFn: () => api.getBookRun(bookId, runId),
+    enabled: Boolean(bookId && runId),
+    retry: false,
+  });
+
+  useEffect(() => {
+    const redirect = resolveOrderPageRedirect(existingRun, bookId, runId);
+    if (!redirect) return;
+    try {
+      sessionStorage.removeItem(`pictobook_photos_${runId}`);
+    } catch {
+      // ignore
+    }
+    navigate({ ...redirect, replace: true });
+  }, [existingRun?.status, existingRun?.parentRunId, bookId, runId, navigate]);
+
   const {
     mutateAsync: startRun,
     isPending,
@@ -51,8 +76,16 @@ export function OrderPagesPage() {
   } = useMutation({
     mutationFn: async () => {
       const photoIds = photos.map(p => p.photoId);
-      await api.updatePhotoOrder(bookId, runId, photoIds);
+      try {
+        await api.updatePhotoOrder(bookId, runId, photoIds);
+      } catch (err) {
+        if (isPhotoOrderLockedError(err)) {
+          return { alreadyStarted: true };
+        }
+        throw err;
+      }
       await api.startBookRun(bookId, runId);
+      return { alreadyStarted: false };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["books"] });
@@ -77,15 +110,21 @@ export function OrderPagesPage() {
   }
 
   async function handleMakePages() {
-    await startRun();
-    captureEvent("book_run_started", {
-      bookId,
-      runId,
-      photoCount: photos.length,
-      previewPageCount,
-      hasQueuedRemainder,
+    const result = await startRun();
+    if (!result?.alreadyStarted) {
+      captureEvent("book_run_started", {
+        bookId,
+        runId,
+        photoCount: photos.length,
+        previewPageCount,
+        hasQueuedRemainder,
+      });
+    }
+    navigate({
+      to: "/books/new/creating",
+      search: { bookId, runId },
+      replace: Boolean(result?.alreadyStarted),
     });
-    navigate({ to: "/books/new/creating", search: { bookId, runId } });
   }
 
   const hasQueuedRemainder = photos.length > previewPageCount;
