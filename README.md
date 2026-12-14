@@ -181,10 +181,10 @@ pnpm test:e2e
 pnpm test:e2e:ui
 ```
 
-`pnpm test:e2e` runs the Playwright E2E suite in `apps/web/e2e/` (start
-`pnpm --filter pipeline-cloudflare dev` in another terminal for specs that
-exercise the local Worker API). You can target a single spec with
-`pnpm test:e2e e2e/share-and-gift-checkout.spec.js`.
+`pnpm test:e2e` automatically starts both the local Cloudflare Worker
+(`127.0.0.1:8787`) and the web dev server (`127.0.0.1:4176`), runs the
+Playwright E2E suite in `apps/web/e2e/`, and shuts both down when finished. You
+can target a single spec with `pnpm test:e2e e2e/share-and-gift-checkout.spec.js`.
 
 `pnpm ci:check` runs the repository CI checks, including Wrangler's deployment
 dry run for the Container-backed Worker. That step may require Docker and
