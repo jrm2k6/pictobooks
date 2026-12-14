@@ -1,4 +1,6 @@
 const LOCALE_COOKIE_NAME = "pictobook_locale";
+const PAGES_DEV_CANONICAL_HOST = "pictobooks.pages.dev";
+const PRODUCTION_ORIGIN = "https://pictobook.app";
 const BOT_USER_AGENT_PATTERN =
   /\b(googlebot|bingbot|slurp|duckduckbot|baiduspider|yandexbot|sogou|exabot|facebot|facebookexternalhit|twitterbot|linkedinbot|whatsapp|slackbot|discordbot|telegrambot|applebot|pinterest|petalbot|semrushbot|ahrefsbot|mj12bot|dotbot|rogerbot|gptbot|claudebot|oai-searchbot|perplexitybot|ccbot|ia_archiver)\b/i;
 
@@ -96,8 +98,39 @@ export function getFranceRedirectUrl(request) {
   return targetUrl.toString();
 }
 
+/**
+ * Returns the canonical production URL when a request hits the root
+ * `pictobooks.pages.dev` hostname so traffic consolidates on `pictobook.app`.
+ * Preview URLs (`<hash>.pictobooks.pages.dev`) are left inspectable.
+ */
+export function getCanonicalHostRedirectUrl(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return null;
+  }
+  const url = new URL(request.url);
+  if (url.hostname.toLowerCase() !== PAGES_DEV_CANONICAL_HOST) {
+    return null;
+  }
+  return `${PRODUCTION_ORIGIN}${url.pathname}${url.search}`;
+}
+
+function isPreviewPagesHost(request) {
+  const hostname = new URL(request.url).hostname.toLowerCase();
+  return hostname.endsWith(`.${PAGES_DEV_CANONICAL_HOST}`);
+}
+
 export default {
   async fetch(request, env) {
+    const canonicalUrl = getCanonicalHostRedirectUrl(request);
+    if (canonicalUrl) {
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: canonicalUrl,
+        },
+      });
+    }
+
     const redirectUrl = getFranceRedirectUrl(request);
     if (redirectUrl) {
       return new Response(null, {
@@ -110,6 +143,17 @@ export default {
       });
     }
 
-    return env.ASSETS.fetch(request);
+    const response = await env.ASSETS.fetch(request);
+    if (isPreviewPagesHost(request)) {
+      const headers = new Headers(response.headers);
+      headers.set("X-Robots-Tag", "noindex, nofollow");
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+
+    return response;
   },
 };

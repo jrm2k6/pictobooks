@@ -2,6 +2,12 @@ import posthog from "posthog-js";
 
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 
+export function isPagesDevHostname(hostname) {
+  if (typeof hostname !== "string") return false;
+  const normalized = hostname.trim().toLowerCase();
+  return normalized === "pages.dev" || normalized.endsWith(".pages.dev");
+}
+
 function sanitizePersonProperties(properties) {
   if (!properties || typeof properties !== "object") return undefined;
   const cleaned = {};
@@ -46,12 +52,18 @@ export function extractClerkPersonProperties(user) {
 export function createAnalytics({
   client = posthog,
   env = import.meta.env ?? {},
+  hostname,
 } = {}) {
   let initialized = false;
   let identifiedSignature = null;
 
   function initAnalytics() {
     if (initialized) return true;
+
+    const currentHostname =
+      hostname ??
+      (typeof window !== "undefined" ? window.location?.hostname : undefined);
+    if (isPagesDevHostname(currentHostname)) return false;
 
     const apiKey =
       typeof env.VITE_POSTHOG_KEY === "string"

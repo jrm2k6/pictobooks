@@ -2,6 +2,12 @@ import posthog from "posthog-js";
 
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 
+export function isPagesDevHostname(hostname?: string | null): boolean {
+  if (typeof hostname !== "string") return false;
+  const normalized = hostname.trim().toLowerCase();
+  return normalized === "pages.dev" || normalized.endsWith(".pages.dev");
+}
+
 export type AnalyticsClient = Pick<
   typeof posthog,
   "init" | "capture" | "identify" | "reset"
@@ -20,14 +26,21 @@ export type AnalyticsEnv = {
 export function createAnalytics({
   client = posthog,
   env = import.meta.env as AnalyticsEnv,
+  hostname,
 }: {
   client?: AnalyticsClient;
   env?: AnalyticsEnv;
+  hostname?: string;
 } = {}) {
   let initialized = false;
 
   function initAnalytics(): boolean {
     if (initialized) return true;
+
+    const currentHostname =
+      hostname ??
+      (typeof window !== "undefined" ? window.location?.hostname : undefined);
+    if (isPagesDevHostname(currentHostname)) return false;
 
     const apiKey =
       typeof env.VITE_POSTHOG_KEY === "string"

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import worker, {
+  getCanonicalHostRedirectUrl,
   getFranceRedirectUrl,
   type CloudflareRequest,
   type PagesEnv,
@@ -166,6 +167,40 @@ describe("landing Cloudflare Pages France geo-redirect worker", () => {
 
     const res = await worker.fetch(req, { ASSETS: { fetch: assetsFetch } });
     expect(res).toBe(assetResponse);
+    expect(assetsFetch).toHaveBeenCalledWith(req);
+  });
+
+  it("301 redirects root pictobooks.pages.dev to pictobook.app before geo-redirect", async () => {
+    const assetsFetch = vi.fn<PagesEnv["ASSETS"]["fetch"]>();
+    const req = makeRequest("https://pictobooks.pages.dev/fr?utm_source=test", {
+      country: "FR",
+    });
+
+    expect(getCanonicalHostRedirectUrl(req)).toBe(
+      "https://pictobook.app/fr?utm_source=test"
+    );
+
+    const res = await worker.fetch(req, { ASSETS: { fetch: assetsFetch } });
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(
+      "https://pictobook.app/fr?utm_source=test"
+    );
+    expect(assetsFetch).not.toHaveBeenCalled();
+  });
+
+  it("adds X-Robots-Tag noindex on preview *.pictobooks.pages.dev URLs without redirecting", async () => {
+    const assetsFetch = vi
+      .fn<PagesEnv["ASSETS"]["fetch"]>()
+      .mockResolvedValue(new Response("<html>Preview</html>", { status: 200 }));
+    const req = makeRequest("https://453c5604.pictobooks.pages.dev/", {
+      country: "US",
+    });
+
+    expect(getCanonicalHostRedirectUrl(req)).toBeNull();
+
+    const res = await worker.fetch(req, { ASSETS: { fetch: assetsFetch } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(assetsFetch).toHaveBeenCalledWith(req);
   });
 });
