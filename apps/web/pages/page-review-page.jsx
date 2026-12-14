@@ -160,8 +160,9 @@ export function PageReviewPage() {
 
       {review.regenerationsRemaining === 0 && (
         <div className={styles.capBanner} role="status">
-          You've used all 3 free revisions for this book — our team can help
-          with anything that still needs a change.
+          {isPaid
+            ? `You've used all ${review.regenerationLimit} revisions for this book — our team can help with anything that still needs a change.`
+            : "You've used your free preview revision — unlock the full book to get more revisions."}
         </div>
       )}
 

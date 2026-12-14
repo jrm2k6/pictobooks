@@ -4,7 +4,11 @@ import {
   BASE_PRICE_CENTS,
   EXTRA_PAGE_CENTS,
   MAX_BOOK_PAGES,
+  MIN_PAID_REGENERATION_LIMIT,
+  PAID_PAGES_PER_REGENERATION,
+  PREVIEW_REGENERATION_LIMIT,
   calculateBookPriceCents,
+  calculateRegenerationLimit,
 } from "../src/api/pricing.js";
 
 describe("canonical book pricing", () => {
@@ -24,5 +28,36 @@ describe("canonical book pricing", () => {
     expect(calculateBookPriceCents(12)).toBe(1024);
     expect(calculateBookPriceCents(20)).toBe(1624);
     expect(calculateBookPriceCents(30)).toBe(2374);
+  });
+
+  it("calculates regeneration limits before and after payment", () => {
+    expect(PREVIEW_REGENERATION_LIMIT).toBe(1);
+    expect(MIN_PAID_REGENERATION_LIMIT).toBe(3);
+    expect(PAID_PAGES_PER_REGENERATION).toBe(5);
+
+    expect(calculateRegenerationLimit(null)).toBe(1);
+    expect(calculateRegenerationLimit(undefined)).toBe(1);
+    expect(
+      calculateRegenerationLimit({ status: "pending", paidPageCount: 25 })
+    ).toBe(1);
+
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 5 })
+    ).toBe(3);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 15 })
+    ).toBe(3);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 16 })
+    ).toBe(4);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 20 })
+    ).toBe(4);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 25 })
+    ).toBe(5);
+    expect(
+      calculateRegenerationLimit({ status: "paid", paidPageCount: 30 })
+    ).toBe(6);
   });
 });

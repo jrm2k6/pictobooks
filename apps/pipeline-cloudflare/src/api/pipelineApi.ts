@@ -25,6 +25,7 @@ import {
   EXTRA_PAGE_CENTS,
   MAX_BOOK_PAGES,
   calculateBookPriceCents,
+  calculateRegenerationLimit,
 } from "./pricing.js";
 import type { ArtifactSigner, SignedArtifactRequest } from "./r2Presigner.js";
 import { updatePhotoOrder as persistPhotoOrder } from "./photoOrderOperation.js";
@@ -1096,6 +1097,9 @@ export class PipelineApi {
       queuedPhotoCount: queuedByBookId.get(b.book_id) ?? 0,
       previewPageCount: PREVIEW_PAGE_COUNT,
       maxBookPages: MAX_BOOK_PAGES,
+      regenerationLimit: calculateRegenerationLimit(
+        orderByBookId.get(b.book_id) ?? null
+      ),
       order: orderByBookId.get(b.book_id) ?? null,
       latestRun: latestRunByBookId.get(b.book_id) ?? null,
     }));
@@ -1931,6 +1935,7 @@ export class PipelineApi {
         queuedPhotoCount,
         previewPageCount: PREVIEW_PAGE_COUNT,
         maxBookPages: MAX_BOOK_PAGES,
+        regenerationLimit: calculateRegenerationLimit(order),
         order,
         book: {
           bookId: runBookRow.book_id,
@@ -2975,15 +2980,33 @@ export class PipelineApi {
     return this.mutate(principal, key, `regenerate:${pageId}`, async stable => {
       this.assertGenerationProviderAvailable();
       // Soft cap: two concurrent requests with different idempotency keys
-      // could both read a count below 3 before either insert, letting the
-      // cap be exceeded by one. Accepted (matches the idempotency-key
+      // could both read a count below the limit before either insert, letting
+      // the cap be exceeded by one. Accepted (matches the idempotency-key
       // limitation elsewhere in this file); not a hard guarantee.
+      const paidOrder = await this.database
+        .prepare(
+          `SELECT status, paid_page_count
+           FROM orders
+           WHERE book_id = ? AND status = 'paid'
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT 1`
+        )
+        .bind(bookId)
+        .first<{ status: string; paid_page_count: number }>();
+      const regenerationLimit = calculateRegenerationLimit(
+        paidOrder
+          ? {
+              status: paidOrder.status,
+              paidPageCount: Number(paidOrder.paid_page_count),
+            }
+          : null
+      );
       if (
         (await this.countRegenerations(
           bookId,
           principal.userId,
           "candidate_regeneration"
-        )) >= 3
+        )) >= regenerationLimit
       ) {
         throw new ApiProblem(403, "regeneration_limit_reached");
       }

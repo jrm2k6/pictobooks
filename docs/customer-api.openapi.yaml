@@ -835,7 +835,8 @@ paths:
         "403":
           description: >-
             The customer's regeneration cap for this book has been reached
-            (3 per book per customer).
+            (1 before payment; `max(3, ceil(paidPageCount / 5))` after payment,
+            with preview regenerations counting toward the paid total).
           content:
             application/problem+json:
               schema:
@@ -1560,6 +1561,12 @@ components:
             maxBookPages:
               type: integer
               const: 30
+            regenerationLimit:
+              type: integer
+              minimum: 1
+              description: >-
+                Maximum candidate regenerations allowed for this book (1 before
+                payment; `max(3, ceil(paidPageCount / 5))` after payment).
             order:
               oneOf:
                 - $ref: "#/components/schemas/OrderSummary"
@@ -1707,6 +1714,12 @@ components:
             maxBookPages:
               type: integer
               const: 30
+            regenerationLimit:
+              type: integer
+              minimum: 1
+              description: >-
+                Maximum candidate regenerations allowed for this book (1 before
+                payment; `max(3, ceil(paidPageCount / 5))` after payment).
             order:
               oneOf:
                 - $ref: "#/components/schemas/OrderSummary"
