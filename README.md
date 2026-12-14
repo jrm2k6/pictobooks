@@ -174,9 +174,17 @@ pnpm --filter pipeline test
 pnpm --filter pipeline-cloudflare test
 pnpm --filter pipeline-cloudflare check
 pnpm --filter pipeline-image-worker test
+pnpm --filter web test
 pnpm --filter web build
 pnpm --filter landing build
+pnpm test:e2e
+pnpm test:e2e:ui
 ```
+
+`pnpm test:e2e` runs the Playwright E2E suite in `apps/web/e2e/` (start
+`pnpm --filter pipeline-cloudflare dev` in another terminal for specs that
+exercise the local Worker API). You can target a single spec with
+`pnpm test:e2e e2e/share-and-gift-checkout.spec.js`.
 
 `pnpm ci:check` runs the repository CI checks, including Wrangler's deployment
 dry run for the Container-backed Worker. That step may require Docker and
