@@ -2,6 +2,7 @@ import React from "react";
 import { useClerk, useUser } from "@clerk/react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { openCookieSettings } from "./cookie-consent-banner.jsx";
 import { LanguageSwitcher } from "./language-switcher.jsx";
 import styles from "./app-shell.module.css";
 
@@ -99,6 +100,16 @@ export function AppShell({ children }) {
             support@pictobook.app
           </a>
         </span>
+        <span aria-hidden="true" className={styles.footerSep}>
+          ·
+        </span>
+        <button
+          type="button"
+          className={styles.cookieSettingsBtn}
+          onClick={openCookieSettings}
+        >
+          {t("common.cookieSettings")}
+        </button>
       </footer>
     </div>
   );

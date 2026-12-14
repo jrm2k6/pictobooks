@@ -100,6 +100,7 @@ Optional cohort and quota guardrails:
 - `MAX_BOOKS_PER_USER`: optional positive integer capping unpaid active (non-`cancelled`, without a `paid` order) books per owner (`403 book_limit_reached`) and surfaced via `GET /v1/pipeline-config`. Once a customer pays for a book, it no longer counts toward the cap. Individual users can be granted custom caps via D1 `user_book_limits` (managed at `/v1/admin/book-limits` and `/admin/book-limits`); users without an override fall back to `MAX_BOOKS_PER_USER`.
 - `PUBLIC_SIGNUP_ENABLED`: when set to `"true"`, bypasses `alpha_invites` and `ALPHA_ALLOWED_*` gating on non-admin customer routes while keeping `/v1/admin/*` strictly admin-only.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `APP_BASE_URL`: Stripe Checkout session creation (`POST /v1/books/:bookId/checkout`), HMAC-SHA256 webhook verification (`POST /v1/webhooks/stripe`), and default Checkout redirect origin (defaults to `https://studio.pictobook.app`).
+- `META_PIXEL_ID` and `META_CAPI_ACCESS_TOKEN` (optional, Wrangler secrets): enables server-side Meta Conversions API `Purchase` events on `checkout.session.completed` webhooks strictly when the checkout was created with `marketingConsent: true`. Events use `event_id = orderId` to deduplicate with the browser Meta Pixel and cleanly no-op when either variable is unset.
 
 The preview smoke script creates a Book and Run, uploads directly through a
 short-lived R2 URL, starts and reviews the Run, promotes a canonical reference,

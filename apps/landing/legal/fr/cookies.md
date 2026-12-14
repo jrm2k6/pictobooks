@@ -1,12 +1,12 @@
 # Politique de cookies
 
-**Dernière mise à jour : 13 décembre 2026**
+**Dernière mise à jour : 14 décembre 2026**
 
 ## 1. Introduction
 
-La présente Politique de cookies explique comment **Pictobook** (« Pictobook », « nous », « notre » ou « nos ») utilise les cookies et technologies similaires lorsque vous visitez notre site web ou utilisez nos services.
+La présente Politique de cookies explique comment **Pictobook** (« Pictobook », « nous », « notre » ou « nos ») utilise les cookies et technologies similaires lorsque vous visitez `pictobook.app`, `studio.pictobook.app` ou utilisez nos services.
 
-En continuant à utiliser le Service, vous acceptez l'utilisation des cookies telle que décrite dans la présente politique.
+Les cookies essentiels sont nécessaires au fonctionnement du Service. Les cookies marketing optionnels ne sont **déposés qu'après votre consentement explicite** via notre bandeau de cookies ou le lien « Gérer les cookies ».
 
 ---
 
@@ -48,6 +48,7 @@ Ils comprennent notamment :
 - les cookies d'authentification
 - la gestion des sessions
 - les cookies liés à la sécurité
+- la mémorisation de votre choix en matière de cookies (`pictobook_consent`, conservé jusqu'à 6 mois afin de retenir votre acceptation ou votre refus entre `pictobook.app` et `studio.pictobook.app`)
 
 Sans ces cookies, le site web pourrait ne pas fonctionner correctement.
 
@@ -65,8 +66,19 @@ Les cookies fonctionnels mémorisent vos préférences et réglages afin d'amél
 
 Ils comprennent notamment :
 
-- votre préférence de langue
+- votre préférence de langue (`pictobook_locale`)
 - vos réglages d'interface
+
+---
+
+### Cookies marketing (optionnels — uniquement avec votre accord)
+
+Uniquement si vous cliquez explicitement sur **Accepter** dans notre bandeau de cookies ou activez les cookies marketing via **Gérer les cookies**, Pictobook charge le **Meta Pixel** (fourni par Meta Platforms) afin de mesurer l'efficacité de nos campagnes publicitaires (par exemple : pages consultées, débuts de paiement et achats finalisés).
+
+- **Cookies déposés uniquement après consentement :** `_fbp` et `_fbc` (utilisés par Meta pour attribuer les clics publicitaires et mesurer les conversions, généralement conservés jusqu'à 90 jours).
+- **Aucune donnée familiale ni photo transmise :** Pictobook ne transmet jamais vos photos importées, les prénoms de vos enfants, vos dédicaces ni les titres de vos livres à Meta.
+- **Global Privacy Control (GPC) :** si votre navigateur envoie un signal Global Privacy Control et que vous n'avez pas explicitement accepté les cookies marketing, Pictobook les considère comme refusés par défaut.
+- **Déduplication côté serveur :** lorsque vous avez accepté les cookies marketing, Pictobook peut également transmettre une confirmation d'achat correspondante (incluant votre adresse e-mail hachée en SHA-256 ainsi qu'un identifiant d'événement partagé) à l'API Conversions de Meta afin d'assurer le rapprochement et d'éviter tout double comptage.
 
 ---
 
@@ -78,13 +90,19 @@ Certains cookies essentiels peuvent être déposés par des prestataires d'infra
 - **Stripe** (paiement sécurisé, prévention de la fraude et traitement des transactions)
 - **Cloudflare** (sécurité et hébergement)
 
+Si vous acceptez les cookies marketing optionnels, des cookies peuvent également être déposés par :
+
+- **Meta Platforms** (mesure publicitaire Meta Pixel, uniquement après consentement explicite)
+
 Ces tiers peuvent collecter des informations conformément à leurs propres politiques de confidentialité.
 
 ---
 
-## 6. Gestion des cookies
+## 6. Gestion et retrait de votre consentement
 
-La plupart des navigateurs web vous permettent de contrôler les cookies depuis leurs paramètres.
+Vous pouvez modifier ou retirer votre consentement aux cookies marketing optionnels à tout moment en cliquant sur **« Gérer les cookies »** dans le pied de page de `pictobook.app` ou de `studio.pictobook.app`. Le refus ou le retrait de votre consentement interrompt immédiatement le suivi publicitaire et supprime les cookies Meta (`_fbp` et `_fbc`).
+
+La plupart des navigateurs web vous permettent également de contrôler les cookies depuis leurs paramètres.
 
 Vous pouvez généralement :
 

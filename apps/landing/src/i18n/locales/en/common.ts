@@ -13,8 +13,21 @@ const common = {
     terms: "Terms of Service",
     refunds: "Refund Policy",
     cookies: "Cookie Policy",
+    cookieSettings: "Cookie Settings",
     dmca: "DMCA",
     acceptableUse: "Acceptable Use",
+  },
+  cookieBanner: {
+    regionLabel: "Cookie preferences",
+    title: "Your cookie choices",
+    description:
+      "Essential cookies keep Pictobook working, and our cookieless analytics stay privacy-friendly. Optional marketing cookies (Meta) help us measure ads and are only loaded if you accept.",
+    policyLink: "Cookie Policy",
+    accept: "Accept",
+    decline: "Decline",
+    close: "Close",
+    statusGranted: "Current choice: optional marketing cookies enabled.",
+    statusDenied: "Current choice: optional marketing cookies declined.",
   },
   notFound: {
     seoTitle: "Page Not Found",

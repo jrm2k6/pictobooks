@@ -69,6 +69,9 @@ GitHub Actions secrets for production builds):
 
 - `VITE_POSTHOG_KEY` — PostHog project token (required to enable tracking)
 - `VITE_POSTHOG_HOST` — optional ingest host (defaults to `https://us.i.posthog.com`)
+- `VITE_META_PIXEL_ID` — optional public Meta Pixel ID (strictly gated on explicit marketing cookie consent via `pictobook_consent`; never loaded before opt-in)
 
 Session recording and autocapture are disabled so children's names, dedication
-notes, and photo filenames are never captured.
+notes, and photo filenames are never captured. Meta Pixel only sends standard
+commerce events (`PageView`, `InitiateCheckout`, `Purchase` with deterministic
+`eventID`) when marketing consent is granted.

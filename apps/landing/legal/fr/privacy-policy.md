@@ -1,6 +1,6 @@
 # Politique de confidentialité
 
-**Dernière mise à jour : 13 décembre 2026**
+**Dernière mise à jour : 14 décembre 2026**
 
 ## 1. Introduction
 
@@ -73,6 +73,7 @@ Si vous résidez dans l'Espace économique européen (EEE), au Royaume-Uni ou en
 - **Exécution d'un contrat (art. 6(1)(b)) :** stockage de vos photos importées, génération de vos pages de coloriage et livraison de votre livre de coloriage PDF imprimable.
 - **Obligation légale (art. 6(1)(c)) :** conservation des justificatifs de commande, de TVA et de comptabilité imposés par la loi (gérés via Stripe en qualité de Merchant of Record).
 - **Intérêt légitime (art. 6(1)(f)) :** protection du Service contre la fraude et les abus, résolution des incidents techniques et mesure d'audience agrégée sans cookies, uniquement en mémoire.
+- **Consentement (art. 6(1)(a)) :** mesure de la performance publicitaire via des cookies marketing optionnels (**Meta Pixel** et **API Conversions de Meta** côté serveur), chargés uniquement si vous y consentez explicitement et révocables à tout moment via **Gérer les cookies**.
 
 ---
 
@@ -87,6 +88,7 @@ Nous ne partageons des informations qu'avec des prestataires d'infrastructure de
 - **Google Gemini API** — transformation automatisée des photos en pages de coloriage
 - **Stripe** — paiement sécurisé, traitement des transactions et services de Merchant of Record (y compris le calcul de la TVA/taxes de vente internationales, la facturation et la conformité)
 - **PostHog** — mesure d'audience produit sans cookies et uniquement en mémoire (aucun enregistrement de session, aucun cookie analytique, aucune photo ni aucun prénom d'enfant transmis)
+- **Meta Platforms (optionnel, uniquement avec votre consentement explicite)** — mesure publicitaire via le Meta Pixel et l'API Conversions pour des événements commerciaux standard (pages vues, débuts de paiement et achats, y compris une adresse e-mail hachée en SHA-256 pour la déduplication et le rapprochement des achats lorsque vous y avez consenti), jamais chargé sans votre accord explicite et ne recevant jamais vos photos de famille, les prénoms de vos enfants ni les titres de vos livres
 - **Prestataires d'e-mail et de support** — envoi d'e-mails transactionnels et réponses du service client
 
 Ces prestataires ne reçoivent que le strict minimum d'informations nécessaires à l'exécution de leur mission spécifique.
@@ -131,7 +133,7 @@ Si vous pensez qu'un enfant de moins de 13 ans nous a transmis des informations 
 
 ## 11. Transferts internationaux de données
 
-Vos informations peuvent être traitées ou stockées aux États-Unis ou dans d'autres pays où opèrent nos prestataires d'infrastructure (Cloudflare, Clerk, Google, Stripe et PostHog). Lorsque des données personnelles sont transférées en dehors de l'EEE, du Royaume-Uni ou de la Suisse, nous nous appuyons sur des garanties appropriées telles que les Clauses Contractuelles Types (CCT) de la Commission européenne et, le cas échéant, le cadre de protection des données UE–États-Unis (Data Privacy Framework).
+Vos informations peuvent être traitées ou stockées aux États-Unis ou dans d'autres pays où opèrent nos prestataires d'infrastructure (Cloudflare, Clerk, Google, Stripe, PostHog et — uniquement si vous acceptez explicitement les cookies marketing — Meta Platforms). Lorsque des données personnelles sont transférées en dehors de l'EEE, du Royaume-Uni ou de la Suisse, nous nous appuyons sur des garanties appropriées telles que les Clauses Contractuelles Types (CCT) de la Commission européenne et, le cas échéant, le cadre de protection des données UE–États-Unis (Data Privacy Framework).
 
 ---
 

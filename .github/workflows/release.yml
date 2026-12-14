@@ -81,6 +81,7 @@ jobs:
           VITE_API_BASE_URL: https://pictobook-pipeline-production.jeremy-dagorn.workers.dev
           VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
           VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
+          VITE_META_PIXEL_ID: ${{ secrets.VITE_META_PIXEL_ID }}
         run: |
           pnpm --filter web build
           if grep -Rq "127\.0\.0\.1:8787" apps/web/dist/assets; then

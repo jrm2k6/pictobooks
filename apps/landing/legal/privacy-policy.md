@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: December 13, 2026**
+**Last updated: December 14, 2026**
 
 ## 1. Introduction
 
@@ -73,6 +73,7 @@ If you are located in the European Economic Area (EEA), the United Kingdom, or S
 - **Performance of a contract (Art. 6(1)(b)):** Storing your uploaded photos, generating your coloring pages, and delivering your printable PDF coloring book.
 - **Legal obligation (Art. 6(1)(c)):** Retaining order, tax, and accounting records required by law (handled via Stripe as Merchant of Record).
 - **Legitimate interests (Art. 6(1)(f)):** Protecting the Service against fraud and abuse, troubleshooting errors, and measuring aggregate usage through cookieless, memory-only analytics.
+- **Consent (Art. 6(1)(a)):** Measuring advertising performance via optional marketing cookies (**Meta Pixel** and optional server-side **Meta Conversions API**), strictly loaded only when you opt in and withdrawable at any time via **Cookie Settings**.
 
 ---
 
@@ -87,6 +88,7 @@ We share information only with trusted infrastructure providers strictly necessa
 - **Google Gemini API** — automated image-to-coloring-page generation
 - **Stripe** — secure checkout, payment processing, and Merchant of Record services (including global VAT/sales tax calculation, invoicing, and compliance)
 - **PostHog** — cookieless, memory-only product analytics (no session recordings, no analytics cookies, and no photo or child-name data)
+- **Meta Platforms (optional, opt-in consent only)** — advertising measurement via Meta Pixel and optional Conversions API for standard commerce events (page views, checkout starts, and purchases, including a SHA-256 hashed email address for purchase deduplication/matching when you have opted in), never loaded without your explicit consent and never receiving family photos, child names, or book titles
 - **Email and support providers** — transactional emails and customer support responses
 
 These providers receive only the minimum information required to perform their specific function.
@@ -131,7 +133,7 @@ If you believe a child under 13 has provided personal information directly to us
 
 ## 11. International Data Transfers
 
-Your information may be processed or stored in the United States or other jurisdictions where our infrastructure providers (Cloudflare, Clerk, Google, Stripe, and PostHog) operate. When personal data is transferred outside the EEA, UK, or Switzerland, we rely on appropriate safeguards such as the European Commission's Standard Contractual Clauses (SCCs) and, where applicable, the EU–US Data Privacy Framework.
+Your information may be processed or stored in the United States or other jurisdictions where our infrastructure providers (Cloudflare, Clerk, Google, Stripe, PostHog, and — only when you explicitly opt in to marketing cookies — Meta Platforms) operate. When personal data is transferred outside the EEA, UK, or Switzerland, we rely on appropriate safeguards such as the European Commission's Standard Contractual Clauses (SCCs) and, where applicable, the EU–US Data Privacy Framework.
 
 ---
 

@@ -2,6 +2,7 @@ export const fr = {
   common: {
     brandName: "Pictobook",
     needHelp: "Besoin d’aide ?",
+    cookieSettings: "Gérer les cookies",
     myBooks: "Mes livres",
     userBooks: "Livres de {{name}}",
     signOut: "Se déconnecter",
@@ -12,6 +13,19 @@ export const fr = {
     photoCount_other: "{{count}} photos",
     dismiss: "Fermer le message",
     somethingWentWrong: "Une erreur est survenue. Veuillez réessayer.",
+  },
+
+  cookieBanner: {
+    regionLabel: "Préférences de cookies",
+    title: "Vos choix en matière de cookies",
+    description:
+      "Les cookies essentiels assurent le fonctionnement de Pictobook et notre mesure d'audience reste sans cookies. Les cookies marketing optionnels (Meta) servent à mesurer nos publicités et ne sont chargés qu'avec votre accord.",
+    policyLink: "Politique de cookies",
+    accept: "Accepter",
+    decline: "Refuser",
+    close: "Fermer",
+    statusGranted: "Choix actuel : cookies marketing optionnels acceptés.",
+    statusDenied: "Choix actuel : cookies marketing optionnels refusés.",
   },
 
   languageSwitcher: {

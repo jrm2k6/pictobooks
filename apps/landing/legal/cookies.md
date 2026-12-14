@@ -1,12 +1,12 @@
 # Cookie Policy
 
-**Last updated: December 13, 2026**
+**Last updated: December 14, 2026**
 
 ## 1. Introduction
 
-This Cookie Policy explains how **Pictobook** ("Pictobook", "we", "our", or "us") uses cookies and similar technologies when you visit our website or use our services.
+This Cookie Policy explains how **Pictobook** ("Pictobook", "we", "our", or "us") uses cookies and similar technologies when you visit `pictobook.app`, `studio.pictobook.app`, or use our services.
 
-By continuing to use the Service, you agree to the use of cookies as described in this policy.
+Essential cookies are required for the Service to function. Optional marketing cookies are **only placed after you give explicit opt-in consent** through our cookie banner or Cookie Settings.
 
 ---
 
@@ -48,6 +48,7 @@ Examples include:
 - authentication cookies
 - session management
 - security-related cookies
+- cookie consent preference (`pictobook_consent`, stored for up to 6 months to remember your accept/decline choice across `pictobook.app` and `studio.pictobook.app`)
 
 Without these cookies, the website may not function properly.
 
@@ -65,8 +66,19 @@ Functional cookies remember preferences and settings that enhance your experienc
 
 Examples include:
 
-- language preferences
+- language preferences (`pictobook_locale`)
 - interface settings
+
+---
+
+### Marketing Cookies (Optional — Opt-In Only)
+
+If — and only if — you explicitly click **Accept** in our cookie banner or enable marketing cookies via **Cookie Settings**, Pictobook loads the **Meta Pixel** (provided by Meta Platforms) to measure the effectiveness of our advertising campaigns (for example, page visits, checkout starts, and completed purchases).
+
+- **Cookies set only after consent:** `_fbp` and `_fbc` (used by Meta to attribute ad clicks and measure conversions, typically retained for up to 90 days).
+- **No family photo or child data:** Pictobook never sends uploaded photos, child names, dedication notes, or book titles to Meta.
+- **Global Privacy Control (GPC):** If your browser sends a Global Privacy Control signal and you have not explicitly opted in, Pictobook treats marketing cookies as declined by default.
+- **Server-side deduplication:** When you have opted in to marketing cookies, Pictobook may also send a matching server-side purchase confirmation (including a SHA-256 hashed email address and a shared order event ID) to Meta Conversions API for purchase matching and to prevent double-counting.
 
 ---
 
@@ -78,13 +90,19 @@ Some essential cookies may be set by third-party infrastructure providers requir
 - **Stripe** (secure checkout, fraud prevention, and payment processing)
 - **Cloudflare** (security and hosting)
 
+If you opt in to optional marketing cookies, cookies may also be set by:
+
+- **Meta Platforms** (Meta Pixel advertising measurement, opt-in only)
+
 These third parties may collect information according to their own privacy policies.
 
 ---
 
-## 6. Managing Cookies
+## 6. Managing or Withdrawing Cookie Consent
 
-Most web browsers allow you to control cookies through browser settings.
+You can change or withdraw your consent for optional marketing cookies at any time by clicking **"Cookie Settings"** in the footer of `pictobook.app` or `studio.pictobook.app`. Declining or withdrawing consent immediately stops marketing tracking and clears Pictobook's Meta cookies (`_fbp` and `_fbc`).
+
+Most web browsers also allow you to control cookies through browser settings.
 
 You can typically:
 

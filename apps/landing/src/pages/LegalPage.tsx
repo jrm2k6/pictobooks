@@ -2,6 +2,7 @@ import { getLocaleFromPath, localizePath } from "@pictobook/shared/i18n";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import { Link, useLocation } from "wouter";
+import { openCookieSettings } from "@/components/CookieConsentBanner";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Seo from "@/components/Seo";
 import { getStudioUrl } from "@/i18n";
@@ -229,6 +230,19 @@ export default function LegalPage({
             >
               {tCommon("footer.refunds")}
             </Link>
+            <Link
+              href={localizePath("/legal/cookies", locale)}
+              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+            >
+              {tCommon("footer.cookies")}
+            </Link>
+            <button
+              type="button"
+              onClick={openCookieSettings}
+              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+            >
+              {tCommon("footer.cookieSettings")}
+            </button>
           </div>
         </div>
       </footer>
