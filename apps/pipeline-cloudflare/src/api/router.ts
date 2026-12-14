@@ -399,6 +399,8 @@ const route = async (
       mode?: string;
       successUrl?: string;
       cancelUrl?: string;
+      currency?: unknown;
+      locale?: unknown;
     }>(request);
     const key =
       request.headers.get("idempotency-key") ??
@@ -408,6 +410,8 @@ const route = async (
       mode: body.mode,
       successUrl: body.successUrl,
       cancelUrl: body.cancelUrl,
+      currency: body.currency,
+      locale: body.locale,
     });
   }
 

@@ -6,6 +6,10 @@ import {
   SignUp,
   useAuth,
 } from "@clerk/react";
+import { frFR } from "@clerk/localizations";
+import { useTranslation } from "react-i18next";
+import "./i18n/index.js";
+import { getActiveLocale } from "./i18n/index.js";
 import "./tokens.css";
 import { BooksPage } from "./books-page.jsx";
 import { BookDetailsPage } from "./pages/book-details-page.jsx";
@@ -48,14 +52,15 @@ if (!PUBLISHABLE_KEY) {
 }
 
 function RootLayout() {
+  const { t, i18n } = useTranslation();
   const matches = useMatches();
   const location = useLocation();
   const { isLoaded, isSignedIn, userId } = useAuth();
   const wasSignedInRef = useRef(false);
 
   useEffect(() => {
-    document.title = resolveTitleFromMatches(matches);
-  }, [matches]);
+    document.title = resolveTitleFromMatches(matches, t);
+  }, [matches, i18n.language, t]);
 
   useEffect(() => {
     const url = new URL(location.href, window.location.origin).toString();
@@ -95,18 +100,16 @@ const indexRoute = createRoute({
   },
 });
 
-const signInLayout = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/sign-in",
-  staticData: { title: "Sign in" },
-  component: () => (
+function SignInPage() {
+  const { t } = useTranslation();
+  return (
     <AuthLayout
-      kicker="Welcome back"
-      heading="Your books are waiting."
-      intro="Sign in to pick up where your family left off."
-      toggleText="Don't have an account?"
+      kicker={t("auth.signIn.kicker")}
+      heading={t("auth.signIn.heading")}
+      intro={t("auth.signIn.intro")}
+      toggleText={t("auth.signIn.toggleText")}
       toggleHref="/sign-up"
-      toggleLinkText="Sign up"
+      toggleLinkText={t("auth.signIn.toggleLinkText")}
     >
       <SignIn
         routing="path"
@@ -116,7 +119,36 @@ const signInLayout = createRoute({
         appearance={clerkAppearance}
       />
     </AuthLayout>
-  ),
+  );
+}
+
+function SignUpPage() {
+  const { t } = useTranslation();
+  return (
+    <AuthLayout
+      kicker={t("auth.signUp.kicker")}
+      heading={t("auth.signUp.heading")}
+      intro={t("auth.signUp.intro")}
+      toggleText={t("auth.signUp.toggleText")}
+      toggleHref="/sign-in"
+      toggleLinkText={t("auth.signUp.toggleLinkText")}
+    >
+      <SignUp
+        routing="path"
+        path="/sign-up"
+        signInUrl="/sign-in"
+        fallbackRedirectUrl="/books"
+        appearance={clerkAppearance}
+      />
+    </AuthLayout>
+  );
+}
+
+const signInLayout = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/sign-in",
+  staticData: { titleKey: "pageTitles.signIn", title: "Sign in" },
+  component: SignInPage,
 });
 
 const signInSubRoute = createRoute({
@@ -127,25 +159,8 @@ const signInSubRoute = createRoute({
 const signUpLayout = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sign-up",
-  staticData: { title: "Sign up" },
-  component: () => (
-    <AuthLayout
-      kicker="Get started"
-      heading="Make memories colorful."
-      intro="Create your Pictobook account — it only takes a moment."
-      toggleText="Already have an account?"
-      toggleHref="/sign-in"
-      toggleLinkText="Sign in"
-    >
-      <SignUp
-        routing="path"
-        path="/sign-up"
-        signInUrl="/sign-in"
-        fallbackRedirectUrl="/books"
-        appearance={clerkAppearance}
-      />
-    </AuthLayout>
-  ),
+  staticData: { titleKey: "pageTitles.signUp", title: "Sign up" },
+  component: SignUpPage,
 });
 
 const signUpSubRoute = createRoute({
@@ -162,7 +177,7 @@ const authedLayout = createRoute({
 const booksRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books",
-  staticData: { title: "Your bookshelf" },
+  staticData: { titleKey: "pageTitles.books", title: "Your bookshelf" },
   component: BooksPage,
 });
 
@@ -180,49 +195,52 @@ const booksNewRoute = createRoute({
 const bookDetailsRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/details",
-  staticData: { title: "Book details" },
+  staticData: { titleKey: "pageTitles.bookDetails", title: "Book details" },
   component: BookDetailsPage,
 });
 
 const bookPhotosRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/photos",
-  staticData: { title: "Choose photos" },
+  staticData: { titleKey: "pageTitles.photoSelection", title: "Choose photos" },
   component: PhotoSelectionPage,
 });
 
 const bookOrderRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/order",
-  staticData: { title: "Order pages" },
+  staticData: { titleKey: "pageTitles.orderPages", title: "Order pages" },
   component: OrderPagesPage,
 });
 
 const bookCreatingRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/creating",
-  staticData: { title: "Creating your book" },
+  staticData: {
+    titleKey: "pageTitles.processing",
+    title: "Creating your book",
+  },
   component: ProcessingPage,
 });
 
 const pageReviewRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/pages",
-  staticData: { title: "Review pages" },
+  staticData: { titleKey: "pageTitles.pageReview", title: "Review pages" },
   component: PageReviewPage,
 });
 
 const bookPreviewRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/new/preview",
-  staticData: { title: "Book preview" },
+  staticData: { titleKey: "pageTitles.bookPreview", title: "Book preview" },
   component: BookPreviewPage,
 });
 
 const bookResumeRoute = createRoute({
   getParentRoute: () => authedLayout,
   path: "/books/$bookId",
-  staticData: { title: "Opening book" },
+  staticData: { titleKey: "pageTitles.bookResume", title: "Opening book" },
   component: BookResumePage,
 });
 
@@ -273,18 +291,26 @@ const queryClient = new QueryClient({
 
 initAnalytics();
 
-createRoot(document.getElementById("root")).render(
-  <ClerkProvider
-    publishableKey={PUBLISHABLE_KEY}
-    routerPush={clerkRouterPush}
-    routerReplace={clerkRouterReplace}
-    signInUrl="/sign-in"
-    signUpUrl="/sign-up"
-    afterSignInUrl="/books"
-    afterSignUpUrl="/books"
-  >
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </ClerkProvider>
-);
+function AppRoot() {
+  useTranslation();
+  const locale = getActiveLocale();
+
+  return (
+    <ClerkProvider
+      publishableKey={PUBLISHABLE_KEY}
+      localization={locale === "fr" ? frFR : undefined}
+      routerPush={clerkRouterPush}
+      routerReplace={clerkRouterReplace}
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      afterSignInUrl="/books"
+      afterSignUpUrl="/books"
+    >
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ClerkProvider>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<AppRoot />);

@@ -7,6 +7,16 @@ import {
 
 export const DEFAULT_COVER_TITLE = "My Coloring Book";
 
+/**
+ * Returns the localized default cover title when `t` is provided.
+ * @param {(key: string) => string} [t]
+ */
+export function getDefaultCoverTitle(t) {
+  return typeof t === "function"
+    ? t("bookPreview.defaultCoverTitle")
+    : DEFAULT_COVER_TITLE;
+}
+
 export const BOOK_TEXT_LIMITS = {
   title: 80,
   childName: 40,

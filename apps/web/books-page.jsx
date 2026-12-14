@@ -1,6 +1,7 @@
 import React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { AppShell } from "./app-shell.jsx";
 import { useApiClient, UnauthorizedError } from "./api-client.js";
 import { useBooks } from "./hooks/use-books.js";
@@ -11,6 +12,8 @@ import {
   formatBookLimitNote,
   hasReachedBookLimit,
 } from "./alpha-limits.js";
+import { BASE_PRICE_CENTS, formatBookPrice } from "./pricing.js";
+import { getActiveLocale } from "./i18n/index.js";
 import { captureEvent } from "./analytics.js";
 import styles from "./books-page.module.css";
 
@@ -32,7 +35,10 @@ function BooksSkeleton() {
 }
 
 /* ── Empty state ──────────────────────────────────────────────────────── */
-function EmptyState() {
+function EmptyState({ basePriceCents = BASE_PRICE_CENTS }) {
+  const { t } = useTranslation();
+  const locale = getActiveLocale();
+
   return (
     <div className={styles.emptyState}>
       <div className={styles.emptyArt}>
@@ -60,23 +66,20 @@ function EmptyState() {
       </div>
 
       <div className={styles.emptyCopy}>
-        <span className={styles.emptyEyebrow}>
-          A book made from your moments
-        </span>
-        <h1 className={styles.emptyHeading}>
-          Your family stories belong on the page.
-        </h1>
+        <span className={styles.emptyEyebrow}>{t("books.empty.eyebrow")}</span>
+        <h1 className={styles.emptyHeading}>{t("books.empty.heading")}</h1>
         <p className={styles.emptyBody}>
-          Choose 5–30 photos. We&apos;ll generate your first 5 pages free to
-          preview — then unlock your printable coloring book from $4.99.
+          {t("books.empty.body", {
+            price: formatBookPrice(basePriceCents, locale),
+          })}
         </p>
         <ul className={styles.checkList}>
-          <li>A page inspired by every photo</li>
-          <li>Made for ages 3–12</li>
-          <li>Preview before you order</li>
+          <li>{t("books.empty.check1")}</li>
+          <li>{t("books.empty.check2")}</li>
+          <li>{t("books.empty.check3")}</li>
         </ul>
         <Link to="/books/new" className={styles.ctaBtn}>
-          Start a book →
+          {t("books.empty.cta")}
         </Link>
       </div>
     </div>
@@ -84,17 +87,14 @@ function EmptyState() {
 }
 
 /* ── Book card ────────────────────────────────────────────────────────── */
-function formatRunProgress(latestRun) {
+function formatRunProgress(latestRun, t) {
   if (!latestRun) return null;
   const total = latestRun.includedPageCount ?? latestRun.totalPageCount;
   if (total == null) return null;
 
-  const pageWord = total === 1 ? "page" : "pages";
-
   if (latestRun.status === "created") {
     if (total === 0) return null;
-    const photoWord = total === 1 ? "photo" : "photos";
-    return `${total} ${photoWord} selected`;
+    return t("books.card.photosSelected", { count: total });
   }
 
   if (
@@ -103,25 +103,33 @@ function formatRunProgress(latestRun) {
   ) {
     const approved = latestRun.humanApprovedPageCount ?? 0;
     if (latestRun.reviewComplete || approved > 0) {
-      return `${approved} of ${total} ${pageWord} approved`;
+      return t("books.card.pagesApproved", { approved, count: total });
     }
-    return `${latestRun.readyPageCount ?? 0} of ${total} ${pageWord} ready to review`;
+    return t("books.card.pagesReadyToReview", {
+      ready: latestRun.readyPageCount ?? 0,
+      count: total,
+    });
   }
 
-  return `${latestRun.readyPageCount ?? 0} of ${total} ${pageWord} ready`;
+  return t("books.card.pagesReady", {
+    ready: latestRun.readyPageCount ?? 0,
+    count: total,
+  });
 }
 
 function BookCard({ book }) {
+  const { t } = useTranslation();
   const api = useApiClient();
   const navigate = useNavigate();
   const dest = resolveBookDestination(book, {
     hasSavedOrder: hasSavedOrderPhotos(book.latestRun?.runId),
+    t,
   });
   const isProcessing =
     dest.isProcessing === true || book.latestRun?.status === "running";
   const isReadyToDownload = dest.canDownloadPdf === true;
-  const isPreviewReady = dest.statusLabel === "Preview ready";
-  const progressCopy = formatRunProgress(book.latestRun);
+  const isPreviewReady = dest.to === "/books/new/preview" && !isReadyToDownload;
+  const progressCopy = formatRunProgress(book.latestRun, t);
 
   const downloadPdf = useMutation({
     mutationFn: async () => {
@@ -158,7 +166,12 @@ function BookCard({ book }) {
   const detailItems = [];
   if (book.childName) {
     detailItems.push(
-      `Created for ${book.childName}${book.childAge ? ` · Age ${book.childAge}` : ""}`
+      book.childAge
+        ? t("books.card.createdForWithAge", {
+            name: book.childName,
+            age: book.childAge,
+          })
+        : t("books.card.createdFor", { name: book.childName })
     );
   }
   if (progressCopy) {
@@ -199,7 +212,9 @@ function BookCard({ book }) {
       <div className={styles.bookCardBody}>
         <h2 className={styles.bookCardTitle}>
           {book.title ??
-            (book.childName ? `${book.childName}'s book` : "Untitled book")}
+            (book.childName
+              ? t("books.card.childBookTitle", { name: book.childName })
+              : t("books.card.untitledBook"))}
         </h2>
         <div className={styles.bookCardMetaRow}>
           <span className={`${styles.statusInline} ${statusVariantClass}`}>
@@ -221,7 +236,7 @@ function BookCard({ book }) {
         {downloadPdf.isError &&
           !(downloadPdf.error instanceof UnauthorizedError) && (
             <p className={styles.downloadError} role="alert">
-              Couldn&apos;t download PDF. Try again or open the book.
+              {t("books.card.downloadError")}
             </p>
           )}
       </div>
@@ -234,7 +249,9 @@ function BookCard({ book }) {
             disabled={downloadPdf.isPending}
             onClick={() => downloadPdf.mutate()}
           >
-            {downloadPdf.isPending ? "Preparing…" : "Download PDF"}
+            {downloadPdf.isPending
+              ? t("books.card.preparingPdf")
+              : t("books.card.downloadPdf")}
           </button>
         )}
         <Link to={dest.to} search={dest.search} className={styles.openBtn}>
@@ -247,22 +264,22 @@ function BookCard({ book }) {
 
 /* ── Books list ───────────────────────────────────────────────────────── */
 function BookList({ books, bookLimitReached, maxBooksPerUser }) {
+  const { t } = useTranslation();
+
   return (
     <>
       <header className={styles.listHeader}>
         <div>
-          <h1 className={styles.listHeading}>Your bookshelf</h1>
-          <p className={styles.listSub}>
-            Pick up where you left off, or turn new photos into a book.
-          </p>
+          <h1 className={styles.listHeading}>{t("books.heading")}</h1>
+          <p className={styles.listSub}>{t("books.sub")}</p>
         </div>
         {bookLimitReached ? (
           <span className={styles.limitNote}>
-            {formatBookLimitNote(maxBooksPerUser)}
+            {formatBookLimitNote(maxBooksPerUser, t)}
           </span>
         ) : (
           <Link to="/books/new" className={styles.ctaBtn}>
-            Create a book →
+            {t("books.createCta")}
           </Link>
         )}
       </header>
@@ -277,10 +294,7 @@ function BookList({ books, bookLimitReached, maxBooksPerUser }) {
         <span className={styles.infoIcon} aria-hidden="true">
           i
         </span>
-        <span>
-          Photos stay private to your books. You choose which pages to keep
-          before ordering.
-        </span>
+        <span>{t("books.infoCallout")}</span>
       </div>
     </>
   );
@@ -288,8 +302,9 @@ function BookList({ books, bookLimitReached, maxBooksPerUser }) {
 
 /* ── BooksPage ────────────────────────────────────────────────────────── */
 export function BooksPage() {
+  const { t } = useTranslation();
   const { data: books, isLoading, isError, error } = useBooks();
-  const { maxBooksPerUser } = usePipelineConfig();
+  const { maxBooksPerUser, basePriceCents } = usePipelineConfig();
   const bookLimitReached = hasReachedBookLimit(books, maxBooksPerUser);
   const isAlphaGated = error?.code === "alpha_access_required";
 
@@ -299,11 +314,9 @@ export function BooksPage() {
 
       {isError && isAlphaGated && (
         <div className={styles.alphaNotice} role="status">
-          <span className={styles.emptyEyebrow}>Invite-only alpha</span>
-          <h1 className={styles.alphaHeading}>
-            Pictobook is currently invite-only.
-          </h1>
-          <p className={styles.alphaBody}>{formatApiError(error)}</p>
+          <span className={styles.emptyEyebrow}>{t("books.alphaEyebrow")}</span>
+          <h1 className={styles.alphaHeading}>{t("books.alphaHeading")}</h1>
+          <p className={styles.alphaBody}>{formatApiError(error, { t })}</p>
         </div>
       )}
 
@@ -311,13 +324,16 @@ export function BooksPage() {
         <div className={styles.errorState} role="alert">
           <p className={styles.errorMsg}>
             {formatApiError(error, {
-              fallback: "Could not load your books. Please try refreshing.",
+              fallback: t("books.loadError"),
+              t,
             })}
           </p>
         </div>
       )}
 
-      {!isLoading && !isError && books?.length === 0 && <EmptyState />}
+      {!isLoading && !isError && books?.length === 0 && (
+        <EmptyState basePriceCents={basePriceCents} />
+      )}
 
       {!isLoading && !isError && books?.length > 0 && (
         <BookList

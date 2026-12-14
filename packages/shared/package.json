@@ -3,9 +3,13 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test src/*.test.ts"
+  },
   "exports": {
     "./const": "./src/const.ts",
     "./covers": "./src/covers.ts",
+    "./i18n": "./src/i18n.ts",
     "./waitlist": "./src/waitlist.ts"
   }
 }

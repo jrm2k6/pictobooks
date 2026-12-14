@@ -257,12 +257,30 @@ export function useApiClient() {
         { pdf: true }
       ),
 
-    /** POST /v1/books/:bookId/checkout → { orderId, checkoutUrl, mode, paidPageCount, totalCents, currency } */
-    createCheckoutSession: (bookId, data) =>
-      request("POST", `/v1/books/${encodeURIComponent(bookId)}/checkout`, {
-        body: data,
-        withIdempotency: true,
-      }),
+    /**
+     * POST /v1/books/:bookId/checkout → { orderId, checkoutUrl, mode, paidPageCount, totalCents, currency }
+     *
+     * @param {string} bookId
+     * @param {object} [data]
+     * @param {{ currency?: "usd" | "eur", locale?: "en" | "fr" }} [options]
+     */
+    createCheckoutSession: (bookId, data = {}, options) => {
+      const payload = {
+        ...data,
+        ...(options?.currency !== undefined
+          ? { currency: options.currency }
+          : {}),
+        ...(options?.locale !== undefined ? { locale: options.locale } : {}),
+      };
+      return request(
+        "POST",
+        `/v1/books/${encodeURIComponent(bookId)}/checkout`,
+        {
+          body: payload,
+          withIdempotency: true,
+        }
+      );
+    },
 
     /** GET /v1/books/:bookId/orders → { orders: BookOrderSummary[] } */
     listBookOrders: bookId =>

@@ -1,14 +1,16 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useCreateBook } from "../hooks/use-create-book.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { formatApiError } from "../alpha-limits.js";
-import { formatUsd } from "../pricing.js";
+import { formatBookPrice } from "../pricing.js";
 import {
   DEFAULT_STYLE_PACK_VERSION,
-  STYLE_PACK_OPTIONS,
+  getStylePackOptions,
 } from "../style-packs.js";
+import { getActiveLocale } from "../i18n/index.js";
 import { captureEvent } from "../analytics.js";
 import styles from "./book-details-page.module.css";
 
@@ -18,6 +20,9 @@ import styles from "./book-details-page.module.css";
  * and navigates to /books/new/photos?bookId=<id>.
  */
 export function BookDetailsPage() {
+  const { t } = useTranslation();
+  const locale = getActiveLocale();
+  const stylePackOptions = getStylePackOptions(t);
   const navigate = useNavigate();
   const { mutateAsync: createBook, isPending, error } = useCreateBook();
   const {
@@ -63,20 +68,15 @@ export function BookDetailsPage() {
   return (
     <WizardShell step={1}>
       <header className={styles.header}>
-        <span className={styles.eyebrow}>
-          First, tell us who this book is for
-        </span>
-        <h1 className={styles.heading}>Give this book a name.</h1>
-        <p className={styles.lead}>
-          We'll use these details to personalise the cover and choose the right
-          level of detail. You can change them later.
-        </p>
+        <span className={styles.eyebrow}>{t("bookDetails.eyebrow")}</span>
+        <h1 className={styles.heading}>{t("bookDetails.heading")}</h1>
+        <p className={styles.lead}>{t("bookDetails.lead")}</p>
       </header>
 
       <form onSubmit={handleSubmit} className={styles.form}>
         <div className={styles.field}>
           <label htmlFor="child-name" className={styles.label}>
-            Child's first name
+            {t("bookDetails.childNameLabel")}
           </label>
           <input
             id="child-name"
@@ -85,16 +85,14 @@ export function BookDetailsPage() {
             className={styles.input}
             value={form.childName}
             onChange={e => update({ childName: e.target.value })}
-            placeholder="e.g. Lily"
+            placeholder={t("bookDetails.childNamePlaceholder")}
           />
-          <span className={styles.hint}>
-            This appears on the cover if you want it to.
-          </span>
+          <span className={styles.hint}>{t("bookDetails.childNameHint")}</span>
         </div>
 
         <div className={styles.field}>
           <label htmlFor="book-title" className={styles.label}>
-            Book title
+            {t("bookDetails.bookTitleLabel")}
           </label>
           <input
             id="book-title"
@@ -102,19 +100,17 @@ export function BookDetailsPage() {
             className={styles.input}
             value={form.title}
             onChange={e => update({ title: e.target.value })}
-            placeholder="e.g. Our summer with Lily"
+            placeholder={t("bookDetails.bookTitlePlaceholder")}
           />
-          <span className={styles.hint}>
-            You can edit the title before ordering.
-          </span>
+          <span className={styles.hint}>{t("bookDetails.bookTitleHint")}</span>
         </div>
 
         <fieldset className={styles.styleFieldset}>
           <legend className={`${styles.label} ${styles.styleLegend}`}>
-            Coloring style
+            {t("bookDetails.styleLegend")}
           </legend>
           <div className={styles.styleGrid}>
-            {STYLE_PACK_OPTIONS.map(option => {
+            {stylePackOptions.map(option => {
               const selected = form.stylePackVersion === option.version;
               return (
                 <label
@@ -150,12 +146,12 @@ export function BookDetailsPage() {
 
         {error && (
           <p className={styles.errorMsg} role="alert">
-            {formatApiError(error)}
+            {formatApiError(error, { t })}
             {error.code === "book_limit_reached" && (
               <>
                 {" "}
                 <Link to="/books" className={styles.errorLink}>
-                  Go to My Books →
+                  {t("bookDetails.goToMyBooks")}
                 </Link>
               </>
             )}
@@ -164,13 +160,16 @@ export function BookDetailsPage() {
 
         <div className={styles.footer}>
           <span className={styles.footerNote}>
-            Choose {minPhotos}–{maxPhotos} photos. We&apos;ll generate your
-            first {previewPageCount} pages free to preview — then unlock from{" "}
-            {formatUsd(basePriceCents)} (+ {formatUsd(extraPageCents)}/extra
-            page).
+            {t("bookDetails.footerNote", {
+              min: minPhotos,
+              max: maxPhotos,
+              preview: previewPageCount,
+              basePrice: formatBookPrice(basePriceCents, locale),
+              extraPrice: formatBookPrice(extraPageCents, locale),
+            })}
           </span>
           <button type="submit" className={styles.ctaBtn} disabled={isPending}>
-            {isPending ? "Creating…" : "Choose photos →"}
+            {isPending ? t("bookDetails.creating") : t("bookDetails.submitCta")}
           </button>
         </div>
       </form>

@@ -1,12 +1,20 @@
-import content from "../../../legal/refunds.md?raw";
+import { getLocaleFromPath } from "@pictobook/shared/i18n";
+import { useTranslation } from "react-i18next";
+import { useLocation } from "wouter";
+import contentEn from "../../../legal/refunds.md?raw";
+import contentFr from "../../../legal/fr/refunds.md?raw";
 import LegalPage from "../LegalPage";
 
 export default function Refunds() {
+  const [location] = useLocation();
+  const locale = getLocaleFromPath(location);
+  const { t } = useTranslation("legal");
+
   return (
     <LegalPage
-      content={content}
-      title="Refund Policy"
-      description="Read the Pictobook refund policy for printable PDF coloring books, including our parent-friendly 14-day support and refund guarantee."
+      content={locale === "fr" ? contentFr : contentEn}
+      title={t("refunds.title")}
+      description={t("refunds.description")}
       path="/legal/refunds"
     />
   );

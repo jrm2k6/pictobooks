@@ -1,5 +1,8 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import { getActiveLocale, marketingUrl } from "./i18n/index.js";
+import { LanguageSwitcher } from "./language-switcher.jsx";
 import "./login.css";
 import "./clerk-overrides.css";
 import "./tokens.css";
@@ -51,12 +54,15 @@ export const clerkAppearance = {
 };
 
 function StoryPanel() {
+  const { t } = useTranslation();
+  const locale = getActiveLocale();
+
   return (
     <section className="login-story" aria-labelledby="story-title">
       <a
         className="login-brand"
-        href="https://pictobook.app/"
-        aria-label="Pictobook home"
+        href={marketingUrl("/", locale)}
+        aria-label={t("auth.homeAriaLabel")}
       >
         <img src="/images/pictobook-logo.webp" alt="" height="32" />
         <span>Pictobook</span>
@@ -64,15 +70,13 @@ function StoryPanel() {
 
       <div className="story-copy">
         <span className="login-eyebrow">
-          <span aria-hidden="true">✳</span> A little more magic at home
+          <span aria-hidden="true">✳</span> {t("auth.storyEyebrow")}
         </span>
         <h1 id="story-title">
-          Their favorite moments, made <em>colorful.</em>
+          {t("auth.storyHeadingStart")}
+          <em>{t("auth.storyHeadingEmphasis")}</em>
         </h1>
-        <p>
-          Turn the photos you love into a coloring book made just for your
-          child.
-        </p>
+        <p>{t("auth.storyBody")}</p>
       </div>
 
       <div className="book-illustration" aria-hidden="true">
@@ -85,7 +89,7 @@ function StoryPanel() {
               <path d="M30 138c4-35 25-57 51-57s47 22 51 57M47 80c1-24 13-38 34-38s33 14 34 38M64 49c-9-14-4-29 7-34m21 32c14-11 14-25 5-34M55 96c-8-3-14-1-18 5m88-1c-5-5-11-6-18-3M66 124h1m28 0h1" />
               <path d="M73 67c3 2 6 2 9 0m8 0c3 2 6 2 9 0M72 83c8 7 17 7 25 0" />
             </svg>
-            <span className="page-caption">a day to remember</span>
+            <span className="page-caption">{t("auth.pageCaptionLeft")}</span>
           </div>
           <div className="book-page book-page-right">
             <div className="page-doodle">
@@ -97,7 +101,7 @@ function StoryPanel() {
               </svg>
               <span className="doodle-heart">♡</span>
             </div>
-            <span className="page-caption">made just for you</span>
+            <span className="page-caption">{t("auth.pageCaptionRight")}</span>
           </div>
         </div>
         <span className="floating-star star-one" aria-hidden="true">
@@ -114,7 +118,7 @@ function StoryPanel() {
         <span className="footnote-check" aria-hidden="true">
           ✓
         </span>{" "}
-        A keepsake made from your family's own stories
+        {t("auth.storyFootnote")}
       </div>
     </section>
   );
@@ -129,10 +133,16 @@ export function AuthLayout({
   toggleLinkText,
   children,
 }) {
+  const { t } = useTranslation();
+  const locale = getActiveLocale();
+
   return (
     <main className="login-page">
       <StoryPanel />
       <section className="login-panel" aria-labelledby="auth-title">
+        <div className={styles.panelTopBar}>
+          <LanguageSwitcher />
+        </div>
         <div className="login-form-wrap">
           <div className="mobile-brand" aria-hidden="true">
             <img src="/images/pictobook-logo.webp" alt="" height="28" />
@@ -151,12 +161,15 @@ export function AuthLayout({
             </p>
           )}
           <p className={`login-legal ${styles.legal}`}>
-            By continuing, you agree to our{" "}
-            <a href="https://pictobook.app/legal/terms-of-service">Terms</a> and{" "}
-            <a href="https://pictobook.app/legal/privacy-policy">
-              Privacy Policy
+            {t("auth.legalPrefix")}
+            <a href={marketingUrl("/legal/terms-of-service", locale)}>
+              {t("auth.legalTerms")}
             </a>
-            .
+            {t("auth.legalAnd")}
+            <a href={marketingUrl("/legal/privacy-policy", locale)}>
+              {t("auth.legalPrivacy")}
+            </a>
+            {t("auth.legalSuffix")}
           </p>
         </div>
         <footer className="login-footer">

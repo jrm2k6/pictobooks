@@ -32,41 +32,70 @@ const TERMINAL_REASON_MESSAGES = {
  * Returns the badge/treatment metadata for a page card in the review grid,
  * or `null` when the page has a coloring candidate ready for review without
  * a special status overlay.
+ *
+ * @param {object} slot
+ * @param {(key: string) => string} [t]
  */
-export function getPageCardStatus(slot) {
+export function getPageCardStatus(slot, t) {
+  const tr = (key, fallback) => (typeof t === "function" ? t(key) : fallback);
   const page = slot.currentPage;
   if (slot.included === false) {
-    return { label: "Removed", tone: "muted", dimThumbnail: true };
+    return {
+      label: tr("pageReview.card.statusRemoved", "Removed"),
+      tone: "muted",
+      dimThumbnail: true,
+    };
   }
   if (ACTIVE_PAGE_STATES.has(page.state)) {
-    return { label: "Making page…", tone: "pending", dimThumbnail: true };
+    return {
+      label: tr("pageReview.card.statusMaking", "Making page…"),
+      tone: "pending",
+      dimThumbnail: true,
+    };
   }
   if (
     page.state === "intake_needs_review" ||
     page.state === "intake_rejected"
   ) {
-    return { label: "Replace photo", tone: "attention", dimThumbnail: true };
+    return {
+      label: tr("pageReview.card.statusReplacePhoto", "Replace photo"),
+      tone: "attention",
+      dimThumbnail: true,
+    };
   }
   if (
     page.state === "provider_failed" ||
     page.state === "budget_exhausted" ||
     page.state === "rejected"
   ) {
-    return { label: "Needs retry", tone: "attention", dimThumbnail: true };
+    return {
+      label: tr("pageReview.card.statusNeedsRetry", "Needs retry"),
+      tone: "attention",
+      dimThumbnail: true,
+    };
   }
   if (page.state === "approved" && page.approvalSource === "human") {
-    return { label: "Approved", tone: "ready", dimThumbnail: false };
+    return {
+      label: tr("pageReview.card.statusApproved", "Approved"),
+      tone: "ready",
+      dimThumbnail: false,
+    };
   }
   return null;
 }
 
 /**
  * Translates a pipeline `terminalReason` code into customer-facing copy.
+ *
+ * @param {string | null | undefined} reason
+ * @param {(key: string) => string} [t]
  */
-export function formatTerminalReason(reason) {
+export function formatTerminalReason(reason, t) {
   if (!reason) return null;
   if (Object.hasOwn(TERMINAL_REASON_MESSAGES, reason)) {
-    return TERMINAL_REASON_MESSAGES[reason];
+    return typeof t === "function"
+      ? t(`pageReview.terminalReasons.${reason}`)
+      : TERMINAL_REASON_MESSAGES[reason];
   }
   return reason;
 }

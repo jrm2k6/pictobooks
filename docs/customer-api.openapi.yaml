@@ -967,8 +967,10 @@ paths:
         Requires all included preview pages (at least 1) to be human-approved
         and rejects books that already have a `paid` order (`409 already_paid`).
         Computes `paidPageCount` and `totalCents` server-side using canonical
-        pricing ($4.99 base for up to 5 pages + $0.75 per additional page, up to
-        30 pages).
+        pricing ($4.99 / €4.99 base for up to 5 pages + $0.75 / €0.75 per
+        additional page, up to 30 pages). Supports optional `currency` (`usd` or
+        `eur`, defaulting to `usd`) and `locale` (`en` or `fr`, defaulting to
+        `en`) for localized Stripe Checkout UI and line-item labels.
       parameters:
         - name: Idempotency-Key
           in: header
@@ -2031,6 +2033,7 @@ components:
           minimum: 499
         currency:
           type: string
+          enum: [usd, eur]
           example: usd
         remainderRunId:
           type: [string, "null"]
@@ -2082,6 +2085,16 @@ components:
         cancelUrl:
           type: string
           format: uri
+        currency:
+          type: string
+          enum: [usd, eur]
+          default: usd
+          description: Checkout currency (case-insensitive; defaults to `usd`).
+        locale:
+          type: string
+          enum: [en, fr]
+          default: en
+          description: Stripe Checkout UI and line-item language (case-insensitive; defaults to `en`).
     CreateBookCheckoutResponse:
       type: object
       required:
@@ -2104,7 +2117,7 @@ components:
           minimum: 499
         currency:
           type: string
-          const: usd
+          enum: [usd, eur]
     AdminModelCostSummary:
       type: object
       required:

@@ -1,9 +1,12 @@
 import React from "react";
 import { useClerk, useUser } from "@clerk/react";
 import { Link, useLocation } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import { LanguageSwitcher } from "./language-switcher.jsx";
 import styles from "./app-shell.module.css";
 
 function UserMenu() {
+  const { t } = useTranslation();
   const { signOut } = useClerk();
   const { user } = useUser();
   const [open, setOpen] = React.useState(false);
@@ -13,8 +16,8 @@ function UserMenu() {
     user?.emailAddresses?.[0]?.emailAddress?.[0]?.toUpperCase() ??
     "?";
   const displayName = user?.firstName
-    ? `${user.firstName}'s books`
-    : "My books";
+    ? t("common.userBooks", { name: user.firstName })
+    : t("common.myBooks");
 
   return (
     <div className={styles.userMenuWrap}>
@@ -52,7 +55,7 @@ function UserMenu() {
                 signOut({ redirectUrl: "/sign-in" });
               }}
             >
-              Sign out
+              {t("common.signOut")}
             </button>
           </div>
         </>
@@ -62,6 +65,7 @@ function UserMenu() {
 }
 
 export function AppShell({ children }) {
+  const { t } = useTranslation();
   const { pathname } = useLocation();
 
   return (
@@ -78,16 +82,19 @@ export function AppShell({ children }) {
               className={styles.navLink}
               data-active={pathname === "/books" || undefined}
             >
-              My books
+              {t("common.myBooks")}
             </Link>
           </nav>
         </div>
-        <UserMenu />
+        <div className={styles.headerRight}>
+          <LanguageSwitcher />
+          <UserMenu />
+        </div>
       </header>
       <main className={styles.main}>{children}</main>
       <footer className={styles.footer}>
         <span>
-          Need help?{" "}
+          {t("common.needHelp")}{" "}
           <a href="mailto:support@pictobook.app" className={styles.supportLink}>
             support@pictobook.app
           </a>

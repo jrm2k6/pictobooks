@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useApiClient } from "../api-client.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
@@ -14,6 +15,7 @@ import styles from "./order-pages-page.module.css";
  * On confirm: calls updatePhotoOrder then startBookRun, navigates to creating.
  */
 export function OrderPagesPage() {
+  const { t } = useTranslation();
   const { bookId, runId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const api = useApiClient();
@@ -89,36 +91,41 @@ export function OrderPagesPage() {
   const hasQueuedRemainder = photos.length > previewPageCount;
   const queuedRemainderCount = Math.max(0, photos.length - previewPageCount);
   const ctaLabel = isPending
-    ? "Starting…"
+    ? t("orderPages.starting")
     : hasQueuedRemainder
-      ? `Generate ${previewPageCount}-page preview`
-      : `Generate ${photos.length || previewPageCount}-page book`;
+      ? t("orderPages.generatePreviewCta", { count: previewPageCount })
+      : t("orderPages.generateBookCta", {
+          count: photos.length || previewPageCount,
+        });
 
   return (
     <WizardShell step={3}>
       <header className={styles.header}>
-        <span className={styles.eyebrow}>Before we start</span>
-        <h1 className={styles.heading}>Put the moments in order.</h1>
+        <span className={styles.eyebrow}>{t("orderPages.eyebrow")}</span>
+        <h1 className={styles.heading}>{t("orderPages.heading")}</h1>
         <p className={styles.lead}>
           {hasQueuedRemainder
-            ? `Put your ${previewPageCount} favourite photos first — we'll generate those ${previewPageCount} pages free to preview, and save the rest until you unlock.`
-            : "Choose the sequence for your book. Use the arrows to move a moment; you can still rearrange pages later."}
+            ? t("orderPages.leadWithRemainder", { preview: previewPageCount })
+            : t("orderPages.leadNoRemainder")}
         </p>
       </header>
 
       {photos.length > 0 ? (
-        <ol className={styles.list} aria-label="Book page order">
+        <ol className={styles.list} aria-label={t("orderPages.listAriaLabel")}>
           {photos.map((photo, index) => {
             const isFreePreview = index < previewPageCount;
             const showDivider =
               hasQueuedRemainder && index === previewPageCount;
+            const itemName =
+              photo.name ?? t("orderPages.pageFallback", { number: index + 1 });
             return (
               <React.Fragment key={photo.photoId}>
                 {showDivider && (
                   <li className={styles.sectionDivider} aria-hidden="false">
                     <span className={styles.dividerLabel}>
-                      Generated after unlock ({queuedRemainderCount}{" "}
-                      {queuedRemainderCount === 1 ? "photo" : "photos"})
+                      {t("orderPages.dividerLabel", {
+                        count: queuedRemainderCount,
+                      })}
                     </span>
                   </li>
                 )}
@@ -127,7 +134,7 @@ export function OrderPagesPage() {
                 >
                   <span
                     className={styles.pageNum}
-                    aria-label={`Page ${index + 1}`}
+                    aria-label={t("common.pageNumber", { number: index + 1 })}
                   >
                     {String(index + 1).padStart(2, "0")}
                   </span>
@@ -140,9 +147,16 @@ export function OrderPagesPage() {
                     />
                   )}
                   <span className={styles.photoName}>
-                    <strong>{photo.name ?? `Photo ${index + 1}`}</strong>
+                    <strong>
+                      {photo.name ??
+                        t("orderPages.photoFallback", { number: index + 1 })}
+                    </strong>
                     <span className={styles.photoMeta}>
-                      <small>Page {String(index + 1).padStart(2, "0")}</small>
+                      <small>
+                        {t("common.pageNumber", {
+                          number: String(index + 1).padStart(2, "0"),
+                        })}
+                      </small>
                       <span
                         className={
                           isFreePreview
@@ -151,8 +165,8 @@ export function OrderPagesPage() {
                         }
                       >
                         {isFreePreview
-                          ? "Free preview"
-                          : "Generated after unlock"}
+                          ? t("orderPages.freePreviewBadge")
+                          : t("orderPages.queuedBadge")}
                       </span>
                     </span>
                   </span>
@@ -160,7 +174,9 @@ export function OrderPagesPage() {
                     <button
                       type="button"
                       className={styles.arrowBtn}
-                      aria-label={`Move ${photo.name ?? `page ${index + 1}`} up`}
+                      aria-label={t("orderPages.moveUpAriaLabel", {
+                        name: itemName,
+                      })}
                       disabled={index === 0 || isPending}
                       onClick={() => movePhoto(index, index - 1)}
                     >
@@ -169,7 +185,9 @@ export function OrderPagesPage() {
                     <button
                       type="button"
                       className={styles.arrowBtn}
-                      aria-label={`Move ${photo.name ?? `page ${index + 1}`} down`}
+                      aria-label={t("orderPages.moveDownAriaLabel", {
+                        name: itemName,
+                      })}
                       disabled={index === photos.length - 1 || isPending}
                       onClick={() => movePhoto(index, index + 1)}
                     >
@@ -182,10 +200,7 @@ export function OrderPagesPage() {
           })}
         </ol>
       ) : (
-        <p className={styles.noPhotos}>
-          Photo order could not be loaded. Try going back and re-selecting your
-          photos.
-        </p>
+        <p className={styles.noPhotos}>{t("orderPages.noPhotos")}</p>
       )}
 
       <div className={styles.callout} role="note">
@@ -195,24 +210,27 @@ export function OrderPagesPage() {
         <span>
           {hasQueuedRemainder ? (
             <>
-              We&apos;ll generate your first{" "}
-              <strong>{previewPageCount} pages free to preview</strong> right
-              now. Your remaining{" "}
+              {t("orderPages.calloutRemainderStart")}
               <strong>
-                {queuedRemainderCount}{" "}
-                {queuedRemainderCount === 1 ? "photo" : "photos"}
-              </strong>{" "}
-              stay saved and generate automatically once you unlock the full{" "}
-              {photos.length}-page book.
+                {t("orderPages.calloutRemainderPreview", {
+                  preview: previewPageCount,
+                })}
+              </strong>
+              {t("orderPages.calloutRemainderMid")}
+              <strong>
+                {t("orderPages.calloutRemainderCount", {
+                  count: queuedRemainderCount,
+                })}
+              </strong>
+              {t("orderPages.calloutRemainderEnd", { total: photos.length })}
             </>
           ) : (
             <>
-              Your book will have{" "}
+              {t("orderPages.calloutSingleStart")}
               <strong>
-                {photos.length} {photos.length === 1 ? "page" : "pages"} plus a
-                personalised cover.
-              </strong>{" "}
-              You can review each one before unlocking your PDF.
+                {t("orderPages.calloutSingleCount", { count: photos.length })}
+              </strong>
+              {t("orderPages.calloutSingleEnd")}
             </>
           )}
         </span>
@@ -220,15 +238,12 @@ export function OrderPagesPage() {
 
       {error && (
         <p className={styles.errorMsg} role="alert">
-          {error.message ?? "Something went wrong. Please try again."}
+          {error.message ?? t("common.somethingWentWrong")}
         </p>
       )}
 
       <div className={styles.footer}>
-        <span className={styles.footerNote}>
-          Generation usually takes a few minutes. We&apos;ll let you know when
-          it&apos;s ready.
-        </span>
+        <span className={styles.footerNote}>{t("orderPages.footerNote")}</span>
         <button
           type="button"
           className={styles.ctaBtn}

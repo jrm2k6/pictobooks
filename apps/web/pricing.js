@@ -1,3 +1,10 @@
+import {
+  DEFAULT_LOCALE,
+  currencyForLocale,
+  formatPrice,
+  normalizeLocale,
+} from "@pictobook/shared/i18n";
+
 export const BASE_INCLUDED_PAGES = 5;
 export const MAX_BOOK_PAGES = 30;
 export const BASE_PRICE_CENTS = 499; // $4.99 for up to 5 pages
@@ -58,4 +65,17 @@ export function calculateRegenerationLimit(order) {
  */
 export function formatUsd(cents) {
   return `$${(cents / 100).toFixed(2)}`;
+}
+
+/**
+ * Formats integer cents in the currency and number format for the active locale
+ * (`USD` / `$4.99` in English, `EUR` / `4,99 €` in French).
+ *
+ * @param {number} cents
+ * @param {string} [locale]
+ * @returns {string}
+ */
+export function formatBookPrice(cents, locale = DEFAULT_LOCALE) {
+  const activeLocale = normalizeLocale(locale) ?? DEFAULT_LOCALE;
+  return formatPrice(cents, currencyForLocale(activeLocale), activeLocale);
 }
