@@ -15,6 +15,7 @@ import {
 import { R2Presigner } from "./r2Presigner.js";
 import { DEFAULT_INITIAL_CANDIDATE_COUNT } from "../domain/generationPolicy.js";
 import { listLocalEditions } from "./editionCatalog.js";
+import { HttpMetaCapiClient, type MetaCapiClient } from "./metaCapi.js";
 import {
   HttpStripeClient,
   verifyStripeWebhookSignature,
@@ -70,7 +71,9 @@ const withNoStore = (response: Response): Response => {
 
 export type HandleApiRequestOptions = {
   stripeClient?: StripeClient | null;
+  metaCapiClient?: MetaCapiClient | null;
   launcher?: BookRunLauncher;
+  waitUntil?: (promise: Promise<unknown>) => void;
   emailClient?: EmailClient | null;
   now?: () => Date;
 };
@@ -86,6 +89,14 @@ const createPipelineApi = (
       ? options.stripeClient
       : env.STRIPE_SECRET_KEY
         ? new HttpStripeClient(env.STRIPE_SECRET_KEY)
+        : null;
+  const metaPixelId = env.META_PIXEL_ID?.trim();
+  const metaCapiAccessToken = env.META_CAPI_ACCESS_TOKEN?.trim();
+  const metaCapiClient =
+    options.metaCapiClient !== undefined
+      ? options.metaCapiClient
+      : metaPixelId && metaCapiAccessToken
+        ? new HttpMetaCapiClient(metaPixelId, metaCapiAccessToken)
         : null;
   const emailClient =
     options.emailClient !== undefined
@@ -137,7 +148,8 @@ const createPipelineApi = (
     parsePositiveInteger(env.MAX_BOOKS_PER_USER),
     stripeClient,
     env.APP_BASE_URL || "https://studio.pictobook.app",
-    emailClient
+    emailClient,
+    metaCapiClient
   );
 };
 
@@ -181,7 +193,9 @@ export const handleApiRequest = async (
         return problem(400, "invalid_json");
       }
       const api = createPipelineApi(env, options);
-      const response = await api.handleStripeWebhookEvent(event);
+      const response = await api.handleStripeWebhookEvent(event, {
+        waitUntil: options.waitUntil,
+      });
       return Response.json(response.body, { status: response.status });
     }
 
@@ -628,6 +642,9 @@ const route = async (
       cancelUrl?: string;
       currency?: unknown;
       locale?: unknown;
+      marketingConsent?: unknown;
+      fbp?: unknown;
+      fbc?: unknown;
     }>(request);
     const key =
       request.headers.get("idempotency-key") ??
@@ -639,6 +656,10 @@ const route = async (
       cancelUrl: body.cancelUrl,
       currency: body.currency,
       locale: body.locale,
+      marketingConsent: body.marketingConsent,
+      fbp: body.fbp,
+      fbc: body.fbc,
+      clientUserAgent: request.headers.get("user-agent") ?? undefined,
     });
   }
 
@@ -1056,6 +1077,8 @@ type RuntimeSecrets = {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   APP_BASE_URL?: string;
+  META_PIXEL_ID?: string;
+  META_CAPI_ACCESS_TOKEN?: string;
   EMAIL?: SendEmail;
   EMAIL_FROM?: string;
 };

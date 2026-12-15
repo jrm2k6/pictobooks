@@ -6,3 +6,7 @@ STRIPE_SECRET_KEY=sk_test_replace_me
 STRIPE_WEBHOOK_SECRET=whsec_replace_me
 APP_BASE_URL=http://127.0.0.1:4176
 PUBLIC_SIGNUP_ENABLED=false
+
+# Optional Meta Conversions API (server-side Purchase deduplication; no-op when unset)
+# META_PIXEL_ID=123456789012345
+# META_CAPI_ACCESS_TOKEN=EAA_replace_me

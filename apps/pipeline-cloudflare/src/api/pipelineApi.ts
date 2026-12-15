@@ -41,6 +41,11 @@ import {
 } from "./pricing.js";
 import type { ArtifactSigner, SignedArtifactRequest } from "./r2Presigner.js";
 import { updatePhotoOrder as persistPhotoOrder } from "./photoOrderOperation.js";
+import {
+  sanitizeMetaIdentifier,
+  sanitizeMetaUserAgent,
+  type MetaCapiClient,
+} from "./metaCapi.js";
 import type {
   CreateCheckoutSessionResult,
   StripeCheckoutLineItem,
@@ -223,7 +228,8 @@ export class PipelineApi {
     private readonly maxBooksPerUser: number | null = null,
     private readonly stripe: StripeClient | null = null,
     private readonly appBaseUrl = "https://studio.pictobook.app",
-    private readonly emailClient: EmailClient | null = null
+    private readonly emailClient: EmailClient | null = null,
+    private readonly metaCapi: MetaCapiClient | null = null
   ) {
     this.artifacts = new R2ArtifactStore(bucket, database);
   }
@@ -2248,6 +2254,10 @@ export class PipelineApi {
       cancelUrl?: string;
       currency?: unknown;
       locale?: unknown;
+      marketingConsent?: unknown;
+      fbp?: unknown;
+      fbc?: unknown;
+      clientUserAgent?: unknown;
     }
   ): Promise<ApiResponse> {
     return this.mutate(
@@ -2411,6 +2421,17 @@ export class PipelineApi {
           )
           .run();
 
+        const marketingConsent = input.marketingConsent === true;
+        const fbp = marketingConsent
+          ? sanitizeMetaIdentifier(input.fbp)
+          : undefined;
+        const fbc = marketingConsent
+          ? sanitizeMetaIdentifier(input.fbc)
+          : undefined;
+        const clientUserAgent = marketingConsent
+          ? sanitizeMetaUserAgent(input.clientUserAgent)
+          : undefined;
+
         const session = await this.stripe.createCheckoutSession({
           orderId,
           bookId,
@@ -2423,6 +2444,10 @@ export class PipelineApi {
           cancelUrl,
           locale,
           idempotencyKey: orderId,
+          marketingConsent,
+          fbp,
+          fbc,
+          clientUserAgent,
         });
 
         await this.database
@@ -3484,7 +3509,8 @@ export class PipelineApi {
   }
 
   async handleStripeWebhookEvent(
-    event: StripeWebhookEvent
+    event: StripeWebhookEvent,
+    options?: { waitUntil?: (promise: Promise<unknown>) => void }
   ): Promise<ApiResponse> {
     if (
       event.type === "charge.refunded" ||
@@ -3535,13 +3561,15 @@ export class PipelineApi {
       run_id: string;
       mode: OrderMode;
       status: OrderStatus;
+      total_cents: number;
+      currency: string;
       remainder_run_id: string | null;
     } | null = null;
 
     if (sessionId) {
       order = await this.database
         .prepare(
-          `SELECT order_id, book_id, run_id, mode, status, remainder_run_id
+          `SELECT order_id, book_id, run_id, mode, status, total_cents, currency, remainder_run_id
            FROM orders
            WHERE stripe_checkout_session_id = ?
            LIMIT 1`
@@ -3552,7 +3580,7 @@ export class PipelineApi {
     if (!order && metadataOrderId) {
       order = await this.database
         .prepare(
-          `SELECT order_id, book_id, run_id, mode, status, remainder_run_id
+          `SELECT order_id, book_id, run_id, mode, status, total_cents, currency, remainder_run_id
            FROM orders
            WHERE order_id = ?
            LIMIT 1`
@@ -3590,7 +3618,7 @@ export class PipelineApi {
       session.customer_details.name.trim().length > 0
         ? session.customer_details.name.trim().slice(0, 80)
         : null;
-    const [orderUpdate] = await this.database.batch([
+    const [transitionResult] = await this.database.batch([
       this.database
         .prepare(
           `UPDATE orders
@@ -3601,7 +3629,7 @@ export class PipelineApi {
                payer_email = coalesce(payer_email, ?),
                payer_name = coalesce(payer_name, ?)
            WHERE order_id = ?
-             AND status IN ('pending', 'paid')
+             AND status = 'pending'
              AND NOT EXISTS (
                SELECT 1 FROM orders o2
                WHERE o2.book_id = orders.book_id
@@ -3631,8 +3659,54 @@ export class PipelineApi {
         .bind(now, order.book_id, order.order_id),
     ]);
 
+    const transitionedToPaid = (transitionResult?.meta.changes ?? 0) > 0;
+    let backfilledPaidOrder = false;
+
+    if (!transitionedToPaid && order.status === "paid") {
+      const [backfillResult] = await this.database.batch([
+        this.database
+          .prepare(
+            `UPDATE orders
+             SET paid_at = coalesce(paid_at, ?),
+                 stripe_payment_intent_id = coalesce(stripe_payment_intent_id, ?),
+                 stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?),
+                 payer_email = coalesce(payer_email, ?),
+                 payer_name = coalesce(payer_name, ?)
+             WHERE order_id = ?
+               AND status = 'paid'
+               AND NOT EXISTS (
+                 SELECT 1 FROM orders o2
+                 WHERE o2.book_id = orders.book_id
+                   AND o2.status = 'paid'
+                   AND o2.order_id <> orders.order_id
+               )`
+          )
+          .bind(
+            now,
+            paymentIntentId,
+            sessionId,
+            payerEmail,
+            payerName,
+            order.order_id
+          ),
+        this.database
+          .prepare(
+            `UPDATE book_shares
+             SET revoked_at = coalesce(revoked_at, ?)
+             WHERE book_id = ?
+               AND revoked_at IS NULL
+               AND EXISTS (
+                 SELECT 1 FROM orders
+                 WHERE order_id = ? AND status = 'paid'
+               )`
+          )
+          .bind(now, order.book_id, order.order_id),
+      ]);
+      backfilledPaidOrder = (backfillResult?.meta.changes ?? 0) > 0;
+    }
+
     if (
-      (orderUpdate?.meta.changes ?? 0) > 0 &&
+      (transitionedToPaid || backfilledPaidOrder) &&
       order.mode === "full_book" &&
       !order.remainder_run_id
     ) {
@@ -3641,6 +3715,38 @@ export class PipelineApi {
         order.run_id,
         order.order_id
       );
+    }
+
+    if (
+      transitionedToPaid &&
+      this.metaCapi &&
+      session.metadata?.marketingConsent === "true"
+    ) {
+      const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+      const customerEmail =
+        session.customer_details?.email ?? session.customer_email ?? undefined;
+      const sendCapiPromise = this.metaCapi
+        .sendPurchase({
+          eventId: order.order_id,
+          eventTimeSeconds: Math.floor(this.now().getTime() / 1000),
+          eventSourceUrl: `${baseUrl}/books/new/preview`,
+          valueCents: order.total_cents,
+          currency: order.currency,
+          customerEmail,
+          fbp: session.metadata?.fbp,
+          fbc: session.metadata?.fbc,
+          clientUserAgent: session.metadata?.clientUserAgent,
+          numItems: 1,
+        })
+        .catch(err => {
+          console.warn("Meta CAPI Purchase event failed (non-blocking):", err);
+        });
+
+      if (options?.waitUntil) {
+        options.waitUntil(sendCapiPromise);
+      } else {
+        await sendCapiPromise;
+      }
     }
 
     return { status: 200, body: { received: true } };

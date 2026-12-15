@@ -4,10 +4,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import { Route, Switch, useLocation } from "wouter";
+import CookieConsentBanner from "./components/CookieConsentBanner";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import i18n from "./i18n";
 import { capturePageview } from "./lib/analytics";
+import { trackMetaPageView } from "./lib/metaPixel";
 import Home from "./pages/Home";
 import AcceptableUse from "./pages/legal/AcceptableUse";
 import Cookies from "./pages/legal/Cookies";
@@ -29,6 +31,7 @@ function Router() {
 
   useEffect(() => {
     capturePageview(window.location.href);
+    trackMetaPageView(window.location.href);
   }, [location]);
 
   return (
@@ -81,6 +84,7 @@ function App() {
         <TooltipProvider>
           <Toaster />
           <Router />
+          <CookieConsentBanner />
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

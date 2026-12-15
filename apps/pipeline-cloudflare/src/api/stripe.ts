@@ -26,6 +26,10 @@ export type CreateCheckoutSessionInput = {
   cancelUrl: string;
   locale?: CheckoutLocale;
   idempotencyKey?: string;
+  marketingConsent?: boolean;
+  fbp?: string;
+  fbc?: string;
+  clientUserAgent?: string;
 };
 
 export type CreateGiftVoucherCheckoutSessionInput = {
@@ -62,6 +66,7 @@ export type StripeWebhookEvent = {
       id?: string;
       payment_intent?: string | { id?: string } | null;
       payment_status?: string;
+      customer_email?: string | null;
       charge?: string | { id?: string } | null;
       refunded?: boolean;
       amount_refunded?: number;
@@ -177,6 +182,18 @@ export class HttpStripeClient implements StripeClient {
     params.set("metadata[mode]", input.mode);
     if (input.isGift) {
       params.set("metadata[isGift]", "true");
+    }
+    if (input.marketingConsent === true) {
+      params.set("metadata[marketingConsent]", "true");
+      if (input.fbp) {
+        params.set("metadata[fbp]", input.fbp);
+      }
+      if (input.fbc) {
+        params.set("metadata[fbc]", input.fbc);
+      }
+      if (input.clientUserAgent) {
+        params.set("metadata[clientUserAgent]", input.clientUserAgent);
+      }
     }
 
     this.appendLineItems(params, input.lineItems);

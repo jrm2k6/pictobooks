@@ -40,6 +40,8 @@ import {
   initAnalytics,
   resetAnalytics,
 } from "./analytics.js";
+import { CookieConsentBanner } from "./cookie-consent-banner.jsx";
+import { trackMetaPageView } from "./meta-pixel.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -77,8 +79,23 @@ function RootLayout() {
   }, [matches, i18n.language, t]);
 
   useEffect(() => {
-    const url = new URL(location.href, window.location.origin).toString();
-    capturePageview(url);
+    const url = new URL(location.href, window.location.origin);
+    capturePageview(url.toString());
+
+    const pathname = url.pathname;
+    if (
+      pathname === "/sign-in" ||
+      pathname.startsWith("/sign-in/") ||
+      pathname === "/sign-up" ||
+      pathname.startsWith("/sign-up/")
+    ) {
+      return;
+    }
+
+    const dedupeUrl = new URL(url.toString());
+    dedupeUrl.searchParams.delete("checkout");
+    dedupeUrl.searchParams.delete("orderId");
+    trackMetaPageView(dedupeUrl.toString());
   }, [location.href]);
 
   useEffect(() => {
@@ -92,7 +109,12 @@ function RootLayout() {
     }
   }, [isLoaded, isSignedIn, user?.id, personEmail, personName]);
 
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <CookieConsentBanner />
+    </>
+  );
 }
 
 function AuthedLayout() {

@@ -7,9 +7,11 @@
     "test": "node --test src/*.test.ts"
   },
   "exports": {
+    "./consent": "./src/consent.ts",
     "./const": "./src/const.ts",
     "./covers": "./src/covers.ts",
     "./i18n": "./src/i18n.ts",
+    "./meta-pixel": "./src/meta-pixel.ts",
     "./waitlist": "./src/waitlist.ts"
   }
 }

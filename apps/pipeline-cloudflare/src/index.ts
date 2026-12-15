@@ -354,9 +354,15 @@ class CloudflareWorkflowSteps implements WorkflowSteps {
   }
 }
 
-const handleRequest = async (request: Request, env: Env): Promise<Response> => {
+const handleRequest = async (
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContext
+): Promise<Response> => {
   const url = new URL(request.url);
-  const apiResponse = await handleApiRequest(request, env as RuntimeEnv);
+  const apiResponse = await handleApiRequest(request, env as RuntimeEnv, {
+    waitUntil: ctx ? promise => ctx.waitUntil(promise) : undefined,
+  });
   if (apiResponse) return apiResponse;
   const sourceMatch = url.pathname.match(/^\/spike\/sources\/([^/]+)$/);
   const runMatch = url.pathname.match(/^\/spike\/runs\/([^/]+)$/);
@@ -508,9 +514,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 };
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<Response> {
     try {
-      return await handleRequest(request, env);
+      return await handleRequest(request, env, ctx);
     } catch (error) {
       console.error(
         JSON.stringify({

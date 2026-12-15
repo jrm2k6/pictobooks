@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { getActiveLocale, marketingUrl } from "./i18n/index.js";
+import { openCookieSettings } from "./cookie-consent-banner.jsx";
 import { LanguageSwitcher } from "./language-switcher.jsx";
 import "./login.css";
 import "./clerk-overrides.css";
@@ -179,6 +180,16 @@ export function AuthLayout({
         </div>
         <footer className="login-footer">
           <span>© {new Date().getFullYear()} Pictobook</span>
+          <span aria-hidden="true" className={styles.footerSep}>
+            ·
+          </span>
+          <button
+            type="button"
+            className={styles.cookieSettingsBtn}
+            onClick={openCookieSettings}
+          >
+            {t("common.cookieSettings")}
+          </button>
         </footer>
       </section>
     </main>

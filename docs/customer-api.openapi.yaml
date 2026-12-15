@@ -3095,6 +3095,16 @@ components:
           enum: [en, fr]
           default: en
           description: Stripe Checkout UI and line-item language (case-insensitive; defaults to `en`).
+        marketingConsent:
+          type: boolean
+          default: false
+          description: Optional explicit marketing consent flag; when `true`, allows optional server-side Meta Conversions API Purchase deduplication on webhook completion.
+        fbp:
+          type: string
+          description: Optional `_fbp` browser cookie value forwarded only when `marketingConsent` is `true`.
+        fbc:
+          type: string
+          description: Optional `_fbc` click identifier cookie value forwarded only when `marketingConsent` is `true`.
     CreateBookCheckoutResponse:
       type: object
       required:

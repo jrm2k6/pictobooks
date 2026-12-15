@@ -30,6 +30,10 @@ import {
 } from "../components/book-preview-spreads.jsx";
 import { calculateBookPriceCents, formatBookPrice } from "../pricing.js";
 import { getActiveLocale } from "../i18n/index.js";
+import {
+  hasMarketingConsent,
+  readMetaAttributionCookies,
+} from "@pictobook/shared/consent";
 import { currencyForLocale } from "@pictobook/shared/i18n";
 import {
   COVER_TEMPLATES,
@@ -44,6 +48,7 @@ import {
   initialBookForm,
 } from "./book-cover-note.js";
 import { captureEvent } from "../analytics.js";
+import { trackMetaInitiateCheckout, trackMetaPurchase } from "../meta-pixel.js";
 import { pdfFilenameForPaperSize, resolvePaperSize } from "../paper-size.js";
 import styles from "./book-preview-page.module.css";
 
@@ -179,6 +184,16 @@ export function BookPreviewPage() {
   // Auto-transition once Stripe payment is confirmed
   useEffect(() => {
     if (!isReturningFromSuccess || !paidOrder) return;
+    if (typeof paidOrder.totalCents === "number" && paidOrder.orderId) {
+      trackMetaPurchase({
+        value: paidOrder.totalCents / 100,
+        currency: (
+          paidOrder.currency ?? currencyForLocale(locale)
+        ).toUpperCase(),
+        eventId: paidOrder.orderId,
+        numItems: 1,
+      });
+    }
     queryClient.invalidateQueries({ queryKey: ["book-pages", bookId, runId] });
     queryClient.invalidateQueries({ queryKey: ["books"] });
     queryClient.invalidateQueries({ queryKey: ["book-share", bookId] });
@@ -198,7 +213,15 @@ export function BookPreviewPage() {
       search: { bookId, runId },
       replace: true,
     });
-  }, [isReturningFromSuccess, paidOrder, bookId, runId, navigate, queryClient]);
+  }, [
+    isReturningFromSuccess,
+    paidOrder,
+    bookId,
+    runId,
+    locale,
+    navigate,
+    queryClient,
+  ]);
 
   const slots = includedPageSlots(allSlots);
   const canDownload = !isLoading && !isError && canContinueReview(slots);
@@ -265,6 +288,10 @@ export function BookPreviewPage() {
       }
       const currency = currencyForLocale(locale).toLowerCase();
       const basePreviewUrl = `${window.location.origin}/books/new/preview?bookId=${encodeURIComponent(bookId)}&runId=${encodeURIComponent(runId)}`;
+      const marketingConsent = hasMarketingConsent();
+      const metaAttribution = marketingConsent
+        ? readMetaAttributionCookies()
+        : {};
       const session = await createCheckout.mutateAsync({
         runId,
         mode,
@@ -272,18 +299,36 @@ export function BookPreviewPage() {
         locale,
         successUrl: `${basePreviewUrl}&checkout=success`,
         cancelUrl: `${basePreviewUrl}&checkout=cancelled`,
+        ...(marketingConsent
+          ? {
+              marketingConsent: true,
+              ...(metaAttribution.fbp ? { fbp: metaAttribution.fbp } : {}),
+              ...(metaAttribution.fbc ? { fbc: metaAttribution.fbc } : {}),
+            }
+          : {}),
       });
       if (session?.checkoutUrl) {
+        const priceCents =
+          session.totalCents ??
+          (mode === "full_book" ? fullBookPriceCents : previewOnlyPriceCents);
+        const sessionCurrency = session.currency ?? currency;
         captureEvent("checkout_started", {
           bookId,
           runId,
           mode,
-          currency,
+          currency: sessionCurrency,
           locale,
           pageCount: mode === "full_book" ? fullBookPageCount : slots.length,
-          priceCents:
-            mode === "full_book" ? fullBookPriceCents : previewOnlyPriceCents,
+          priceCents,
         });
+        const sentMetaCheckout = trackMetaInitiateCheckout({
+          value: priceCents / 100,
+          currency: sessionCurrency.toUpperCase(),
+          numItems: 1,
+        });
+        if (sentMetaCheckout) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+        }
         window.location.assign(session.checkoutUrl);
       } else {
         setCheckoutError(t("bookPreview.checkoutStartError"));
