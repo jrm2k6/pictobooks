@@ -21,6 +21,7 @@ import {
   type StripeClient,
   type StripeWebhookEvent,
 } from "./stripe.js";
+import { CloudflareEmailClient, type EmailClient } from "./email.js";
 
 const MAX_JSON_BYTES = 64 * 1024;
 
@@ -70,6 +71,8 @@ const withNoStore = (response: Response): Response => {
 export type HandleApiRequestOptions = {
   stripeClient?: StripeClient | null;
   launcher?: BookRunLauncher;
+  emailClient?: EmailClient | null;
+  now?: () => Date;
 };
 
 const createPipelineApi = (
@@ -84,6 +87,17 @@ const createPipelineApi = (
       : env.STRIPE_SECRET_KEY
         ? new HttpStripeClient(env.STRIPE_SECRET_KEY)
         : null;
+  const emailClient =
+    options.emailClient !== undefined
+      ? options.emailClient
+      : localCustomerApi
+        ? null
+        : env.EMAIL
+          ? new CloudflareEmailClient(
+              env.EMAIL,
+              env.EMAIL_FROM || "gifts@pictobook.app"
+            )
+          : null;
   return new PipelineApi(
     env.PIPELINE_DB,
     env.PIPELINE_ARTIFACTS,
@@ -96,7 +110,7 @@ const createPipelineApi = (
           requiredEnv(env, "R2_BUCKET")
         ),
     options.launcher ?? workflowLauncher(env),
-    undefined,
+    options.now,
     {
       provider: env.IMAGE_PROVIDER === "gemini" ? "gemini" : "mock",
       model:
@@ -122,7 +136,8 @@ const createPipelineApi = (
     printablePdfEnabled,
     parsePositiveInteger(env.MAX_BOOKS_PER_USER),
     stripeClient,
-    env.APP_BASE_URL || "https://studio.pictobook.app"
+    env.APP_BASE_URL || "https://studio.pictobook.app",
+    emailClient
   );
 };
 
@@ -241,6 +256,25 @@ export const handleApiRequest = async (
       );
     }
 
+    const publicGiftVoucherGet = url.pathname.match(
+      /^\/v1\/gift-vouchers\/([^/]+)$/
+    );
+    if (
+      request.method === "GET" &&
+      publicGiftVoucherGet &&
+      publicGiftVoucherGet[1] !== "sent" &&
+      publicGiftVoucherGet[1] !== "mine"
+    ) {
+      const api = createPipelineApi(env, options);
+      const response = await api.getPublicGiftVoucher(
+        decodePathValue(publicGiftVoucherGet[1])
+      );
+      return addCors(
+        withNoStore(Response.json(response.body, { status: response.status })),
+        cors
+      );
+    }
+
     const localCustomerApi = env.LOCAL_CUSTOMER_API === "true";
     const authorization = request.headers.get("authorization") ?? "";
     const isOpaqueLocalToken =
@@ -260,11 +294,15 @@ export const handleApiRequest = async (
       principalEmail !== undefined &&
       adminAllowedEmails.has(principalEmail);
 
+    const isGiftVoucherClaimRoute =
+      request.method === "POST" &&
+      /^\/v1\/gift-vouchers\/[^/]+\/claim$/.test(url.pathname);
+
     if (url.pathname.startsWith("/v1/admin/")) {
       if (!isAdmin) {
         throw new ApiProblem(403, "admin_access_required");
       }
-    } else if (!isAdmin && !publicSignupEnabled) {
+    } else if (!isAdmin && !publicSignupEnabled && !isGiftVoucherClaimRoute) {
       if (envAlphaAllowlistConfigured) {
         const allowedById = alphaAllowedUserIds.has(principal.userId);
         const allowedByEmail =
@@ -279,7 +317,16 @@ export const handleApiRequest = async (
                 .first()
             : null;
           if (!invited) {
-            throw new ApiProblem(403, "alpha_access_required");
+            const hasGiftVoucher = await env.PIPELINE_DB.prepare(
+              `SELECT 1 FROM gift_vouchers
+               WHERE claimed_by_user_id = ? AND status IN ('claimed', 'redeemed')
+               LIMIT 1`
+            )
+              .bind(principal.userId)
+              .first();
+            if (!hasGiftVoucher) {
+              throw new ApiProblem(403, "alpha_access_required");
+            }
           }
         }
       } else {
@@ -295,7 +342,16 @@ export const handleApiRequest = async (
                 .first()
             : null;
           if (!invited) {
-            throw new ApiProblem(403, "alpha_access_required");
+            const hasGiftVoucher = await env.PIPELINE_DB.prepare(
+              `SELECT 1 FROM gift_vouchers
+               WHERE claimed_by_user_id = ? AND status IN ('claimed', 'redeemed')
+               LIMIT 1`
+            )
+              .bind(principal.userId)
+              .first();
+            if (!hasGiftVoucher) {
+              throw new ApiProblem(403, "alpha_access_required");
+            }
           }
         }
       }
@@ -314,16 +370,23 @@ export const handleApiRequest = async (
       cors
     );
   } catch (error) {
+    const publicVoucherMatch = url.pathname.match(
+      /^\/v1\/gift-vouchers\/([^/]+)$/
+    );
     const isPublicTokenRoute =
       url.pathname.startsWith("/v1/shares/") ||
-      url.pathname.startsWith("/v1/gift-orders/");
+      url.pathname.startsWith("/v1/gift-orders/") ||
+      (request.method === "GET" &&
+        publicVoucherMatch !== null &&
+        publicVoucherMatch[1] !== "sent" &&
+        publicVoucherMatch[1] !== "mine");
     const finalize = (res: Response): Response =>
       addCors(isPublicTokenRoute ? withNoStore(res) : res, cors);
     if (error instanceof AuthenticationError) {
       return finalize(problem(401, "authentication_required"));
     }
     if (error instanceof ApiProblem) {
-      return finalize(problem(error.status, error.code));
+      return finalize(problem(error.status, error.code, error.details));
     }
     console.error(
       JSON.stringify({
@@ -386,6 +449,84 @@ const route = async (
   );
   if (request.method === "DELETE" && bookLimitDelete) {
     return api.removeAdminBookLimit(decodePathValue(bookLimitDelete[1]));
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/admin/gift-vouchers") {
+    const result = await api.listAdminGiftVouchers();
+    return withNoStore(Response.json(result.body, { status: result.status }));
+  }
+
+  const adminGiftVoucherRevoke = url.pathname.match(
+    /^\/v1\/admin\/gift-vouchers\/([^/]+)\/revoke$/
+  );
+  if (request.method === "POST" && adminGiftVoucherRevoke) {
+    const result = await api.revokeAdminGiftVoucher(
+      safePathId(adminGiftVoucherRevoke[1])
+    );
+    return withNoStore(Response.json(result.body, { status: result.status }));
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/v1/gift-vouchers/checkout"
+  ) {
+    const body = await readJson<{
+      pageCount?: unknown;
+      currency?: unknown;
+      locale?: unknown;
+      buyerName?: unknown;
+      recipientName?: unknown;
+      recipientEmail?: unknown;
+      giftMessage?: unknown;
+      successUrl?: unknown;
+      cancelUrl?: unknown;
+    }>(request);
+    return api.createGiftVoucherCheckout(
+      principal,
+      idempotencyKey(request),
+      body
+    );
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/gift-vouchers/sent") {
+    const result = await api.listSentGiftVouchers(principal);
+    return withNoStore(Response.json(result.body, { status: result.status }));
+  }
+
+  const sentGiftVoucherGet = url.pathname.match(
+    /^\/v1\/gift-vouchers\/sent\/([^/]+)$/
+  );
+  if (request.method === "GET" && sentGiftVoucherGet) {
+    const result = await api.getSentGiftVoucher(
+      principal,
+      safePathId(sentGiftVoucherGet[1])
+    );
+    return withNoStore(Response.json(result.body, { status: result.status }));
+  }
+
+  const sentGiftVoucherResend = url.pathname.match(
+    /^\/v1\/gift-vouchers\/sent\/([^/]+)\/resend$/
+  );
+  if (request.method === "POST" && sentGiftVoucherResend) {
+    const result = await api.resendSentGiftVoucherEmail(
+      principal,
+      safePathId(sentGiftVoucherResend[1])
+    );
+    return withNoStore(Response.json(result.body, { status: result.status }));
+  }
+
+  if (request.method === "GET" && url.pathname === "/v1/gift-vouchers/mine") {
+    return api.listMyGiftVouchers(principal);
+  }
+
+  const claimGiftVoucher = url.pathname.match(
+    /^\/v1\/gift-vouchers\/([^/]+)\/claim$/
+  );
+  if (request.method === "POST" && claimGiftVoucher) {
+    return api.claimGiftVoucher(
+      principal,
+      decodePathValue(claimGiftVoucher[1])
+    );
   }
 
   if (request.method === "GET" && url.pathname === "/v1/catalog/editions") {
@@ -541,6 +682,27 @@ const route = async (
         mode: body.mode,
         currency: body.currency,
         locale: body.locale,
+      }
+    );
+  }
+
+  const bookRedeemGift = url.pathname.match(
+    /^\/v1\/books\/([^/]+)\/redeem-gift$/
+  );
+  if (request.method === "POST" && bookRedeemGift) {
+    const body = await readJson<{
+      voucherId?: unknown;
+      mode?: unknown;
+      runId?: string;
+    }>(request);
+    return api.redeemGiftVoucherOnBook(
+      principal,
+      idempotencyKey(request),
+      safePathId(bookRedeemGift[1]),
+      {
+        voucherId: body.voucherId,
+        mode: body.mode,
+        runId: body.runId === undefined ? undefined : safePathId(body.runId),
       }
     );
   }
@@ -770,7 +932,9 @@ const route = async (
   throw new ApiProblem(404, "route_not_found");
 };
 
-const workflowLauncher = (env: Env): BookRunLauncher => ({
+const workflowLauncher = (
+  env: Pick<Env, "PRODUCTION_BOOK_RUN_WORKFLOW">
+): BookRunLauncher => ({
   async start(runId) {
     try {
       await env.PRODUCTION_BOOK_RUN_WORKFLOW.create({
@@ -852,9 +1016,19 @@ const requiredEnv = (
   return value;
 };
 
-const problem = (status: number, code: string): Response =>
+const problem = (
+  status: number,
+  code: string,
+  details?: Record<string, unknown>
+): Response =>
   Response.json(
-    { type: `/errors/${code}`, title: code, status, code },
+    {
+      type: `/errors/${code}`,
+      title: code,
+      status,
+      code,
+      ...(details ?? {}),
+    },
     { status }
   );
 
@@ -882,9 +1056,11 @@ type RuntimeSecrets = {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   APP_BASE_URL?: string;
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
 };
 
-export type RuntimeEnv = Env & RuntimeSecrets;
+export type RuntimeEnv = Omit<Env, "EMAIL" | "EMAIL_FROM"> & RuntimeSecrets;
 
 const parsePositiveInteger = (value: string | undefined): number | null => {
   if (!value || !/^\d+$/.test(value)) return null;

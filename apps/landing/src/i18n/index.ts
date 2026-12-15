@@ -60,4 +60,12 @@ export function getStudioUrl(locale: Locale): string {
   return locale === "fr" ? appendLocaleParam(baseUrl, "fr") : baseUrl;
 }
 
+export function getGiftUrl(locale: Locale): string {
+  const baseUrl =
+    import.meta.env.VITE_APP_URL?.trim().replace(/\/$/, "") ||
+    DEFAULT_STUDIO_URL;
+  const giftUrl = `${baseUrl}/gift`;
+  return locale === "fr" ? appendLocaleParam(giftUrl, "fr") : giftUrl;
+}
+
 export default i18n;

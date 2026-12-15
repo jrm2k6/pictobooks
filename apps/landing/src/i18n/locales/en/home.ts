@@ -126,6 +126,7 @@ const home = {
       "One-time payment, never a subscription",
     ],
     cta: "Create Your Coloring Book",
+    giftCta: "Or give Pictobook as a gift →",
     noCardNote: "No credit card needed to preview your first 5 pages.",
     lengthHeading: "Pick your exact length",
     lengthSubheading:

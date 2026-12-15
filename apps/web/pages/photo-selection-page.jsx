@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useCreateBookRun } from "../hooks/use-create-book-run.js";
+import { useMyGiftVouchers } from "../hooks/use-gift-vouchers.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useApiClient } from "../api-client.js";
 import { formatApiError } from "../alpha-limits.js";
@@ -25,13 +26,20 @@ const MAX_BYTES = 26_214_400; // 25 MB per photo
 export function PhotoSelectionPage() {
   const { t } = useTranslation();
   const locale = getActiveLocale();
-  const { bookId, stylePackVersion: rawStylePackVersion } = useSearch({
+  const {
+    bookId,
+    stylePackVersion: rawStylePackVersion,
+    voucherId,
+  } = useSearch({
     strict: false,
   });
   const stylePackVersion = normalizeStylePackVersion(rawStylePackVersion);
   const navigate = useNavigate();
   const api = useApiClient();
   const { mutateAsync: createBookRun } = useCreateBookRun();
+  const { data: myVouchers, isLoading: isLoadingVouchers } = useMyGiftVouchers({
+    enabled: Boolean(voucherId),
+  });
   const {
     minPhotosPerRun: minPhotos,
     maxPhotosPerRun: maxPhotos,
@@ -40,21 +48,32 @@ export function PhotoSelectionPage() {
     extraPageCents,
   } = usePipelineConfig();
 
+  const activeVoucher = voucherId
+    ? ((myVouchers ?? []).find(
+        v => v.voucherId === voucherId && v.status === "claimed"
+      ) ?? null)
+    : null;
+  const effectiveMaxPhotos = activeVoucher
+    ? Math.min(maxPhotos, activeVoucher.pageCount)
+    : maxPhotos;
+
   // Each photo: { file: File, preview: string, name: string }
   const [photos, setPhotos] = useState([]);
   const [uploadStatus, setUploadStatus] = useState(null); // null | 'uploading' | 'error'
   const [uploadError, setUploadError] = useState(null);
 
+  const isWaitingForVoucher = Boolean(voucherId) && isLoadingVouchers;
+  const isOverLimit = photos.length > effectiveMaxPhotos;
   const hasValidCount =
-    photos.length >= minPhotos && photos.length <= maxPhotos;
+    photos.length >= minPhotos && photos.length <= effectiveMaxPhotos;
 
   const handleFileChange = useCallback(
     e => {
       const selected = Array.from(e.currentTarget.files ?? []);
-      const availableSlots = Math.max(0, maxPhotos - photos.length);
+      const availableSlots = Math.max(0, effectiveMaxPhotos - photos.length);
       const toAdd = selected
-        .slice(0, availableSlots)
-        .filter(f => f.size <= MAX_BYTES);
+        .filter(f => f.size <= MAX_BYTES)
+        .slice(0, availableSlots);
       const newPhotos = toAdd.map(file => ({
         file,
         preview: URL.createObjectURL(file),
@@ -63,7 +82,7 @@ export function PhotoSelectionPage() {
       setPhotos(prev => [...prev, ...newPhotos]);
       e.currentTarget.value = "";
     },
-    [photos.length, maxPhotos]
+    [photos.length, effectiveMaxPhotos]
   );
 
   function removePhoto(index) {
@@ -133,13 +152,16 @@ export function PhotoSelectionPage() {
         // sessionStorage may be blocked in private windows — not fatal
       }
 
-      navigate({ to: "/books/new/order", search: { bookId, runId } });
+      navigate({
+        to: "/books/new/order",
+        search: { bookId, runId, ...(voucherId ? { voucherId } : {}) },
+      });
     } catch (err) {
       setUploadStatus("error");
       setUploadError(
         formatApiError(err, {
           minPhotosPerRun: minPhotos,
-          maxPhotosPerRun: maxPhotos,
+          maxPhotosPerRun: effectiveMaxPhotos,
           fallback: t("photoSelection.uploadFailed"),
           t,
         })
@@ -161,9 +183,24 @@ export function PhotoSelectionPage() {
       <header className={styles.header}>
         <span className={styles.eyebrow}>{t("photoSelection.eyebrow")}</span>
         <h1 className={styles.heading}>
-          {t("photoSelection.heading", { min: minPhotos, max: maxPhotos })}
+          {t("photoSelection.heading", {
+            min: minPhotos,
+            max: effectiveMaxPhotos,
+          })}
         </h1>
         <p className={styles.lead}>{t("photoSelection.lead")}</p>
+        {activeVoucher && (
+          <div className={styles.giftBadge} role="status">
+            {activeVoucher.buyerName
+              ? t("photoSelection.giftIncludedWithBuyer", {
+                  count: activeVoucher.pageCount,
+                  buyer: activeVoucher.buyerName,
+                })
+              : t("photoSelection.giftIncluded", {
+                  count: activeVoucher.pageCount,
+                })}
+          </div>
+        )}
       </header>
 
       <label className={styles.uploadZone} htmlFor="photo-picker">
@@ -182,7 +219,11 @@ export function PhotoSelectionPage() {
           accept={ACCEPTED_TYPES}
           multiple
           hidden
-          disabled={photos.length >= maxPhotos || isUploading}
+          disabled={
+            photos.length >= effectiveMaxPhotos ||
+            isUploading ||
+            isWaitingForVoucher
+          }
           onChange={handleFileChange}
         />
       </label>
@@ -228,8 +269,15 @@ export function PhotoSelectionPage() {
               {" · "}
               {t("photoSelection.minMaxHint", {
                 min: minPhotos,
-                max: maxPhotos,
+                max: effectiveMaxPhotos,
                 preview: previewPageCount,
+              })}
+            </>
+          ) : activeVoucher ? (
+            <>
+              {" · "}
+              {t("photoSelection.giftIncludedSummary", {
+                count: activeVoucher.pageCount,
               })}
             </>
           ) : photos.length <= previewPageCount ? (
@@ -257,6 +305,16 @@ export function PhotoSelectionPage() {
           {t("photoSelection.privacyNote")}
         </span>
       </div>
+
+      {isOverLimit && (
+        <p className={styles.errorMsg} role="alert">
+          {t("photoSelection.overLimitError", {
+            count: photos.length,
+            max: effectiveMaxPhotos,
+            excess: photos.length - effectiveMaxPhotos,
+          })}
+        </p>
+      )}
 
       {uploadError && (
         <p className={styles.errorMsg} role="alert">

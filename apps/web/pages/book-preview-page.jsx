@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { useApiClient, UnauthorizedError } from "../api-client.js";
+import { ApiError, useApiClient, UnauthorizedError } from "../api-client.js";
 import {
   canContinueReview,
   includedPageSlots,
@@ -17,6 +17,10 @@ import {
 } from "../hooks/use-book-share.js";
 import { useCreateCheckout } from "../hooks/use-create-checkout.js";
 import { useCreateDraftOrder } from "../hooks/use-create-draft-order.js";
+import {
+  useMyGiftVouchers,
+  useRedeemGiftVoucherOnBook,
+} from "../hooks/use-gift-vouchers.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useUpdateBook } from "../hooks/use-update-book.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
@@ -65,7 +69,9 @@ export function BookPreviewPage() {
   const { t } = useTranslation();
   const locale = getActiveLocale();
   const defaultCoverTitle = getDefaultCoverTitle(t);
-  const { bookId, runId, checkout, orderId } = useSearch({ strict: false });
+  const { bookId, runId, checkout, orderId, voucherId } = useSearch({
+    strict: false,
+  });
   const navigate = useNavigate();
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -90,12 +96,15 @@ export function BookPreviewPage() {
   const createDraftOrder = useCreateDraftOrder(bookId);
   const createBookShare = useCreateBookShare(bookId);
   const revokeBookShare = useRevokeBookShare(bookId);
+  const redeemGiftVoucher = useRedeemGiftVoucherOnBook(bookId);
 
   const [form, setForm] = useState(() => initialBookForm(book));
   const [hydratedBookId, setHydratedBookId] = useState(null);
   const [justSaved, setJustSaved] = useState(false);
   const [pendingCheckoutMode, setPendingCheckoutMode] = useState(null);
   const [checkoutError, setCheckoutError] = useState(null);
+  const [voucherRedeemError, setVoucherRedeemError] = useState(null);
+  const redeemIdempotencyKeyRef = useRef({ scope: null, key: null });
   const [dismissedCancel, setDismissedCancel] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
@@ -146,6 +155,13 @@ export function BookPreviewPage() {
   const isPaid = Boolean(paidOrder);
   const isConfirmingPayment = isReturningFromSuccess && !isPaid;
   const canDownloadPdf = isPaid || printablePdfEnabled || configPdfEnabled;
+
+  const myVouchersQuery = useMyGiftVouchers({
+    enabled: Boolean(bookId) && !isPaid,
+  });
+  const claimedVouchers = (myVouchersQuery.data ?? []).filter(
+    v => v.status === "claimed"
+  );
 
   // Timeout guard for webhook confirmation polling (~30s)
   useEffect(() => {
@@ -201,6 +217,18 @@ export function BookPreviewPage() {
     : null;
 
   const fullBookPageCount = slots.length + queuedPhotoCount;
+  const activeVoucher = selectClaimedVoucher(
+    claimedVouchers,
+    voucherId,
+    fullBookPageCount
+  );
+  const canRedeemFullWithVoucher =
+    Boolean(activeVoucher) && fullBookPageCount <= activeVoucher.pageCount;
+  const canRedeemPreviewOnlyWithVoucher =
+    Boolean(activeVoucher) &&
+    !canRedeemFullWithVoucher &&
+    queuedPhotoCount > 0 &&
+    slots.length <= activeVoucher.pageCount;
   const pricingOpts = {
     baseIncludedPages: previewPageCount,
     basePriceCents,
@@ -378,8 +406,101 @@ export function BookPreviewPage() {
     }
   }
 
+  async function handleRedeemGiftVoucher(modeOverride) {
+    if (!bookId || !runId || !canDownload || !activeVoucher) return;
+    setVoucherRedeemError(null);
+    const mode =
+      modeOverride ?? (queuedPhotoCount > 0 ? "full_book" : "preview_only");
+    const scope = `${bookId}:${runId}:${activeVoucher.voucherId}:${mode}`;
+    if (redeemIdempotencyKeyRef.current.scope !== scope) {
+      redeemIdempotencyKeyRef.current = {
+        scope,
+        key: crypto.randomUUID(),
+      };
+    }
+
+    try {
+      if (isDirty) {
+        await updateBook.mutateAsync(buildBookUpdatePayload(form));
+        setJustSaved(true);
+      }
+      const result = await redeemGiftVoucher.mutateAsync({
+        payload: {
+          voucherId: activeVoucher.voucherId,
+          mode,
+          runId,
+        },
+        idempotencyKey: redeemIdempotencyKeyRef.current.key,
+      });
+      captureEvent("gift_voucher_redeemed", {
+        bookId,
+        runId,
+        voucherId: activeVoucher.voucherId,
+        mode,
+        bookPageCount:
+          mode === "preview_only" ? slots.length : fullBookPageCount,
+        giftPageCount: activeVoucher.pageCount,
+      });
+      if (result?.mode === "full_book" && result?.remainderRunId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["book-pages", bookId, runId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["book-orders", bookId],
+        });
+        void queryClient.invalidateQueries({ queryKey: ["my-gift-vouchers"] });
+        void queryClient.invalidateQueries({ queryKey: ["books"] });
+        void queryClient.invalidateQueries({
+          queryKey: ["book-share", bookId],
+        });
+        navigate({
+          to: "/books/new/creating",
+          search: { bookId, runId: result.remainderRunId },
+          replace: true,
+        });
+        return;
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["book-pages", bookId, runId],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["book-orders", bookId] }),
+        queryClient.invalidateQueries({ queryKey: ["my-gift-vouchers"] }),
+        queryClient.invalidateQueries({ queryKey: ["books"] }),
+        queryClient.invalidateQueries({ queryKey: ["book-share", bookId] }),
+      ]);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) return;
+      if (err instanceof ApiError) {
+        if (err.code === "gift_page_limit_exceeded") {
+          setVoucherRedeemError(
+            t("bookPreview.voucher.overLimitError", {
+              giftPages: activeVoucher.pageCount,
+              bookPages: fullBookPageCount,
+            })
+          );
+          return;
+        }
+        if (err.code === "voucher_already_redeemed") {
+          setVoucherRedeemError(t("bookPreview.voucher.alreadyRedeemedError"));
+          void myVouchersQuery.refetch();
+          return;
+        }
+        if (err.code === "already_paid") {
+          void ordersQuery.refetch();
+          void refetchBookPages();
+          return;
+        }
+      }
+      setVoucherRedeemError(t("bookPreview.voucher.redeemError"));
+    }
+  }
+
   function handleBackToReview() {
-    navigate({ to: "/books/new/pages", search: { bookId, runId } });
+    navigate({
+      to: "/books/new/pages",
+      search: { bookId, runId, ...(voucherId ? { voucherId } : {}) },
+    });
   }
 
   const activeTemplate = getCoverTemplate(form.coverTemplate);
@@ -751,84 +872,227 @@ export function BookPreviewPage() {
                   </p>
                 )}
             </div>
-          ) : queuedPhotoCount > 0 ? (
-            <div className={styles.unlockTwoCol}>
-              <div
-                className={`${styles.unlockCard} ${styles.unlockCardPrimary}`}
-              >
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  disabled={
-                    !canDownload ||
-                    pendingCheckoutMode !== null ||
-                    updateBook.isPending
-                  }
-                  onClick={() => handleStartCheckout("full_book")}
-                >
-                  {pendingCheckoutMode === "full_book"
-                    ? t("bookPreview.redirectingCheckout")
-                    : t("bookPreview.unlockFullBook", {
-                        count: fullBookPageCount,
-                        price: formatBookPrice(fullBookPriceCents, locale),
-                      })}
-                </button>
-                <p className={styles.unlockSubtext}>
-                  {t("bookPreview.unlockFullBookSub", {
-                    count: queuedPhotoCount,
-                  })}
-                </p>
-              </div>
-
-              <div className={styles.unlockCard}>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={
-                    !canDownload ||
-                    pendingCheckoutMode !== null ||
-                    updateBook.isPending
-                  }
-                  onClick={() => handleStartCheckout("preview_only")}
-                >
-                  {pendingCheckoutMode === "preview_only"
-                    ? t("bookPreview.redirectingCheckout")
-                    : t("bookPreview.unlockPreviewOnly", {
-                        count: slots.length,
-                        price: formatBookPrice(previewOnlyPriceCents, locale),
-                      })}
-                </button>
-                <p className={styles.unlockSubtext}>
-                  {t("bookPreview.unlockPreviewOnlySub", {
-                    count: queuedPhotoCount,
-                    pages: slots.length,
-                  })}
-                </p>
-              </div>
-            </div>
           ) : (
-            <div className={styles.unlockSingle}>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                disabled={
-                  !canDownload ||
-                  pendingCheckoutMode !== null ||
-                  updateBook.isPending
-                }
-                onClick={() => handleStartCheckout("preview_only")}
-              >
-                {pendingCheckoutMode === "preview_only"
-                  ? t("bookPreview.redirectingCheckout")
-                  : t("bookPreview.unlockAndDownload", {
-                      count: slots.length,
-                      price: formatBookPrice(previewOnlyPriceCents, locale),
-                    })}
-              </button>
-              <p className={styles.unlockSubtext}>
-                {t("bookPreview.unlockSingleSub")}
-              </p>
-            </div>
+            <>
+              {activeVoucher &&
+                (canRedeemFullWithVoucher ? (
+                  <div className={styles.voucherCard}>
+                    <div className={styles.voucherCardHeader}>
+                      <span className={styles.voucherEyebrow}>
+                        {t("bookPreview.voucher.eyebrow")}
+                      </span>
+                      <h3 className={styles.voucherTitle}>
+                        {activeVoucher.buyerName
+                          ? t("bookPreview.voucher.readyTitleWithBuyer", {
+                              buyer: activeVoucher.buyerName,
+                              count: activeVoucher.pageCount,
+                            })
+                          : t("bookPreview.voucher.readyTitle", {
+                              count: activeVoucher.pageCount,
+                            })}
+                      </h3>
+                      <p className={styles.voucherCopy}>
+                        {queuedPhotoCount > 0
+                          ? t("bookPreview.voucher.readyCopyWithQueued", {
+                              total: fullBookPageCount,
+                              queued: queuedPhotoCount,
+                            })
+                          : t("bookPreview.voucher.readyCopy", {
+                              total: fullBookPageCount,
+                            })}
+                      </p>
+                      {activeVoucher.giftMessage && (
+                        <p className={styles.voucherNote}>
+                          “{activeVoucher.giftMessage}”
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.primaryBtn}
+                      disabled={
+                        !canDownload ||
+                        redeemGiftVoucher.isPending ||
+                        pendingCheckoutMode !== null ||
+                        updateBook.isPending
+                      }
+                      onClick={() =>
+                        handleRedeemGiftVoucher(
+                          queuedPhotoCount > 0 ? "full_book" : "preview_only"
+                        )
+                      }
+                    >
+                      {redeemGiftVoucher.isPending
+                        ? t("bookPreview.voucher.redeeming")
+                        : activeVoucher.buyerName
+                          ? t("bookPreview.voucher.unlockWithBuyerCta", {
+                              buyer: activeVoucher.buyerName,
+                              zeroPrice: formatBookPrice(0, locale),
+                            })
+                          : t("bookPreview.voucher.unlockCta", {
+                              zeroPrice: formatBookPrice(0, locale),
+                            })}
+                    </button>
+                    {voucherRedeemError && (
+                      <p className={styles.checkoutError} role="alert">
+                        {voucherRedeemError}
+                      </p>
+                    )}
+                  </div>
+                ) : canRedeemPreviewOnlyWithVoucher ? (
+                  <div className={styles.voucherWarning} role="status">
+                    <h3 className={styles.voucherWarningTitle}>
+                      {t("bookPreview.voucher.overLimitTitle", {
+                        giftPages: activeVoucher.pageCount,
+                      })}
+                    </h3>
+                    <p className={styles.voucherWarningBody}>
+                      {t("bookPreview.voucher.overLimitPreviewFallbackBody", {
+                        giftPages: activeVoucher.pageCount,
+                        bookPages: fullBookPageCount,
+                        previewPages: slots.length,
+                      })}
+                    </p>
+                    <div className={styles.voucherWarningActions}>
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        disabled={
+                          !canDownload ||
+                          redeemGiftVoucher.isPending ||
+                          pendingCheckoutMode !== null ||
+                          updateBook.isPending
+                        }
+                        onClick={() => handleRedeemGiftVoucher("preview_only")}
+                      >
+                        {redeemGiftVoucher.isPending
+                          ? t("bookPreview.voucher.redeeming")
+                          : t("bookPreview.voucher.unlockPreviewOnlyCta", {
+                              count: slots.length,
+                              zeroPrice: formatBookPrice(0, locale),
+                            })}
+                      </button>
+                    </div>
+                    {voucherRedeemError && (
+                      <p className={styles.checkoutError} role="alert">
+                        {voucherRedeemError}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className={styles.voucherWarning} role="status">
+                    <h3 className={styles.voucherWarningTitle}>
+                      {t("bookPreview.voucher.overLimitTitle", {
+                        giftPages: activeVoucher.pageCount,
+                      })}
+                    </h3>
+                    <p className={styles.voucherWarningBody}>
+                      {t("bookPreview.voucher.overLimitBody", {
+                        giftPages: activeVoucher.pageCount,
+                        bookPages: fullBookPageCount,
+                        excess: fullBookPageCount - activeVoucher.pageCount,
+                      })}
+                    </p>
+                    <div className={styles.voucherWarningActions}>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={handleBackToReview}
+                      >
+                        {t("bookPreview.voucher.trimInReviewCta")}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+              {queuedPhotoCount > 0 ? (
+                <div className={styles.unlockTwoCol}>
+                  <div
+                    className={`${styles.unlockCard} ${styles.unlockCardPrimary}`}
+                  >
+                    <button
+                      type="button"
+                      className={styles.primaryBtn}
+                      disabled={
+                        !canDownload ||
+                        pendingCheckoutMode !== null ||
+                        redeemGiftVoucher.isPending ||
+                        updateBook.isPending
+                      }
+                      onClick={() => handleStartCheckout("full_book")}
+                    >
+                      {pendingCheckoutMode === "full_book"
+                        ? t("bookPreview.redirectingCheckout")
+                        : t("bookPreview.unlockFullBook", {
+                            count: fullBookPageCount,
+                            price: formatBookPrice(fullBookPriceCents, locale),
+                          })}
+                    </button>
+                    <p className={styles.unlockSubtext}>
+                      {t("bookPreview.unlockFullBookSub", {
+                        count: queuedPhotoCount,
+                      })}
+                    </p>
+                  </div>
+
+                  <div className={styles.unlockCard}>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={
+                        !canDownload ||
+                        pendingCheckoutMode !== null ||
+                        redeemGiftVoucher.isPending ||
+                        updateBook.isPending
+                      }
+                      onClick={() => handleStartCheckout("preview_only")}
+                    >
+                      {pendingCheckoutMode === "preview_only"
+                        ? t("bookPreview.redirectingCheckout")
+                        : t("bookPreview.unlockPreviewOnly", {
+                            count: slots.length,
+                            price: formatBookPrice(
+                              previewOnlyPriceCents,
+                              locale
+                            ),
+                          })}
+                    </button>
+                    <p className={styles.unlockSubtext}>
+                      {t("bookPreview.unlockPreviewOnlySub", {
+                        count: queuedPhotoCount,
+                        pages: slots.length,
+                      })}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className={styles.unlockSingle}>
+                  <button
+                    type="button"
+                    className={
+                      activeVoucher ? styles.secondaryBtn : styles.primaryBtn
+                    }
+                    disabled={
+                      !canDownload ||
+                      pendingCheckoutMode !== null ||
+                      redeemGiftVoucher.isPending ||
+                      updateBook.isPending
+                    }
+                    onClick={() => handleStartCheckout("preview_only")}
+                  >
+                    {pendingCheckoutMode === "preview_only"
+                      ? t("bookPreview.redirectingCheckout")
+                      : t("bookPreview.unlockAndDownload", {
+                          count: slots.length,
+                          price: formatBookPrice(previewOnlyPriceCents, locale),
+                        })}
+                  </button>
+                  <p className={styles.unlockSubtext}>
+                    {t("bookPreview.unlockSingleSub")}
+                  </p>
+                </div>
+              )}
+            </>
           )}
 
           {checkoutError && (
@@ -1027,6 +1291,25 @@ export function BookPreviewPage() {
       </div>
     </AppShell>
   );
+}
+
+function selectClaimedVoucher(
+  claimedVouchers,
+  targetVoucherId,
+  fullBookPageCount
+) {
+  if (!Array.isArray(claimedVouchers) || claimedVouchers.length === 0) {
+    return null;
+  }
+  if (targetVoucherId) {
+    const explicit = claimedVouchers.find(v => v.voucherId === targetVoucherId);
+    if (explicit) return explicit;
+  }
+  const covering = claimedVouchers
+    .filter(v => v.pageCount >= fullBookPageCount)
+    .sort((a, b) => a.pageCount - b.pageCount);
+  if (covering.length > 0) return covering[0];
+  return [...claimedVouchers].sort((a, b) => b.pageCount - a.pageCount)[0];
 }
 
 function findPaidOrder(orders, targetOrderId) {

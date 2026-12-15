@@ -870,3 +870,94 @@
   margin: 6px 0 0;
   padding: 0;
 }
+
+/* ── Prepaid gift voucher redemption card & over-cap banner ───────────── */
+
+.voucherCard {
+  background: linear-gradient(
+    135deg,
+    oklch(0.99 0.018 55) 0%,
+    oklch(0.97 0.035 85) 100%
+  );
+  border: 2px solid oklch(from var(--color-gold) l c h / 0.75);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.voucherCardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.voucherEyebrow {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-coral);
+}
+
+.voucherTitle {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-navy);
+  margin: 0;
+  line-height: 1.25;
+}
+
+.voucherCopy {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.voucherNote {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-style: italic;
+  color: var(--color-navy);
+  margin: 0;
+}
+
+.voucherWarning {
+  background: oklch(0.97 0.03 65);
+  border: 1.5px solid oklch(0.82 0.1 65);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.voucherWarningTitle {
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-navy);
+  margin: 0;
+}
+
+.voucherWarningBody {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.voucherWarningActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}

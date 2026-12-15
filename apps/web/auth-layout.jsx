@@ -130,6 +130,7 @@ export function AuthLayout({
   intro,
   toggleText,
   toggleHref,
+  toggleSearch,
   toggleLinkText,
   children,
 }) {
@@ -155,7 +156,11 @@ export function AuthLayout({
           {toggleText && (
             <p className={styles.toggleRow}>
               {toggleText}{" "}
-              <Link to={toggleHref} className={styles.toggleLink}>
+              <Link
+                to={toggleHref}
+                search={toggleSearch}
+                className={styles.toggleLink}
+              >
                 {toggleLinkText}
               </Link>
             </p>

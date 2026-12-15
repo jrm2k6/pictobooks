@@ -1207,6 +1207,233 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/books/{bookId}/redeem-gift:
+    parameters:
+      - $ref: "#/components/parameters/BookId"
+    post:
+      tags: [Orders]
+      operationId: redeemGiftVoucherOnBook
+      summary: Redeem a claimed prepaid gift voucher on an owned book for $0
+      description: >-
+        Customer screen: `preview` (Book preview). Requires all included preview
+        pages (at least 1) to be human-approved and rejects books that already
+        have a `paid` order (`409 already_paid`). Hard-capped: if the book's
+        page count exceeds the voucher's prepaid `pageCount`, returns `409
+        gift_page_limit_exceeded` with `giftPageCount` and `bookPageCount`.
+        Atomically creates a `$0` paid order linked via `giftVoucherId`, marks
+        the voucher `redeemed`, revokes active share links, fails pending draft
+        orders, and launches a remainder run when `mode=full_book` has queued
+        photos.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemGiftVoucherRequest"
+      responses:
+        "201":
+          description: Gift voucher redeemed and $0 paid order created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RedeemGiftVoucherResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/gift-vouchers/checkout:
+    post:
+      tags: [Orders]
+      operationId: createGiftVoucherCheckout
+      summary: Create a Stripe Checkout session for a prepaid gift voucher
+      description: >-
+        Customer screen: `buy-gift` (`/gift`). Requires a verified Clerk JWT
+        and `Idempotency-Key`. Rate-limited to 5 checkouts per buyer per 10
+        minutes (`429 gift_checkout_rate_limited`). Creates a `pending_payment`
+        voucher row that activates only upon a verified Stripe
+        `checkout.session.completed` webhook.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGiftVoucherCheckoutRequest"
+      responses:
+        "201":
+          description: Stripe Checkout session created for the gift voucher
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateGiftVoucherCheckoutResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: Gift checkout rate limit exceeded (`gift_checkout_rate_limited`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/gift-vouchers/sent:
+    get:
+      tags: [Orders]
+      operationId: listSentGiftVouchers
+      summary: List prepaid gift vouchers purchased by the signed-in buyer
+      description: >-
+        Customer screen: `sent-gifts` (`/gifts`). Returns `Cache-Control:
+        private, no-store`. Withholds `voucherToken`, `voucherCode`, and
+        `redeemUrl` while a voucher is still `pending_payment`.
+      responses:
+        "200":
+          description: Sent gift vouchers owned by the current buyer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuyerGiftVouchersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/gift-vouchers/sent/{voucherId}:
+    parameters:
+      - $ref: "#/components/parameters/VoucherId"
+    get:
+      tags: [Orders]
+      operationId: getSentGiftVoucher
+      summary: Fetch one prepaid gift voucher purchased by the signed-in buyer
+      description: >-
+        Customer screen: `gift-confirmation` (`/gifts/$voucherId`). Polled
+        after Stripe Checkout returns until `status` transitions from
+        `pending_payment` to `active`. Returns `Cache-Control: private,
+        no-store`.
+      responses:
+        "200":
+          description: Buyer-scoped gift voucher details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuyerGiftVoucher"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/gift-vouchers/sent/{voucherId}/resend:
+    parameters:
+      - $ref: "#/components/parameters/VoucherId"
+    post:
+      tags: [Orders]
+      operationId: resendSentGiftVoucherEmail
+      summary: Resend the recipient gift email for an active sent voucher
+      description: >-
+        Customer screen: `gift-confirmation` (`/gifts/$voucherId`). Allowed
+        only when `status === "active"` and `recipientEmail` is set; capped at
+        3 resends (`429 resend_limit_reached`) with a 60-second cooldown
+        between sends (`429 resend_cooldown_active`). Sends through Cloudflare
+        Email Service (`env.EMAIL`).
+      responses:
+        "200":
+          description: Updated buyer gift voucher with refreshed delivery metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuyerGiftVoucher"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          description: Resend limit reached (`resend_limit_reached`) or 60s cooldown active (`resend_cooldown_active`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "502":
+          description: Email delivery failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/gift-vouchers/mine:
+    get:
+      tags: [Orders]
+      operationId: listMyGiftVouchers
+      summary: List prepaid gift vouchers claimed or redeemed by the signed-in user
+      description: >-
+        Customer screens: `library` (`/books`), `upload` (`/books/new/photos`),
+        and `preview` (`/books/new/preview`).
+      responses:
+        "200":
+          description: Claimed and redeemed gift vouchers for the current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipientGiftVouchersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/gift-vouchers/{tokenOrCode}:
+    parameters:
+      - $ref: "#/components/parameters/VoucherTokenOrCode"
+    get:
+      tags: [Orders]
+      operationId: getPublicGiftVoucher
+      summary: Public preview of a prepaid gift voucher by link token or code
+      description: >-
+        Customer screens: `redeem-gift` (`/redeem`, `/redeem/$token`).
+        Unauthenticated, bypasses alpha gating, and emits `Cache-Control:
+        private, no-store`. Returns `404` for unknown or `pending_payment`
+        vouchers. Redacts buyer/recipient names and gift message once status is
+        no longer `active` or `claimed`.
+      security: []
+      responses:
+        "200":
+          description: Public voucher preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicGiftVoucherResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/gift-vouchers/{tokenOrCode}/claim:
+    parameters:
+      - $ref: "#/components/parameters/VoucherTokenOrCode"
+    post:
+      tags: [Orders]
+      operationId: claimGiftVoucher
+      summary: Claim an active prepaid gift voucher into the signed-in account
+      description: >-
+        Customer screens: `redeem-gift` (`/redeem`, `/redeem/$token`). Requires
+        a verified Clerk JWT and bypasses the alpha allowlist so any recipient
+        can claim a gift. Atomically transitions `active` → `claimed` and
+        inserts an `alpha_invites` row for the recipient's email. Repeating
+        claim by the same user is idempotent (`200`).
+      responses:
+        "200":
+          description: Claimed gift voucher
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipientGiftVoucher"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /v1/shares/{shareToken}:
     parameters:
       - $ref: "#/components/parameters/ShareToken"
@@ -1416,10 +1643,14 @@ paths:
       summary: Receive and verify Stripe webhook events
       description: >-
         Authenticated exclusively via the `Stripe-Signature` HMAC-SHA256 header
-        (5-minute replay tolerance) rather than Clerk JWT. Idempotently marks
-        matching orders `paid` on `checkout.session.completed` and, for
-        `full_book` orders with queued remainder photos, launches a single
-        `page_addition` remainder run.
+        (5-minute replay tolerance) rather than Clerk JWT. On
+        `checkout.session.completed`, idempotently marks matching book orders
+        `paid` (launching a single `page_addition` remainder run for `full_book`
+        orders with queued remainder photos) or activates matching prepaid
+        `gift_voucher` checkouts (`pending_payment` → `active`) and triggers
+        confirmation/recipient emails. On `charge.refunded` and
+        `charge.dispute.created`, marks matching unredeemed gift vouchers as
+        `refunded` or `disputed` while preserving already-redeemed vouchers.
       security: []
       parameters:
         - name: Stripe-Signature
@@ -1680,6 +1911,62 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /v1/admin/gift-vouchers:
+    get:
+      tags: [Admin]
+      operationId: listAdminGiftVouchers
+      summary: List all prepaid gift vouchers across all buyers
+      description: >-
+        Internal admin screen: `admin-gift-vouchers` (`/admin/gift-vouchers`).
+        Returns all `gift_vouchers` rows newest first, including Stripe IDs,
+        email delivery timestamps, and `recipientEmailLastError`. Fails closed
+        with `403 admin_access_required` for non-admin accounts.
+      responses:
+        "200":
+          description: All prepaid gift vouchers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminGiftVouchersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/admin/gift-vouchers/{voucherId}/revoke:
+    parameters:
+      - $ref: "#/components/parameters/VoucherId"
+    post:
+      tags: [Admin]
+      operationId: revokeAdminGiftVoucher
+      summary: Revoke an unredeemed prepaid gift voucher
+      description: >-
+        Internal admin screen: `admin-gift-vouchers` (`/admin/gift-vouchers`).
+        Marks an unredeemed voucher as `refunded` (idempotent if already
+        `refunded`). Rejects already-redeemed vouchers with `409
+        voucher_already_redeemed`.
+      responses:
+        "200":
+          description: Revoked gift voucher
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminGiftVoucher"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin access required (`admin_access_required`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   securitySchemes:
     clerkBearer:
@@ -1735,6 +2022,22 @@ components:
       schema:
         type: string
         minLength: 16
+        maxLength: 128
+    VoucherId:
+      name: voucherId
+      in: path
+      required: true
+      description: Prepaid gift voucher identifier (e.g. `voucher-<stable>`).
+      schema:
+        type: string
+    VoucherTokenOrCode:
+      name: tokenOrCode
+      in: path
+      required: true
+      description: High-entropy URL-safe voucher token or human-readable `PICTO-XXXX-XXXX` code.
+      schema:
+        type: string
+        minLength: 8
         maxLength: 128
   responses:
     BadRequest:
@@ -2359,7 +2662,7 @@ components:
           maximum: 30
         totalCents:
           type: integer
-          minimum: 499
+          minimum: 0
         currency:
           type: string
           enum: [usd, eur]
@@ -2389,6 +2692,7 @@ components:
               payerName,
               payerEmail,
               giftMessage,
+              giftVoucherId,
             ]
           properties:
             bookId:
@@ -2427,6 +2731,9 @@ components:
               format: email
             giftMessage:
               type: [string, "null"]
+            giftVoucherId:
+              type: [string, "null"]
+              description: Prepaid gift voucher ID when the order was fulfilled via a $0 voucher redemption.
     BookShare:
       type: object
       required: [shareId, shareToken, shareUrl, createdAt]
@@ -2698,7 +3005,7 @@ components:
           type: [string, "null"]
         totalCents:
           type: integer
-          minimum: 499
+          minimum: 0
         currency:
           type: string
           enum: [usd, eur]
@@ -3152,3 +3459,434 @@ components:
         email:
           type: string
           format: email
+    GiftVoucherStatus:
+      type: string
+      enum:
+        [
+          pending_payment,
+          active,
+          claimed,
+          redeemed,
+          expired,
+          refunded,
+          disputed,
+        ]
+    CreateGiftVoucherCheckoutRequest:
+      type: object
+      required: [pageCount]
+      properties:
+        pageCount:
+          type: integer
+          minimum: 5
+          maximum: 30
+        currency:
+          type: string
+          enum: [usd, eur]
+          default: usd
+        locale:
+          type: string
+          enum: [en, fr]
+          default: en
+        buyerName:
+          type: [string, "null"]
+          maxLength: 80
+        recipientName:
+          type: [string, "null"]
+          maxLength: 80
+        recipientEmail:
+          type: [string, "null"]
+          format: email
+          maxLength: 254
+        giftMessage:
+          type: [string, "null"]
+          maxLength: 500
+        successUrl:
+          type: string
+          format: uri
+        cancelUrl:
+          type: string
+          format: uri
+    CreateGiftVoucherCheckoutResponse:
+      type: object
+      required:
+        [voucherId, checkoutUrl, pageCount, totalCents, currency, locale]
+      properties:
+        voucherId:
+          type: string
+        checkoutUrl:
+          type: string
+          format: uri
+        pageCount:
+          type: integer
+          minimum: 5
+          maximum: 30
+        totalCents:
+          type: integer
+          minimum: 499
+        currency:
+          type: string
+          enum: [usd, eur]
+        locale:
+          type: string
+          enum: [en, fr]
+    BuyerGiftVoucher:
+      type: object
+      required:
+        [
+          voucherId,
+          status,
+          pageCount,
+          baseIncludedPages,
+          baseCents,
+          extraPageCents,
+          totalCents,
+          currency,
+          locale,
+          buyerName,
+          buyerEmail,
+          recipientName,
+          recipientEmail,
+          giftMessage,
+          voucherToken,
+          voucherCode,
+          redeemUrl,
+          paidAt,
+          buyerEmailSentAt,
+          recipientEmailSentAt,
+          recipientEmailResendCount,
+          claimedAt,
+          redeemedAt,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        voucherId:
+          type: string
+        status:
+          $ref: "#/components/schemas/GiftVoucherStatus"
+        pageCount:
+          type: integer
+          minimum: 5
+          maximum: 30
+        baseIncludedPages:
+          type: integer
+        baseCents:
+          type: integer
+        extraPageCents:
+          type: integer
+        totalCents:
+          type: integer
+        currency:
+          type: string
+          enum: [usd, eur]
+        locale:
+          type: string
+          enum: [en, fr]
+        buyerName:
+          type: [string, "null"]
+        buyerEmail:
+          type: [string, "null"]
+          format: email
+        recipientName:
+          type: [string, "null"]
+        recipientEmail:
+          type: [string, "null"]
+          format: email
+        giftMessage:
+          type: [string, "null"]
+        voucherToken:
+          type: [string, "null"]
+          description: Null while status is `pending_payment`.
+        voucherCode:
+          type: [string, "null"]
+          description: Null while status is `pending_payment`.
+        redeemUrl:
+          type: [string, "null"]
+          format: uri
+          description: Null while status is `pending_payment`.
+        paidAt:
+          type: [string, "null"]
+          format: date-time
+        buyerEmailSentAt:
+          type: [string, "null"]
+          format: date-time
+        recipientEmailSentAt:
+          type: [string, "null"]
+          format: date-time
+        recipientEmailResendCount:
+          type: integer
+          minimum: 0
+        claimedAt:
+          type: [string, "null"]
+          format: date-time
+        redeemedAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    BuyerGiftVouchersResponse:
+      type: object
+      required: [vouchers]
+      properties:
+        vouchers:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuyerGiftVoucher"
+    RecipientGiftVoucher:
+      type: object
+      required:
+        [
+          voucherId,
+          status,
+          pageCount,
+          currency,
+          locale,
+          buyerName,
+          recipientName,
+          giftMessage,
+          claimedAt,
+          redeemedBookId,
+          redeemedOrderId,
+          redeemedAt,
+        ]
+      properties:
+        voucherId:
+          type: string
+        status:
+          $ref: "#/components/schemas/GiftVoucherStatus"
+        pageCount:
+          type: integer
+          minimum: 5
+          maximum: 30
+        currency:
+          type: string
+          enum: [usd, eur]
+        locale:
+          type: string
+          enum: [en, fr]
+        buyerName:
+          type: [string, "null"]
+        recipientName:
+          type: [string, "null"]
+        giftMessage:
+          type: [string, "null"]
+        claimedAt:
+          type: [string, "null"]
+          format: date-time
+        redeemedBookId:
+          type: [string, "null"]
+        redeemedOrderId:
+          type: [string, "null"]
+        redeemedAt:
+          type: [string, "null"]
+          format: date-time
+    RecipientGiftVouchersResponse:
+      type: object
+      required: [vouchers]
+      properties:
+        vouchers:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecipientGiftVoucher"
+    PublicGiftVoucherResponse:
+      type: object
+      required: [status, pageCount, buyerName, recipientName, giftMessage]
+      properties:
+        voucherId:
+          type: string
+          description: Present only when status is `active` or `claimed`.
+        status:
+          $ref: "#/components/schemas/GiftVoucherStatus"
+        pageCount:
+          type: integer
+          minimum: 5
+          maximum: 30
+        currency:
+          type: string
+          enum: [usd, eur]
+          description: Present only when status is `active` or `claimed`.
+        locale:
+          type: string
+          enum: [en, fr]
+          description: Present only when status is `active` or `claimed`.
+        buyerName:
+          type: [string, "null"]
+        recipientName:
+          type: [string, "null"]
+        giftMessage:
+          type: [string, "null"]
+    RedeemGiftVoucherRequest:
+      type: object
+      required: [voucherId, mode]
+      properties:
+        voucherId:
+          type: string
+        mode:
+          type: string
+          enum: [preview_only, full_book]
+        runId:
+          type: string
+    RedeemGiftVoucherResponse:
+      type: object
+      required:
+        [
+          orderId,
+          voucherId,
+          bookId,
+          runId,
+          mode,
+          status,
+          paidPageCount,
+          bookPageCount,
+          totalCents,
+          currency,
+          remainderRunId,
+          paidAt,
+        ]
+      properties:
+        orderId:
+          type: string
+        voucherId:
+          type: string
+        bookId:
+          type: string
+        runId:
+          type: string
+        mode:
+          type: string
+          enum: [preview_only, full_book]
+        status:
+          type: string
+          enum: [paid]
+        paidPageCount:
+          type: integer
+          minimum: 5
+          maximum: 30
+        bookPageCount:
+          type: integer
+          minimum: 1
+          maximum: 30
+        totalCents:
+          type: integer
+          enum: [0]
+        currency:
+          type: string
+          enum: [usd, eur]
+        remainderRunId:
+          type: [string, "null"]
+        paidAt:
+          type: string
+          format: date-time
+    AdminGiftVoucher:
+      type: object
+      required:
+        [
+          voucherId,
+          buyerUserId,
+          voucherCode,
+          status,
+          pageCount,
+          totalCents,
+          currency,
+          locale,
+          buyerName,
+          buyerEmail,
+          recipientName,
+          recipientEmail,
+          giftMessage,
+          stripeCheckoutSessionId,
+          stripePaymentIntentId,
+          paidAt,
+          buyerEmailSentAt,
+          recipientEmailSentAt,
+          recipientEmailResendCount,
+          recipientEmailLastError,
+          claimedByUserId,
+          claimedAt,
+          redeemedBookId,
+          redeemedOrderId,
+          redeemedAt,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        voucherId:
+          type: string
+        buyerUserId:
+          type: string
+        voucherCode:
+          type: string
+        status:
+          $ref: "#/components/schemas/GiftVoucherStatus"
+        pageCount:
+          type: integer
+          minimum: 5
+          maximum: 30
+        totalCents:
+          type: integer
+        currency:
+          type: string
+          enum: [usd, eur]
+        locale:
+          type: string
+          enum: [en, fr]
+        buyerName:
+          type: [string, "null"]
+        buyerEmail:
+          type: [string, "null"]
+          format: email
+        recipientName:
+          type: [string, "null"]
+        recipientEmail:
+          type: [string, "null"]
+          format: email
+        giftMessage:
+          type: [string, "null"]
+        stripeCheckoutSessionId:
+          type: [string, "null"]
+        stripePaymentIntentId:
+          type: [string, "null"]
+        paidAt:
+          type: [string, "null"]
+          format: date-time
+        buyerEmailSentAt:
+          type: [string, "null"]
+          format: date-time
+        recipientEmailSentAt:
+          type: [string, "null"]
+          format: date-time
+        recipientEmailResendCount:
+          type: integer
+          minimum: 0
+        recipientEmailLastError:
+          type: [string, "null"]
+        claimedByUserId:
+          type: [string, "null"]
+        claimedAt:
+          type: [string, "null"]
+          format: date-time
+        redeemedBookId:
+          type: [string, "null"]
+        redeemedOrderId:
+          type: [string, "null"]
+        redeemedAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AdminGiftVouchersResponse:
+      type: object
+      required: [vouchers]
+      properties:
+        vouchers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminGiftVoucher"

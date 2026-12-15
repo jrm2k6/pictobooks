@@ -20,7 +20,7 @@ import styles from "./order-pages-page.module.css";
  */
 export function OrderPagesPage() {
   const { t } = useTranslation();
-  const { bookId, runId } = useSearch({ strict: false });
+  const { bookId, runId, voucherId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -122,7 +122,7 @@ export function OrderPagesPage() {
     }
     navigate({
       to: "/books/new/creating",
-      search: { bookId, runId },
+      search: { bookId, runId, ...(voucherId ? { voucherId } : {}) },
       replace: Boolean(result?.alreadyStarted),
     });
   }

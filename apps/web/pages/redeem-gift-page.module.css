@@ -1,0 +1,400 @@
+/* ── RedeemGiftPage ────────────────────────────────────────────────────── */
+
+.container {
+  max-width: 600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ── Code entry card (/redeem) ─────────────────────────────────────────── */
+
+.entryCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 36px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: 0 12px 32px oklch(from var(--color-navy) l c h / 0.06);
+}
+
+.eyebrow {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-coral);
+}
+
+.heading {
+  font-family: var(--font-heading);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+  line-height: 1.2;
+}
+
+.lead {
+  font-family: var(--font-body);
+  font-size: 15px;
+  color: var(--color-text-secondary);
+  margin: 0;
+  line-height: 1.55;
+}
+
+.codeForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.fieldLabel {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.codeInputRow {
+  display: flex;
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .codeInputRow {
+    flex-direction: column;
+  }
+
+  .entryCard {
+    padding: 26px 20px;
+  }
+}
+
+.codeInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-navy);
+  background: var(--color-bg);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  transition: border-color 0.15s;
+
+  &::placeholder {
+    font-weight: 500;
+    color: var(--color-text-muted);
+    letter-spacing: 0.06em;
+  }
+
+  &:focus {
+    outline: none;
+    border-color: var(--color-coral);
+    background: var(--color-surface);
+  }
+}
+
+.codeHint {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin: 0;
+}
+
+/* ── Gift unboxing card (/redeem/$token) ───────────────────────────────── */
+
+.giftCard {
+  background: linear-gradient(
+    145deg,
+    oklch(0.99 0.015 55) 0%,
+    var(--color-surface) 55%,
+    oklch(0.97 0.03 85) 100%
+  );
+  border: 2px solid oklch(from var(--color-gold) l c h / 0.65);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  box-shadow: 0 18px 40px oklch(from var(--color-navy) l c h / 0.08);
+}
+
+.giftCardInner {
+  border: 1.5px dashed oklch(from var(--color-coral) l c h / 0.35);
+  border-radius: calc(var(--radius-lg) - 4px);
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+@media (max-width: 520px) {
+  .giftCardInner {
+    padding: 22px 18px;
+  }
+}
+
+.giftCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.giftKicker {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-coral);
+}
+
+.pagesBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 13px;
+  border-radius: var(--radius-pill);
+  background: oklch(from var(--color-gold) l c h / 0.38);
+  color: var(--color-navy);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.giftHero {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.giftTitle {
+  font-family: var(--font-heading);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--color-navy);
+  margin: 0;
+  line-height: 1.18;
+}
+
+.giftSubtitle {
+  font-family: var(--font-body);
+  font-size: 15px;
+  color: var(--color-text-secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.noteBlock {
+  background: oklch(from var(--color-surface) l c h / 0.85);
+  border: 1px solid oklch(from var(--color-border) l c h / 0.9);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.noteLine {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  margin: 0;
+
+  & strong {
+    color: var(--color-text);
+  }
+}
+
+.noteMessage {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-style: italic;
+  color: var(--color-navy);
+  margin: 4px 0;
+  padding: 0;
+  line-height: 1.5;
+}
+
+.perksList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  & li::before {
+    content: "✓";
+    color: var(--color-coral);
+    font-weight: 700;
+  }
+}
+
+/* ── Actions & buttons ─────────────────────────────────────────────────── */
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.actionsRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.primaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-coral);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 13px 22px;
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: filter 0.15s;
+
+  &:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface);
+  color: var(--color-navy);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 11px 18px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+
+  &:hover {
+    border-color: var(--color-navy);
+    background: var(--color-bg);
+  }
+}
+
+.subtleLink {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  text-align: center;
+
+  &:hover {
+    color: var(--color-coral);
+    text-decoration: underline;
+  }
+}
+
+.errorMsg {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: oklch(0.96 0.04 25);
+  border: 1px solid oklch(0.84 0.09 25);
+  color: oklch(0.42 0.16 25);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.successPill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: oklch(0.93 0.07 150);
+  color: oklch(0.32 0.12 150);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ── Loading & status state cards ──────────────────────────────────────── */
+
+.stateCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 40px 28px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.stateTitle {
+  font-family: var(--font-heading);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.stateBody {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  margin: 0;
+  max-width: 440px;
+  line-height: 1.55;
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-coral);
+  animation: redeem-spin 0.8s linear infinite;
+}
+
+@keyframes redeem-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

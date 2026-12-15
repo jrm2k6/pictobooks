@@ -286,6 +286,83 @@ export async function deliverSignedStripeCheckoutWebhook({
   expect(response.status).toBe(200);
 }
 
+export async function deliverSignedStripeGiftVoucherWebhook({
+  voucherId,
+  stripeSessionId,
+  paymentIntentId = `pi_e2e_${randomUUID()}`,
+  customerEmail,
+  customerName,
+}) {
+  const webhookSecret = readStripeWebhookSecret();
+  const webhookPayload = JSON.stringify({
+    id: `evt_e2e_${randomUUID()}`,
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        ...(stripeSessionId ? { id: stripeSessionId } : {}),
+        payment_status: "paid",
+        payment_intent: paymentIntentId,
+        metadata: {
+          checkoutKind: "gift_voucher",
+          voucherId,
+        },
+        customer_details: {
+          email: customerEmail,
+          name: customerName,
+        },
+      },
+    },
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = computeStripeWebhookSignature(
+    webhookPayload,
+    timestamp,
+    webhookSecret
+  );
+
+  const response = await fetch(new URL("/v1/webhooks/stripe", LOCAL_API_URL), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "stripe-signature": signature,
+    },
+    body: webhookPayload,
+  });
+  expect(response.status).toBe(200);
+  return { paymentIntentId };
+}
+
+export async function deliverSignedStripeRefundWebhook({ paymentIntentId }) {
+  const webhookSecret = readStripeWebhookSecret();
+  const webhookPayload = JSON.stringify({
+    id: `evt_e2e_${randomUUID()}`,
+    type: "charge.refunded",
+    data: {
+      object: {
+        id: `ch_e2e_${randomUUID()}`,
+        refunded: true,
+        payment_intent: paymentIntentId,
+      },
+    },
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = computeStripeWebhookSignature(
+    webhookPayload,
+    timestamp,
+    webhookSecret
+  );
+
+  const response = await fetch(new URL("/v1/webhooks/stripe", LOCAL_API_URL), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "stripe-signature": signature,
+    },
+    body: webhookPayload,
+  });
+  expect(response.status).toBe(200);
+}
+
 export async function assertAllImagesLoaded(locator, expectedCount) {
   await expect(locator).toHaveCount(expectedCount);
   const count = await locator.count();

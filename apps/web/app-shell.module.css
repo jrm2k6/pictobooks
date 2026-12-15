@@ -165,3 +165,20 @@
     background: var(--color-bg);
   }
 }
+
+@media print {
+  .shell {
+    background: #fff;
+    min-height: auto;
+  }
+
+  .header,
+  .footer {
+    display: none !important;
+  }
+
+  .main {
+    padding: 0;
+    max-width: none;
+  }
+}

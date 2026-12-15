@@ -42,6 +42,7 @@ import {
 import type { ArtifactSigner, SignedArtifactRequest } from "./r2Presigner.js";
 import { updatePhotoOrder as persistPhotoOrder } from "./photoOrderOperation.js";
 import type {
+  CreateCheckoutSessionResult,
   StripeCheckoutLineItem,
   StripeClient,
   StripeWebhookEvent,
@@ -58,11 +59,30 @@ import {
   resolveLiveBookPreview,
   type LiveBookPreviewPage,
 } from "./bookVersion.js";
+import {
+  GIFT_VOUCHER_CHECKOUT_RATE_LIMIT_MAX,
+  GIFT_VOUCHER_CHECKOUT_RATE_LIMIT_WINDOW_MS,
+  generateVoucherCode,
+  generateVoucherToken,
+  normalizeVoucherLookup,
+  validateGiftVoucherPageCount,
+  validateOptionalGiftEmail,
+  validateOptionalGiftText,
+  type GiftVoucherStatus,
+} from "./giftVouchers.js";
+import {
+  renderBuyerGiftConfirmationEmail,
+  renderRecipientGiftEmail,
+  sanitizeEmailError,
+  type EmailClient,
+} from "./email.js";
 
 const SCHEMA_VERSION = "2026-11-10";
 const UPLOAD_EXPIRY_SECONDS = 15 * 60;
 const DOWNLOAD_EXPIRY_SECONDS = 5 * 60;
 const GIFT_CHECKOUT_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+const GIFT_VOUCHER_RESEND_MAX = 3;
+const GIFT_VOUCHER_RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_PHOTOS = 30;
 export const MIN_PHOTOS = 5;
 // Per-run page count is a product/pricing rule, not a safety limit; MAX_PHOTOS
@@ -115,7 +135,8 @@ export class ApiProblem extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
-    message = code
+    message = code,
+    readonly details?: Record<string, unknown>
   ) {
     super(message);
     this.name = "ApiProblem";
@@ -143,6 +164,40 @@ type UploadIntentRow = {
   created_at: string;
 };
 
+type GiftVoucherRow = {
+  voucher_id: string;
+  buyer_user_id: string;
+  voucher_token: string;
+  voucher_code: string;
+  status: GiftVoucherStatus;
+  page_count: number;
+  base_included_pages: number;
+  base_cents: number;
+  extra_page_cents: number;
+  total_cents: number;
+  currency: CheckoutCurrency;
+  locale: CheckoutLocale;
+  buyer_name: string | null;
+  buyer_email: string | null;
+  recipient_name: string | null;
+  recipient_email: string | null;
+  gift_message: string | null;
+  stripe_checkout_session_id: string | null;
+  stripe_payment_intent_id: string | null;
+  paid_at: string | null;
+  buyer_email_sent_at: string | null;
+  recipient_email_sent_at: string | null;
+  recipient_email_resend_count: number;
+  recipient_email_last_error: string | null;
+  claimed_by_user_id: string | null;
+  claimed_at: string | null;
+  redeemed_book_id: string | null;
+  redeemed_order_id: string | null;
+  redeemed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export class PipelineApi {
   private readonly artifacts: R2ArtifactStore;
 
@@ -167,7 +222,8 @@ export class PipelineApi {
     private readonly printablePdfEnabled = false,
     private readonly maxBooksPerUser: number | null = null,
     private readonly stripe: StripeClient | null = null,
-    private readonly appBaseUrl = "https://studio.pictobook.app"
+    private readonly appBaseUrl = "https://studio.pictobook.app",
+    private readonly emailClient: EmailClient | null = null
   ) {
     this.artifacts = new R2ArtifactStore(bucket, database);
   }
@@ -202,6 +258,7 @@ export class PipelineApi {
   private async resolveMaxBooksPerUser(
     principal?: Principal
   ): Promise<number | null> {
+    let baseLimit: number | null = this.maxBooksPerUser;
     const email = principal?.email?.trim().toLowerCase();
     if (email) {
       const override = await this.database
@@ -214,10 +271,27 @@ export class PipelineApi {
         Number.isInteger(override.max_books) &&
         override.max_books >= 1
       ) {
-        return override.max_books;
+        baseLimit = override.max_books;
       }
     }
-    return this.maxBooksPerUser;
+    if (baseLimit === null) {
+      return null;
+    }
+    if (principal?.userId) {
+      const giftBonus = await this.database
+        .prepare(
+          `SELECT count(*) AS count
+           FROM gift_vouchers
+           WHERE claimed_by_user_id = ? AND status = 'claimed'`
+        )
+        .bind(principal.userId)
+        .first<{ count: number }>();
+      const bonus = Number(giftBonus?.count ?? 0);
+      if (bonus > 0) {
+        return baseLimit + bonus;
+      }
+    }
+    return baseLimit;
   }
 
   async getAdminBookCosts(): Promise<ApiResponse> {
@@ -2386,7 +2460,7 @@ export class PipelineApi {
                 base_included_pages, base_cents, extra_page_cents, total_cents,
                 currency, remainder_run_id, created_at, paid_at,
                 is_gift, checkout_token, checkout_expires_at, book_version_hash,
-                payer_name, payer_email, gift_message
+                payer_name, payer_email, gift_message, gift_voucher_id
          FROM orders
          WHERE book_id = ? AND user_id = ?
          ORDER BY created_at DESC, rowid DESC`
@@ -2414,6 +2488,7 @@ export class PipelineApi {
         payer_name: string | null;
         payer_email: string | null;
         gift_message: string | null;
+        gift_voucher_id: string | null;
       }>();
 
     const now = this.isoNow();
@@ -2452,6 +2527,7 @@ export class PipelineApi {
             payerName: row.payer_name ?? null,
             payerEmail: row.payer_email ?? null,
             giftMessage: row.gift_message ?? null,
+            giftVoucherId: row.gift_voucher_id ?? null,
           };
         }),
       },
@@ -3410,6 +3486,13 @@ export class PipelineApi {
   async handleStripeWebhookEvent(
     event: StripeWebhookEvent
   ): Promise<ApiResponse> {
+    if (
+      event.type === "charge.refunded" ||
+      event.type === "charge.dispute.created"
+    ) {
+      return this.handleStripeGiftVoucherRevocationEvent(event);
+    }
+
     if (event.type !== "checkout.session.completed") {
       return { status: 200, body: { received: true } };
     }
@@ -3426,16 +3509,25 @@ export class PipelineApi {
     }
 
     const sessionId = typeof session.id === "string" ? session.id : null;
-    const metadataOrderId =
-      typeof session.metadata?.orderId === "string"
-        ? session.metadata.orderId
-        : null;
     const paymentIntentId =
       typeof session.payment_intent === "string"
         ? session.payment_intent
         : typeof session.payment_intent?.id === "string"
           ? session.payment_intent.id
           : null;
+
+    if (session.metadata?.checkoutKind === "gift_voucher") {
+      return this.handleGiftVoucherCheckoutCompleted(
+        session,
+        sessionId,
+        paymentIntentId
+      );
+    }
+
+    const metadataOrderId =
+      typeof session.metadata?.orderId === "string"
+        ? session.metadata.orderId
+        : null;
 
     let order: {
       order_id: string;
@@ -3469,6 +3561,21 @@ export class PipelineApi {
         .first();
     }
     if (!order) {
+      if (sessionId) {
+        const voucherBySession = await this.database
+          .prepare(
+            `SELECT voucher_id FROM gift_vouchers WHERE stripe_checkout_session_id = ? LIMIT 1`
+          )
+          .bind(sessionId)
+          .first<{ voucher_id: string }>();
+        if (voucherBySession) {
+          return this.handleGiftVoucherCheckoutCompleted(
+            session,
+            sessionId,
+            paymentIntentId
+          );
+        }
+      }
       return { status: 200, body: { received: true } };
     }
 
@@ -3483,7 +3590,7 @@ export class PipelineApi {
       session.customer_details.name.trim().length > 0
         ? session.customer_details.name.trim().slice(0, 80)
         : null;
-    await this.database.batch([
+    const [orderUpdate] = await this.database.batch([
       this.database
         .prepare(
           `UPDATE orders
@@ -3493,7 +3600,14 @@ export class PipelineApi {
                stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?),
                payer_email = coalesce(payer_email, ?),
                payer_name = coalesce(payer_name, ?)
-           WHERE order_id = ? AND status IN ('pending', 'paid')`
+           WHERE order_id = ?
+             AND status IN ('pending', 'paid')
+             AND NOT EXISTS (
+               SELECT 1 FROM orders o2
+               WHERE o2.book_id = orders.book_id
+                 AND o2.status = 'paid'
+                 AND o2.order_id <> orders.order_id
+             )`
         )
         .bind(
           now,
@@ -3507,12 +3621,21 @@ export class PipelineApi {
         .prepare(
           `UPDATE book_shares
            SET revoked_at = coalesce(revoked_at, ?)
-           WHERE book_id = ? AND revoked_at IS NULL`
+           WHERE book_id = ?
+             AND revoked_at IS NULL
+             AND EXISTS (
+               SELECT 1 FROM orders
+               WHERE order_id = ? AND status = 'paid'
+             )`
         )
-        .bind(now, order.book_id),
+        .bind(now, order.book_id, order.order_id),
     ]);
 
-    if (order.mode === "full_book" && !order.remainder_run_id) {
+    if (
+      (orderUpdate?.meta.changes ?? 0) > 0 &&
+      order.mode === "full_book" &&
+      !order.remainder_run_id
+    ) {
       await this.launchRemainderRunForOrder(
         order.book_id,
         order.run_id,
@@ -3521,6 +3644,1300 @@ export class PipelineApi {
     }
 
     return { status: 200, body: { received: true } };
+  }
+
+  private async handleGiftVoucherCheckoutCompleted(
+    session: NonNullable<NonNullable<StripeWebhookEvent["data"]>["object"]>,
+    sessionId: string | null,
+    paymentIntentId: string | null
+  ): Promise<ApiResponse> {
+    const metadataVoucherId =
+      typeof session.metadata?.voucherId === "string"
+        ? session.metadata.voucherId
+        : null;
+
+    let voucher: { voucher_id: string; status: GiftVoucherStatus } | null =
+      null;
+    if (sessionId) {
+      voucher = await this.database
+        .prepare(
+          `SELECT voucher_id, status
+           FROM gift_vouchers
+           WHERE stripe_checkout_session_id = ?
+           LIMIT 1`
+        )
+        .bind(sessionId)
+        .first<{ voucher_id: string; status: GiftVoucherStatus }>();
+    }
+    if (!voucher && metadataVoucherId) {
+      voucher = await this.database
+        .prepare(
+          `SELECT voucher_id, status
+           FROM gift_vouchers
+           WHERE voucher_id = ?
+           LIMIT 1`
+        )
+        .bind(metadataVoucherId)
+        .first<{ voucher_id: string; status: GiftVoucherStatus }>();
+    }
+    if (!voucher) {
+      return { status: 200, body: { received: true } };
+    }
+
+    const now = this.isoNow();
+    const buyerEmail =
+      typeof session.customer_details?.email === "string" &&
+      session.customer_details.email.trim().length > 0
+        ? session.customer_details.email.trim().toLowerCase()
+        : null;
+    const buyerName =
+      typeof session.customer_details?.name === "string" &&
+      session.customer_details.name.trim().length > 0
+        ? session.customer_details.name.trim().slice(0, 80)
+        : null;
+
+    await this.database
+      .prepare(
+        `UPDATE gift_vouchers
+         SET status = CASE WHEN status = 'pending_payment' THEN 'active' ELSE status END,
+             paid_at = coalesce(paid_at, ?),
+             stripe_payment_intent_id = coalesce(stripe_payment_intent_id, ?),
+             stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?),
+             buyer_email = coalesce(buyer_email, ?),
+             buyer_name = coalesce(buyer_name, ?),
+             updated_at = ?
+         WHERE voucher_id = ?`
+      )
+      .bind(
+        now,
+        paymentIntentId,
+        sessionId,
+        buyerEmail,
+        buyerName,
+        now,
+        voucher.voucher_id
+      )
+      .run();
+
+    await this.sendGiftVoucherActivationEmails(voucher.voucher_id);
+
+    return { status: 200, body: { received: true } };
+  }
+
+  private async sendGiftVoucherActivationEmails(
+    voucherId: string
+  ): Promise<void> {
+    if (!this.emailClient) return;
+
+    const voucher = await this.database
+      .prepare(`SELECT * FROM gift_vouchers WHERE voucher_id = ? LIMIT 1`)
+      .bind(voucherId)
+      .first<GiftVoucherRow>();
+    if (!voucher || voucher.status !== "active") return;
+
+    const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+    const redeemUrl = `${baseUrl}/redeem/${encodeURIComponent(voucher.voucher_token)}`;
+    const manageUrl = `${baseUrl}/gifts/${encodeURIComponent(voucher.voucher_id)}`;
+
+    if (voucher.buyer_email && !voucher.buyer_email_sent_at) {
+      let claimedTs: string | null = null;
+      try {
+        const claimTs = this.isoNow();
+        const claim = await this.database
+          .prepare(
+            `UPDATE gift_vouchers
+             SET buyer_email_sent_at = ?,
+                 updated_at = ?
+             WHERE voucher_id = ?
+               AND status = 'active'
+               AND buyer_email IS NOT NULL
+               AND buyer_email_sent_at IS NULL`
+          )
+          .bind(claimTs, claimTs, voucher.voucher_id)
+          .run();
+        if ((claim.meta.changes ?? 0) === 1) {
+          claimedTs = claimTs;
+          const rendered = renderBuyerGiftConfirmationEmail({
+            locale: voucher.locale,
+            buyerName: voucher.buyer_name,
+            recipientName: voucher.recipient_name,
+            recipientEmail: voucher.recipient_email,
+            pageCount: Number(voucher.page_count),
+            totalCents: Number(voucher.total_cents),
+            currency: voucher.currency,
+            voucherCode: voucher.voucher_code,
+            redeemUrl,
+            manageUrl,
+          });
+          await this.emailClient.sendEmail({
+            to: voucher.buyer_email,
+            toName: voucher.buyer_name,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+          });
+        }
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            message: "gift voucher buyer confirmation email failed",
+            voucherId: voucher.voucher_id,
+            error: sanitizeEmailError(error),
+          })
+        );
+        if (claimedTs) {
+          try {
+            await this.database
+              .prepare(
+                `UPDATE gift_vouchers
+                 SET buyer_email_sent_at = NULL,
+                     updated_at = ?
+                 WHERE voucher_id = ? AND buyer_email_sent_at = ?`
+              )
+              .bind(this.isoNow(), voucher.voucher_id, claimedTs)
+              .run();
+          } catch (dbError) {
+            console.error(
+              JSON.stringify({
+                message: "failed to roll back buyer email claim",
+                voucherId: voucher.voucher_id,
+                error: sanitizeEmailError(dbError),
+              })
+            );
+          }
+        }
+      }
+    }
+
+    if (voucher.recipient_email && !voucher.recipient_email_sent_at) {
+      let claimedTs: string | null = null;
+      try {
+        const claimTs = this.isoNow();
+        const claim = await this.database
+          .prepare(
+            `UPDATE gift_vouchers
+             SET recipient_email_sent_at = ?,
+                 recipient_email_last_error = NULL,
+                 updated_at = ?
+             WHERE voucher_id = ?
+               AND status = 'active'
+               AND recipient_email IS NOT NULL
+               AND recipient_email_sent_at IS NULL`
+          )
+          .bind(claimTs, claimTs, voucher.voucher_id)
+          .run();
+        if ((claim.meta.changes ?? 0) === 1) {
+          claimedTs = claimTs;
+          const rendered = renderRecipientGiftEmail({
+            locale: voucher.locale,
+            buyerName: voucher.buyer_name,
+            recipientName: voucher.recipient_name,
+            giftMessage: voucher.gift_message,
+            pageCount: Number(voucher.page_count),
+            voucherCode: voucher.voucher_code,
+            redeemUrl,
+          });
+          await this.emailClient.sendEmail({
+            to: voucher.recipient_email,
+            toName: voucher.recipient_name,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+          });
+        }
+      } catch (error) {
+        const sanitizedError = sanitizeEmailError(error);
+        console.error(
+          JSON.stringify({
+            message: "gift voucher recipient email failed",
+            voucherId: voucher.voucher_id,
+            error: sanitizedError,
+          })
+        );
+        if (claimedTs) {
+          try {
+            await this.database
+              .prepare(
+                `UPDATE gift_vouchers
+                 SET recipient_email_sent_at = NULL,
+                     recipient_email_last_error = ?,
+                     updated_at = ?
+                 WHERE voucher_id = ? AND recipient_email_sent_at = ?`
+              )
+              .bind(
+                sanitizedError,
+                this.isoNow(),
+                voucher.voucher_id,
+                claimedTs
+              )
+              .run();
+          } catch (dbError) {
+            console.error(
+              JSON.stringify({
+                message: "failed to roll back recipient email claim",
+                voucherId: voucher.voucher_id,
+                error: sanitizeEmailError(dbError),
+              })
+            );
+          }
+        }
+      }
+    }
+  }
+
+  private async handleStripeGiftVoucherRevocationEvent(
+    event: StripeWebhookEvent
+  ): Promise<ApiResponse> {
+    const obj = event.data?.object;
+    if (!obj) {
+      return { status: 200, body: { received: true } };
+    }
+    if (event.type === "charge.refunded" && obj.refunded !== true) {
+      return { status: 200, body: { received: true } };
+    }
+    const paymentIntentId =
+      typeof obj.payment_intent === "string"
+        ? obj.payment_intent
+        : typeof obj.payment_intent?.id === "string"
+          ? obj.payment_intent.id
+          : null;
+    if (!paymentIntentId) {
+      return { status: 200, body: { received: true } };
+    }
+
+    const voucher = await this.database
+      .prepare(
+        `SELECT voucher_id
+         FROM gift_vouchers
+         WHERE stripe_payment_intent_id = ?
+         LIMIT 1`
+      )
+      .bind(paymentIntentId)
+      .first<{ voucher_id: string }>();
+    if (!voucher) {
+      return { status: 200, body: { received: true } };
+    }
+
+    const targetStatus: GiftVoucherStatus =
+      event.type === "charge.dispute.created" ? "disputed" : "refunded";
+    const now = this.isoNow();
+    await this.database.batch([
+      this.database
+        .prepare(
+          `UPDATE gift_vouchers
+           SET status = ?, updated_at = ?
+           WHERE voucher_id = ?`
+        )
+        .bind(targetStatus, now, voucher.voucher_id),
+      this.database
+        .prepare(
+          `UPDATE orders
+           SET status = 'refunded'
+           WHERE gift_voucher_id = ? AND status = 'paid'`
+        )
+        .bind(voucher.voucher_id),
+    ]);
+    return { status: 200, body: { received: true } };
+  }
+
+  private async findGiftVoucherByLookup(
+    tokenOrCode: string
+  ): Promise<GiftVoucherRow | null> {
+    const lookup = normalizeVoucherLookup(tokenOrCode);
+    if (!lookup) return null;
+    if (lookup.kind === "code") {
+      return this.database
+        .prepare(`SELECT * FROM gift_vouchers WHERE voucher_code = ? LIMIT 1`)
+        .bind(lookup.normalizedCode)
+        .first<GiftVoucherRow>();
+    }
+    return this.database
+      .prepare(`SELECT * FROM gift_vouchers WHERE voucher_token = ? LIMIT 1`)
+      .bind(lookup.token)
+      .first<GiftVoucherRow>();
+  }
+
+  private mapBuyerGiftVoucher(row: GiftVoucherRow): Record<string, unknown> {
+    const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+    const revealRedeemCredentials = row.status !== "pending_payment";
+    return {
+      voucherId: row.voucher_id,
+      status: row.status,
+      pageCount: Number(row.page_count),
+      baseIncludedPages: Number(row.base_included_pages),
+      baseCents: Number(row.base_cents),
+      extraPageCents: Number(row.extra_page_cents),
+      totalCents: Number(row.total_cents),
+      currency: row.currency,
+      locale: row.locale,
+      buyerName: row.buyer_name ?? null,
+      buyerEmail: row.buyer_email ?? null,
+      recipientName: row.recipient_name ?? null,
+      recipientEmail: row.recipient_email ?? null,
+      giftMessage: row.gift_message ?? null,
+      voucherToken: revealRedeemCredentials ? row.voucher_token : null,
+      voucherCode: revealRedeemCredentials ? row.voucher_code : null,
+      redeemUrl: revealRedeemCredentials
+        ? `${baseUrl}/redeem/${encodeURIComponent(row.voucher_token)}`
+        : null,
+      paidAt: row.paid_at ?? null,
+      buyerEmailSentAt: row.buyer_email_sent_at ?? null,
+      recipientEmailSentAt: row.recipient_email_sent_at ?? null,
+      recipientEmailResendCount: Number(row.recipient_email_resend_count),
+      claimedAt: row.claimed_at ?? null,
+      redeemedAt: row.redeemed_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private mapRecipientGiftVoucher(
+    row: GiftVoucherRow
+  ): Record<string, unknown> {
+    return {
+      voucherId: row.voucher_id,
+      status: row.status,
+      pageCount: Number(row.page_count),
+      currency: row.currency,
+      locale: row.locale,
+      buyerName: row.buyer_name ?? null,
+      recipientName: row.recipient_name ?? null,
+      giftMessage: row.gift_message ?? null,
+      claimedAt: row.claimed_at ?? null,
+      redeemedBookId: row.redeemed_book_id ?? null,
+      redeemedOrderId: row.redeemed_order_id ?? null,
+      redeemedAt: row.redeemed_at ?? null,
+    };
+  }
+
+  private mapAdminGiftVoucher(row: GiftVoucherRow): Record<string, unknown> {
+    return {
+      voucherId: row.voucher_id,
+      buyerUserId: row.buyer_user_id,
+      voucherCode: row.voucher_code,
+      status: row.status,
+      pageCount: Number(row.page_count),
+      totalCents: Number(row.total_cents),
+      currency: row.currency,
+      locale: row.locale,
+      buyerName: row.buyer_name ?? null,
+      buyerEmail: row.buyer_email ?? null,
+      recipientName: row.recipient_name ?? null,
+      recipientEmail: row.recipient_email ?? null,
+      giftMessage: row.gift_message ?? null,
+      stripeCheckoutSessionId: row.stripe_checkout_session_id ?? null,
+      stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
+      paidAt: row.paid_at ?? null,
+      buyerEmailSentAt: row.buyer_email_sent_at ?? null,
+      recipientEmailSentAt: row.recipient_email_sent_at ?? null,
+      recipientEmailResendCount: Number(row.recipient_email_resend_count),
+      recipientEmailLastError: row.recipient_email_last_error ?? null,
+      claimedByUserId: row.claimed_by_user_id ?? null,
+      claimedAt: row.claimed_at ?? null,
+      redeemedBookId: row.redeemed_book_id ?? null,
+      redeemedOrderId: row.redeemed_order_id ?? null,
+      redeemedAt: row.redeemed_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  async getPublicGiftVoucher(tokenOrCode: string): Promise<ApiResponse> {
+    const voucher = await this.findGiftVoucherByLookup(tokenOrCode);
+    if (!voucher || voucher.status === "pending_payment") {
+      throw new ApiProblem(404, "gift_voucher_not_found");
+    }
+    if (voucher.status === "active" || voucher.status === "claimed") {
+      return {
+        status: 200,
+        body: {
+          voucherId: voucher.voucher_id,
+          status: voucher.status,
+          pageCount: Number(voucher.page_count),
+          currency: voucher.currency,
+          locale: voucher.locale,
+          buyerName: voucher.buyer_name ?? null,
+          recipientName: voucher.recipient_name ?? null,
+          giftMessage: voucher.gift_message ?? null,
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        status: voucher.status,
+        pageCount: Number(voucher.page_count),
+        buyerName: null,
+        recipientName: null,
+        giftMessage: null,
+      },
+    };
+  }
+
+  createGiftVoucherCheckout(
+    principal: Principal,
+    key: string,
+    input: {
+      pageCount?: unknown;
+      currency?: unknown;
+      locale?: unknown;
+      buyerName?: unknown;
+      recipientName?: unknown;
+      recipientEmail?: unknown;
+      giftMessage?: unknown;
+      successUrl?: unknown;
+      cancelUrl?: unknown;
+    }
+  ): Promise<ApiResponse> {
+    return this.mutate(
+      principal,
+      key,
+      "create_gift_voucher_checkout",
+      async stable => {
+        const pageCount = validateGiftVoucherPageCount(input.pageCount);
+        if (pageCount === null) {
+          throw new ApiProblem(400, "invalid_gift_page_count");
+        }
+        let currency: CheckoutCurrency = DEFAULT_CHECKOUT_CURRENCY;
+        if (input.currency !== undefined) {
+          const normalizedCurrency = normalizeCheckoutCurrency(input.currency);
+          if (!normalizedCurrency) {
+            throw new ApiProblem(400, "invalid_checkout_currency");
+          }
+          currency = normalizedCurrency;
+        }
+        let locale: CheckoutLocale = DEFAULT_CHECKOUT_LOCALE;
+        if (input.locale !== undefined) {
+          const normalizedLocale = normalizeCheckoutLocale(input.locale);
+          if (!normalizedLocale) {
+            throw new ApiProblem(400, "invalid_checkout_locale");
+          }
+          locale = normalizedLocale;
+        }
+        const buyerName = validateOptionalGiftText(input.buyerName, 80);
+        if (buyerName === undefined) {
+          throw new ApiProblem(400, "invalid_buyer_name");
+        }
+        const recipientName = validateOptionalGiftText(input.recipientName, 80);
+        if (recipientName === undefined) {
+          throw new ApiProblem(400, "invalid_recipient_name");
+        }
+        const recipientEmail = validateOptionalGiftEmail(input.recipientEmail);
+        if (recipientEmail === undefined) {
+          throw new ApiProblem(400, "invalid_recipient_email");
+        }
+        const giftMessage = validateOptionalGiftText(input.giftMessage, 500);
+        if (giftMessage === undefined) {
+          throw new ApiProblem(400, "invalid_gift_message");
+        }
+        if (!this.stripe || !this.stripe.createGiftVoucherCheckoutSession) {
+          throw new ApiProblem(503, "stripe_not_configured");
+        }
+
+        const voucherId = `voucher-${stable}`;
+        const nowDate = this.now();
+        const now = nowDate.toISOString();
+        const windowStart = new Date(
+          nowDate.getTime() - GIFT_VOUCHER_CHECKOUT_RATE_LIMIT_WINDOW_MS
+        ).toISOString();
+
+        const recentCount = await this.database
+          .prepare(
+            `SELECT count(*) AS count
+             FROM gift_vouchers
+             WHERE buyer_user_id = ?
+               AND created_at >= ?
+               AND voucher_id <> ?`
+          )
+          .bind(principal.userId, windowStart, voucherId)
+          .first<{ count: number }>();
+        if (
+          Number(recentCount?.count ?? 0) >=
+          GIFT_VOUCHER_CHECKOUT_RATE_LIMIT_MAX
+        ) {
+          throw new ApiProblem(429, "gift_checkout_rate_limited");
+        }
+
+        const totalCents = calculateBookPriceCents(pageCount);
+        const voucherToken = generateVoucherToken();
+        const voucherCode = generateVoucherCode();
+        const buyerEmail = principal.email?.trim().toLowerCase() ?? null;
+
+        const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+        const defaultSuccessUrl = `${baseUrl}/gifts/${encodeURIComponent(voucherId)}?checkout=success`;
+        const defaultCancelUrl = `${baseUrl}/gift?checkout=cancelled`;
+        const successUrl = normalizeGiftVoucherRedirectUrl(
+          input.successUrl,
+          defaultSuccessUrl,
+          this.appBaseUrl,
+          voucherId,
+          this.localCustomerApi
+        );
+        const cancelUrl = normalizeGiftVoucherRedirectUrl(
+          input.cancelUrl,
+          defaultCancelUrl,
+          this.appBaseUrl,
+          voucherId,
+          this.localCustomerApi
+        );
+
+        const baseLineItemName =
+          locale === "fr"
+            ? `Carte cadeau livre de coloriage Pictobook (${BASE_INCLUDED_PAGES} pages)`
+            : `Pictobook Coloring Book Gift Voucher (${BASE_INCLUDED_PAGES} pages)`;
+        const extraLineItemName =
+          locale === "fr"
+            ? "Pages de coloriage supplémentaires"
+            : "Additional Coloring Pages";
+
+        const lineItems: StripeCheckoutLineItem[] = [
+          {
+            name: baseLineItemName,
+            unitAmountCents: BASE_PRICE_CENTS,
+            quantity: 1,
+            currency,
+          },
+        ];
+        if (pageCount > BASE_INCLUDED_PAGES) {
+          lineItems.push({
+            name: extraLineItemName,
+            unitAmountCents: EXTRA_PAGE_CENTS,
+            quantity: pageCount - BASE_INCLUDED_PAGES,
+            currency,
+          });
+        }
+
+        await this.database
+          .prepare(
+            `INSERT INTO gift_vouchers
+               (voucher_id, buyer_user_id, voucher_token, voucher_code, status,
+                page_count, base_included_pages, base_cents, extra_page_cents,
+                total_cents, currency, locale, buyer_name, buyer_email,
+                recipient_name, recipient_email, gift_message,
+                created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'pending_payment',
+                     ?, ?, ?, ?,
+                     ?, ?, ?, ?, ?,
+                     ?, ?, ?,
+                     ?, ?)
+             ON CONFLICT(voucher_id) DO NOTHING`
+          )
+          .bind(
+            voucherId,
+            principal.userId,
+            voucherToken,
+            voucherCode,
+            pageCount,
+            BASE_INCLUDED_PAGES,
+            BASE_PRICE_CENTS,
+            EXTRA_PAGE_CENTS,
+            totalCents,
+            currency,
+            locale,
+            buyerName,
+            buyerEmail,
+            recipientName,
+            recipientEmail,
+            giftMessage,
+            now,
+            now
+          )
+          .run();
+
+        let session: CreateCheckoutSessionResult;
+        try {
+          session = await this.stripe.createGiftVoucherCheckoutSession({
+            voucherId,
+            buyerUserId: principal.userId,
+            pageCount,
+            customerEmail: buyerEmail ?? undefined,
+            lineItems,
+            successUrl,
+            cancelUrl,
+            locale,
+            idempotencyKey: voucherId,
+          });
+        } catch (error) {
+          await this.database
+            .prepare(
+              `DELETE FROM gift_vouchers
+               WHERE voucher_id = ?
+                 AND status = 'pending_payment'
+                 AND stripe_checkout_session_id IS NULL`
+            )
+            .bind(voucherId)
+            .run();
+          throw error;
+        }
+
+        await this.database
+          .prepare(
+            `UPDATE gift_vouchers
+             SET stripe_checkout_session_id = ?, updated_at = ?
+             WHERE voucher_id = ? AND stripe_checkout_session_id IS NULL`
+          )
+          .bind(session.sessionId, this.isoNow(), voucherId)
+          .run();
+
+        return {
+          status: 201,
+          body: {
+            voucherId,
+            checkoutUrl: session.url,
+            pageCount,
+            totalCents,
+            currency,
+            locale,
+          },
+        };
+      }
+    );
+  }
+
+  async listSentGiftVouchers(principal: Principal): Promise<ApiResponse> {
+    const result = await this.database
+      .prepare(
+        `SELECT *
+         FROM gift_vouchers
+         WHERE buyer_user_id = ?
+         ORDER BY created_at DESC, rowid DESC`
+      )
+      .bind(principal.userId)
+      .all<GiftVoucherRow>();
+
+    return {
+      status: 200,
+      body: {
+        vouchers: result.results.map(row => this.mapBuyerGiftVoucher(row)),
+      },
+    };
+  }
+
+  async getSentGiftVoucher(
+    principal: Principal,
+    voucherId: string
+  ): Promise<ApiResponse> {
+    const row = await this.database
+      .prepare(
+        `SELECT *
+         FROM gift_vouchers
+         WHERE voucher_id = ? AND buyer_user_id = ?
+         LIMIT 1`
+      )
+      .bind(voucherId, principal.userId)
+      .first<GiftVoucherRow>();
+    if (!row) {
+      throw new ApiProblem(404, "gift_voucher_not_found");
+    }
+    return {
+      status: 200,
+      body: this.mapBuyerGiftVoucher(row),
+    };
+  }
+
+  async resendSentGiftVoucherEmail(
+    principal: Principal,
+    voucherId: string
+  ): Promise<ApiResponse> {
+    const row = await this.database
+      .prepare(
+        `SELECT *
+         FROM gift_vouchers
+         WHERE voucher_id = ? AND buyer_user_id = ?
+         LIMIT 1`
+      )
+      .bind(voucherId, principal.userId)
+      .first<GiftVoucherRow>();
+    if (!row) {
+      throw new ApiProblem(404, "gift_voucher_not_found");
+    }
+    if (row.status !== "active") {
+      throw new ApiProblem(409, "voucher_not_resendable");
+    }
+    if (!row.recipient_email) {
+      throw new ApiProblem(400, "recipient_email_missing");
+    }
+    if (!this.emailClient) {
+      throw new ApiProblem(503, "email_not_configured");
+    }
+    if (Number(row.recipient_email_resend_count) >= GIFT_VOUCHER_RESEND_MAX) {
+      throw new ApiProblem(429, "resend_limit_reached");
+    }
+
+    const nowDate = this.now();
+    const nowIso = nowDate.toISOString();
+    const cooldownCutoffIso = new Date(
+      nowDate.getTime() - GIFT_VOUCHER_RESEND_COOLDOWN_MS
+    ).toISOString();
+
+    if (
+      row.recipient_email_sent_at &&
+      row.recipient_email_sent_at > cooldownCutoffIso
+    ) {
+      throw new ApiProblem(429, "resend_cooldown_active");
+    }
+
+    const reservation = await this.database
+      .prepare(
+        `UPDATE gift_vouchers
+         SET recipient_email_resend_count = recipient_email_resend_count + 1,
+             recipient_email_sent_at = ?,
+             recipient_email_last_error = NULL,
+             updated_at = ?
+         WHERE voucher_id = ?
+           AND buyer_user_id = ?
+           AND status = 'active'
+           AND recipient_email IS NOT NULL
+           AND recipient_email_resend_count < ?
+           AND (recipient_email_sent_at IS NULL OR recipient_email_sent_at <= ?)`
+      )
+      .bind(
+        nowIso,
+        nowIso,
+        voucherId,
+        principal.userId,
+        GIFT_VOUCHER_RESEND_MAX,
+        cooldownCutoffIso
+      )
+      .run();
+
+    if ((reservation.meta.changes ?? 0) === 0) {
+      const latest = await this.database
+        .prepare(
+          `SELECT status, recipient_email, recipient_email_resend_count, recipient_email_sent_at
+           FROM gift_vouchers
+           WHERE voucher_id = ? AND buyer_user_id = ?
+           LIMIT 1`
+        )
+        .bind(voucherId, principal.userId)
+        .first<{
+          status: GiftVoucherStatus;
+          recipient_email: string | null;
+          recipient_email_resend_count: number;
+          recipient_email_sent_at: string | null;
+        }>();
+      if (!latest) {
+        throw new ApiProblem(404, "gift_voucher_not_found");
+      }
+      if (latest.status !== "active") {
+        throw new ApiProblem(409, "voucher_not_resendable");
+      }
+      if (!latest.recipient_email) {
+        throw new ApiProblem(400, "recipient_email_missing");
+      }
+      if (
+        Number(latest.recipient_email_resend_count) >= GIFT_VOUCHER_RESEND_MAX
+      ) {
+        throw new ApiProblem(429, "resend_limit_reached");
+      }
+      throw new ApiProblem(429, "resend_cooldown_active");
+    }
+
+    const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+    const redeemUrl = `${baseUrl}/redeem/${encodeURIComponent(row.voucher_token)}`;
+    const rendered = renderRecipientGiftEmail({
+      locale: row.locale,
+      buyerName: row.buyer_name,
+      recipientName: row.recipient_name,
+      giftMessage: row.gift_message,
+      pageCount: Number(row.page_count),
+      voucherCode: row.voucher_code,
+      redeemUrl,
+    });
+
+    try {
+      await this.emailClient.sendEmail({
+        to: row.recipient_email,
+        toName: row.recipient_name,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+      });
+    } catch (error) {
+      const sanitizedError = sanitizeEmailError(error);
+      await this.database
+        .prepare(
+          `UPDATE gift_vouchers
+           SET recipient_email_resend_count = CASE
+                 WHEN recipient_email_resend_count > 0 THEN recipient_email_resend_count - 1
+                 ELSE 0
+               END,
+               recipient_email_sent_at = ?,
+               recipient_email_last_error = ?,
+               updated_at = ?
+           WHERE voucher_id = ? AND recipient_email_sent_at = ?`
+        )
+        .bind(
+          row.recipient_email_sent_at,
+          sanitizedError,
+          this.isoNow(),
+          voucherId,
+          nowIso
+        )
+        .run();
+      throw new ApiProblem(502, "email_delivery_failed");
+    }
+
+    const updated = await this.database
+      .prepare(
+        `SELECT *
+         FROM gift_vouchers
+         WHERE voucher_id = ? AND buyer_user_id = ?
+         LIMIT 1`
+      )
+      .bind(voucherId, principal.userId)
+      .first<GiftVoucherRow>();
+    if (!updated) {
+      throw new ApiProblem(404, "gift_voucher_not_found");
+    }
+
+    return {
+      status: 200,
+      body: this.mapBuyerGiftVoucher(updated),
+    };
+  }
+
+  async claimGiftVoucher(
+    principal: Principal,
+    tokenOrCode: string
+  ): Promise<ApiResponse> {
+    const voucher = await this.findGiftVoucherByLookup(tokenOrCode);
+    if (!voucher || voucher.status === "pending_payment") {
+      throw new ApiProblem(404, "gift_voucher_not_found");
+    }
+
+    const ensureAlphaInvite = async (voucherId: string, now: string) => {
+      const email = principal.email?.trim().toLowerCase();
+      if (!email) return;
+      await this.database
+        .prepare(
+          `INSERT OR IGNORE INTO alpha_invites (email, note, invited_by, created_at)
+           VALUES (?, ?, 'gift_voucher', ?)`
+        )
+        .bind(email, `gift_voucher:${voucherId}`, now)
+        .run();
+    };
+
+    const now = this.isoNow();
+
+    if (
+      voucher.status === "claimed" &&
+      voucher.claimed_by_user_id === principal.userId
+    ) {
+      await ensureAlphaInvite(voucher.voucher_id, now);
+      return {
+        status: 200,
+        body: this.mapRecipientGiftVoucher(voucher),
+      };
+    }
+
+    if (voucher.status === "claimed") {
+      throw new ApiProblem(409, "voucher_already_claimed");
+    }
+    if (voucher.status === "redeemed") {
+      throw new ApiProblem(409, "voucher_already_redeemed");
+    }
+    if (voucher.status !== "active") {
+      throw new ApiProblem(409, "voucher_not_claimable");
+    }
+
+    const updated = await this.database
+      .prepare(
+        `UPDATE gift_vouchers
+         SET status = 'claimed',
+             claimed_by_user_id = ?,
+             claimed_at = ?,
+             updated_at = ?
+         WHERE voucher_id = ? AND status = 'active'`
+      )
+      .bind(principal.userId, now, now, voucher.voucher_id)
+      .run();
+
+    if (updated.meta.changes === 0) {
+      const latest = await this.database
+        .prepare(`SELECT * FROM gift_vouchers WHERE voucher_id = ? LIMIT 1`)
+        .bind(voucher.voucher_id)
+        .first<GiftVoucherRow>();
+      if (
+        latest &&
+        latest.status === "claimed" &&
+        latest.claimed_by_user_id === principal.userId
+      ) {
+        await ensureAlphaInvite(latest.voucher_id, now);
+        return {
+          status: 200,
+          body: this.mapRecipientGiftVoucher(latest),
+        };
+      }
+      if (latest?.status === "claimed") {
+        throw new ApiProblem(409, "voucher_already_claimed");
+      }
+      if (latest?.status === "redeemed") {
+        throw new ApiProblem(409, "voucher_already_redeemed");
+      }
+      throw new ApiProblem(409, "voucher_not_claimable");
+    }
+
+    await ensureAlphaInvite(voucher.voucher_id, now);
+
+    return {
+      status: 200,
+      body: this.mapRecipientGiftVoucher({
+        ...voucher,
+        status: "claimed",
+        claimed_by_user_id: principal.userId,
+        claimed_at: now,
+        updated_at: now,
+      }),
+    };
+  }
+
+  async listMyGiftVouchers(principal: Principal): Promise<ApiResponse> {
+    const result = await this.database
+      .prepare(
+        `SELECT *
+         FROM gift_vouchers
+         WHERE claimed_by_user_id = ?
+         ORDER BY claimed_at DESC, rowid DESC`
+      )
+      .bind(principal.userId)
+      .all<GiftVoucherRow>();
+
+    return {
+      status: 200,
+      body: {
+        vouchers: result.results.map(row => this.mapRecipientGiftVoucher(row)),
+      },
+    };
+  }
+
+  redeemGiftVoucherOnBook(
+    principal: Principal,
+    key: string,
+    bookId: string,
+    input: {
+      voucherId?: unknown;
+      mode?: unknown;
+      runId?: string;
+    }
+  ): Promise<ApiResponse> {
+    return this.mutate(
+      principal,
+      key,
+      `redeem_gift:${bookId}`,
+      async stable => {
+        if (
+          typeof input.voucherId !== "string" ||
+          input.voucherId.trim().length === 0
+        ) {
+          throw new ApiProblem(400, "invalid_voucher_id");
+        }
+        const voucherId = input.voucherId.trim();
+        if (input.mode !== "preview_only" && input.mode !== "full_book") {
+          throw new ApiProblem(400, "invalid_checkout_mode");
+        }
+        const mode: OrderMode = input.mode;
+
+        await this.requireOwnedBook(principal.userId, bookId);
+
+        const primaryRun = input.runId
+          ? await this.database
+              .prepare(
+                `SELECT r.run_id, r.run_kind
+                 FROM book_runs r
+                 JOIN books b ON b.book_id = r.book_id
+                 WHERE r.run_id = ? AND r.book_id = ? AND b.owner_id = ?`
+              )
+              .bind(input.runId, bookId, principal.userId)
+              .first<{ run_id: string; run_kind: BookRunKind }>()
+          : await this.database
+              .prepare(
+                `SELECT r.run_id, r.run_kind
+                 FROM book_runs r
+                 JOIN books b ON b.book_id = r.book_id
+                 WHERE r.book_id = ? AND b.owner_id = ?
+                   AND r.run_kind = 'primary'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
+                   )
+                 ORDER BY r.created_at DESC, r.rowid DESC
+                 LIMIT 1`
+              )
+              .bind(bookId, principal.userId)
+              .first<{ run_id: string; run_kind: BookRunKind }>();
+
+        if (!primaryRun) throw new ApiProblem(404, "run_not_found");
+        if (primaryRun.run_kind !== "primary") {
+          throw new ApiProblem(409, "run_not_primary");
+        }
+        const primaryRunId = primaryRun.run_id;
+
+        const existingPaid = await this.database
+          .prepare(
+            `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+          )
+          .bind(bookId)
+          .first<{ order_id: string }>();
+        if (existingPaid) {
+          throw new ApiProblem(409, "already_paid");
+        }
+
+        const reviewState = await this.inspectPrimaryRunReviewState(
+          bookId,
+          primaryRunId
+        );
+        if (
+          reviewState.includedPageCount < 1 ||
+          reviewState.humanApprovedPageCount !== reviewState.includedPageCount
+        ) {
+          throw new ApiProblem(409, "preview_not_approved");
+        }
+
+        const queuedPhotoCount = await this.countQueuedPhotos(primaryRunId);
+        const bookPageCount =
+          mode === "preview_only"
+            ? reviewState.includedPageCount
+            : reviewState.includedPageCount + queuedPhotoCount;
+
+        const voucher = await this.database
+          .prepare(
+            `SELECT *
+             FROM gift_vouchers
+             WHERE voucher_id = ? AND claimed_by_user_id = ?
+             LIMIT 1`
+          )
+          .bind(voucherId, principal.userId)
+          .first<GiftVoucherRow>();
+        if (!voucher) {
+          throw new ApiProblem(404, "gift_voucher_not_found");
+        }
+        if (voucher.status === "redeemed") {
+          throw new ApiProblem(409, "voucher_already_redeemed");
+        }
+        if (voucher.status !== "claimed") {
+          throw new ApiProblem(409, "voucher_not_redeemable");
+        }
+
+        const giftPageCount = Number(voucher.page_count);
+        if (bookPageCount > giftPageCount) {
+          throw new ApiProblem(
+            409,
+            "gift_page_limit_exceeded",
+            "gift_page_limit_exceeded",
+            {
+              error: "gift_page_limit_exceeded",
+              giftPageCount,
+              bookPageCount,
+            }
+          );
+        }
+
+        const orderId = `order-${stable}`;
+        const now = this.isoNow();
+
+        const batchResults = await this.database.batch([
+          this.database
+            .prepare(
+              `INSERT INTO orders
+                 (order_id, user_id, book_id, run_id, mode, status, paid_page_count,
+                  base_included_pages, base_cents, extra_page_cents, total_cents,
+                  currency, stripe_checkout_session_id, stripe_payment_intent_id,
+                  remainder_run_id, created_at, paid_at, is_gift, gift_voucher_id)
+               SELECT ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, 0, ?, NULL, NULL, NULL, ?, ?, 1, ?
+               WHERE EXISTS (
+                 SELECT 1 FROM gift_vouchers
+                 WHERE voucher_id = ?
+                   AND status = 'claimed'
+                   AND claimed_by_user_id = ?
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM orders
+                 WHERE book_id = ? AND status = 'paid'
+               )`
+            )
+            .bind(
+              orderId,
+              principal.userId,
+              bookId,
+              primaryRunId,
+              mode,
+              giftPageCount,
+              Number(voucher.base_included_pages),
+              Number(voucher.base_cents),
+              Number(voucher.extra_page_cents),
+              voucher.currency,
+              now,
+              now,
+              voucher.voucher_id,
+              voucher.voucher_id,
+              principal.userId,
+              bookId
+            ),
+          this.database
+            .prepare(
+              `UPDATE gift_vouchers
+               SET status = 'redeemed',
+                   redeemed_book_id = ?,
+                   redeemed_order_id = ?,
+                   redeemed_at = ?,
+                   updated_at = ?
+               WHERE voucher_id = ?
+                 AND status = 'claimed'
+                 AND claimed_by_user_id = ?
+                 AND EXISTS (
+                   SELECT 1 FROM orders
+                   WHERE order_id = ? AND gift_voucher_id = ?
+                 )`
+            )
+            .bind(
+              bookId,
+              orderId,
+              now,
+              now,
+              voucher.voucher_id,
+              principal.userId,
+              orderId,
+              voucher.voucher_id
+            ),
+          this.database
+            .prepare(
+              `UPDATE book_shares
+               SET revoked_at = coalesce(revoked_at, ?)
+               WHERE book_id = ?
+                 AND revoked_at IS NULL
+                 AND EXISTS (
+                   SELECT 1 FROM orders
+                   WHERE order_id = ? AND book_id = ?
+                 )`
+            )
+            .bind(now, bookId, orderId, bookId),
+          this.database
+            .prepare(
+              `UPDATE orders
+               SET status = 'failed'
+               WHERE book_id = ?
+                 AND status = 'pending'
+                 AND order_id <> ?
+                 AND EXISTS (
+                   SELECT 1 FROM orders
+                   WHERE order_id = ? AND book_id = ? AND status = 'paid'
+                 )`
+            )
+            .bind(bookId, orderId, orderId, bookId),
+        ]);
+
+        const insertedOrder = (batchResults[0]?.meta.changes ?? 0) === 1;
+        const updatedVoucher = (batchResults[1]?.meta.changes ?? 0) === 1;
+        if (!insertedOrder || !updatedVoucher) {
+          const [paidNow, latestVoucher] = await Promise.all([
+            this.database
+              .prepare(
+                `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+              )
+              .bind(bookId)
+              .first<{ order_id: string }>(),
+            this.database
+              .prepare(
+                `SELECT status FROM gift_vouchers WHERE voucher_id = ? LIMIT 1`
+              )
+              .bind(voucher.voucher_id)
+              .first<{ status: GiftVoucherStatus }>(),
+          ]);
+          if (paidNow) {
+            throw new ApiProblem(409, "already_paid");
+          }
+          if (latestVoucher?.status === "redeemed") {
+            throw new ApiProblem(409, "voucher_already_redeemed");
+          }
+          throw new ApiProblem(409, "voucher_not_redeemable");
+        }
+
+        let remainderRunId: string | null = null;
+        if (mode === "full_book" && queuedPhotoCount > 0) {
+          remainderRunId = await this.launchRemainderRunForOrder(
+            bookId,
+            primaryRunId,
+            orderId
+          );
+        }
+
+        return {
+          status: 201,
+          body: {
+            orderId,
+            voucherId: voucher.voucher_id,
+            bookId,
+            runId: primaryRunId,
+            mode,
+            status: "paid",
+            paidPageCount: giftPageCount,
+            bookPageCount,
+            totalCents: 0,
+            currency: voucher.currency,
+            remainderRunId,
+            paidAt: now,
+          },
+        };
+      }
+    );
+  }
+
+  async listAdminGiftVouchers(): Promise<ApiResponse> {
+    const result = await this.database
+      .prepare(
+        `SELECT *
+         FROM gift_vouchers
+         ORDER BY created_at DESC, rowid DESC`
+      )
+      .all<GiftVoucherRow>();
+
+    return {
+      status: 200,
+      body: {
+        vouchers: result.results.map(row => this.mapAdminGiftVoucher(row)),
+      },
+    };
+  }
+
+  async revokeAdminGiftVoucher(voucherId: string): Promise<ApiResponse> {
+    const voucher = await this.database
+      .prepare(`SELECT * FROM gift_vouchers WHERE voucher_id = ? LIMIT 1`)
+      .bind(voucherId)
+      .first<GiftVoucherRow>();
+    if (!voucher) {
+      throw new ApiProblem(404, "gift_voucher_not_found");
+    }
+    if (voucher.status === "redeemed") {
+      throw new ApiProblem(409, "voucher_already_redeemed");
+    }
+    if (voucher.status === "refunded") {
+      return {
+        status: 200,
+        body: this.mapAdminGiftVoucher(voucher),
+      };
+    }
+
+    const now = this.isoNow();
+    const result = await this.database
+      .prepare(
+        `UPDATE gift_vouchers
+         SET status = 'refunded', updated_at = ?
+         WHERE voucher_id = ? AND status <> 'redeemed'`
+      )
+      .bind(now, voucher.voucher_id)
+      .run();
+    if ((result.meta.changes ?? 0) === 0) {
+      throw new ApiProblem(409, "voucher_already_redeemed");
+    }
+
+    return {
+      status: 200,
+      body: this.mapAdminGiftVoucher({
+        ...voucher,
+        status: "refunded",
+        updated_at: now,
+      }),
+    };
   }
 
   async launchRemainderRunForOrder(
@@ -5341,6 +6758,53 @@ const normalizeGiftCheckoutRedirectUrl = (
     parsed.password !== "" ||
     (!isSameOrigin && !isAllowedLoopback) ||
     parsed.pathname !== expectedPath
+  ) {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  return parsed.toString();
+};
+
+const normalizeGiftVoucherRedirectUrl = (
+  value: unknown,
+  fallback: string,
+  appBaseUrl: string,
+  voucherId: string,
+  allowLoopback: boolean
+): string => {
+  if (value === undefined || value === null) {
+    return fallback;
+  }
+  if (typeof value !== "string") {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return fallback;
+  }
+  const substituted = trimmed.replace(
+    /\{VOUCHER_ID\}/g,
+    encodeURIComponent(voucherId)
+  );
+  let parsed: URL;
+  let allowedBase: URL;
+  try {
+    parsed = new URL(substituted);
+    allowedBase = new URL(appBaseUrl);
+  } catch {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  const isSameOrigin = parsed.origin === allowedBase.origin;
+  const isAllowedLoopback =
+    allowLoopback &&
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (!isSameOrigin && !isAllowedLoopback)
   ) {
     throw new ApiProblem(400, "invalid_checkout_url");
   }
