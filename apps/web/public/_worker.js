@@ -23,6 +23,16 @@ function isPreviewPagesHost(request) {
   return hostname.endsWith(`.${PAGES_DEV_CANONICAL_HOST}`);
 }
 
+export function isPrivateTokenPath(request) {
+  const pathname = new URL(request.url).pathname.toLowerCase();
+  return (
+    pathname === "/b" ||
+    pathname.startsWith("/b/") ||
+    pathname === "/g" ||
+    pathname.startsWith("/g/")
+  );
+}
+
 export default {
   async fetch(request, env) {
     const canonicalUrl = getCanonicalHostRedirectUrl(request);
@@ -36,7 +46,7 @@ export default {
     }
 
     const response = await env.ASSETS.fetch(request);
-    if (isPreviewPagesHost(request)) {
+    if (isPreviewPagesHost(request) || isPrivateTokenPath(request)) {
       const headers = new Headers(response.headers);
       headers.set("X-Robots-Tag", "noindex, nofollow");
       return new Response(response.body, {

@@ -55,7 +55,7 @@ const home = {
       {
         num: "03",
         title: "Téléchargez et imprimez",
-        desc: "Débloquez immédiatement votre PDF complet haute résolution (format Lettre US, facilement imprimable sur A4), prêt à imprimer pour un cadeau plein d'attention.",
+        desc: "Débloquez immédiatement votre PDF complet haute résolution (formats A4 et Lettre US), prêt à imprimer pour un cadeau plein d'attention.",
       },
     ],
   },
@@ -77,7 +77,7 @@ const home = {
       {
         icon: "📄",
         title: "PDF haute résolution prêt à imprimer",
-        desc: "Téléchargement instantané en haute définition (format Lettre US 21,6 × 27,9 cm, facilement imprimable sur A4) — aucun délai de livraison pour vos cadeaux de dernière minute.",
+        desc: "Téléchargement instantané en haute définition (formats A4 21 × 29,7 cm et Lettre US 21,6 × 27,9 cm) — aucun délai de livraison pour vos cadeaux de dernière minute.",
       },
       {
         icon: "🎁",
@@ -114,7 +114,7 @@ const home = {
     headingAccent: "Payez uniquement si le résultat vous plaît.",
     subheading:
       "Sans abonnement, sans frais cachés et sans attendre la livraison. Créez un livre de coloriage PDF de 5 à 30 pages prêt à imprimer en quelques minutes.",
-    cardBadge: "PDF imprimable haute résolution",
+    cardBadge: "PDF imprimable haute résolution (A4 & Lettre US)",
     forPages: "pour 5 pages",
     extraPageSummary:
       "+ {{extraPrice}} par page supplémentaire (jusqu'à 30 pages · {{maxPrice}} max)",
@@ -126,6 +126,7 @@ const home = {
       "Paiement unique, jamais d'abonnement",
     ],
     cta: "Créer votre livre de coloriage",
+    giftCta: "Ou offrir Pictobook en cadeau →",
     noCardNote:
       "Aucune carte bancaire requise pour essayer vos 5 premières pages.",
     lengthHeading: "Choisissez le nombre de pages",

@@ -2,12 +2,12 @@ const home = {
   seo: {
     title: "Printable Personalized Coloring Books from Your Photos",
     description:
-      "Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3–11. Preview your first 5 pages free. Starting at {{basePrice}} — instant printable PDF download.",
+      "Turn 5–30 family photos into a printable US Letter or A4 PDF coloring book for kids ages 3–11. Preview your first 5 pages free. Starting at {{basePrice}} — instant printable PDF download.",
     websiteDescription:
-      "Turn 5–30 family photos into a printable US Letter PDF coloring book for kids ages 3 to 11. Preview your first 5 pages free, starting at {{basePrice}}.",
+      "Turn 5–30 family photos into a printable US Letter or A4 PDF coloring book for kids ages 3 to 11. Preview your first 5 pages free, starting at {{basePrice}}.",
     productName: "Pictobook Printable PDF Coloring Book",
     productDescription:
-      'Personalized US Letter (8.5×11") printable PDF coloring book with custom cover, dedication note, and 5–30 coloring pages from your family photos.',
+      'Personalized US Letter (8.5×11") or A4 (210×297 mm) printable PDF coloring book with custom cover, dedication note, and 5–30 coloring pages from your family photos.',
   },
   hero: {
     badge: "Holiday Edition · Instant Printable PDF",
@@ -17,18 +17,18 @@ const home = {
     subtitleBefore:
       "Upload 5–30 photos of your kids, pets, and favorite memories. Add a custom cover and dedication note, preview your first ",
     subtitleStrong: "5 pages free",
-    subtitleAfter: ", and download a print-ready US Letter PDF.",
+    subtitleAfter: ", and download a print-ready US Letter or A4 PDF.",
     primaryCta: "Start Your Free 5-Page Preview",
     secondaryCta: "See Pricing",
     priceFootnote:
-      "Printable US Letter PDF starting at {{basePrice}} (5 pages) + {{extraPrice}}/extra page · One-time payment · No subscription",
+      "Printable US Letter & A4 PDF starting at {{basePrice}} (5 pages) + {{extraPrice}}/extra page · One-time payment · No subscription",
     highlights: {
       freePreviewValue: "5 Free",
       freePreviewLabel: "Preview pages first",
       pagesRangeValue: "5–30",
       pagesRangeLabel: "Pages per book",
       priceValue: "{{basePrice}}+",
-      priceLabel: "Instant US Letter PDF",
+      priceLabel: "Instant Letter & A4 PDF",
     },
     imageAlt: "Family photo transformed into a personalized coloring page",
     floatingDownloadLabel: "Instant Download",
@@ -55,7 +55,7 @@ const home = {
       {
         num: "03",
         title: "Download & Print",
-        desc: 'Unlock your complete US Letter (8.5×11") PDF instantly — ready to print for a thoughtful last-minute gift.',
+        desc: 'Unlock your complete US Letter (8.5×11") or A4 PDF instantly — ready to print for a thoughtful last-minute gift.',
       },
     ],
   },
@@ -76,8 +76,8 @@ const home = {
       },
       {
         icon: "📄",
-        title: "Print-Ready US Letter PDF",
-        desc: "Instant high-resolution 8.5×11 inch printable PDF download — zero shipping delays for last-minute holiday gifting.",
+        title: "Print-Ready US Letter & A4 PDF",
+        desc: 'Instant high-resolution US Letter (8.5×11") or A4 (210×297 mm) printable PDF download — zero shipping delays for last-minute holiday gifting.',
       },
       {
         icon: "🎁",
@@ -113,19 +113,20 @@ const home = {
     headingLine1: "Preview 5 pages free.",
     headingAccent: "Pay only when you love it.",
     subheading:
-      "No subscriptions, no hidden fees, and no waiting for shipping. Build a 5 to 30 page printable US Letter PDF coloring book in minutes.",
-    cardBadge: 'Printable US Letter PDF (8.5×11")',
+      "No subscriptions, no hidden fees, and no waiting for shipping. Build a 5 to 30 page printable US Letter or A4 PDF coloring book in minutes.",
+    cardBadge: "Printable PDF (US Letter & A4)",
     forPages: "for 5 pages",
     extraPageSummary:
       "+ {{extraPrice}} per extra page (up to 30 pages · {{maxPrice}} max)",
     checklist: [
       "First 5 coloring pages generated free to preview before paying",
       "Custom cover page & personal dedication note included",
-      '5 to 30 approved, high-resolution US Letter (8.5×11") pages',
+      '5 to 30 approved, high-resolution US Letter (8.5×11") or A4 pages',
       "Instant high-resolution printable PDF download",
       "One-time payment, never a subscription",
     ],
     cta: "Create Your Coloring Book",
+    giftCta: "Or give Pictobook as a gift →",
     noCardNote: "No credit card needed to preview your first 5 pages.",
     lengthHeading: "Pick your exact length",
     lengthSubheading:
@@ -146,7 +147,7 @@ const home = {
     headingLine1: "Make a Gift They'll",
     headingAccent: "Color All Winter",
     subheading:
-      "Preview your first 5 pages free, customize your cover and dedication note, and download a print-ready US Letter PDF starting at {{basePrice}}.",
+      "Preview your first 5 pages free, customize your cover and dedication note, and download a print-ready US Letter or A4 PDF starting at {{basePrice}}.",
     cta: "Start Your Free 5-Page Preview",
     footnotePrefix: "One-time payment · No subscription · Questions?",
   },

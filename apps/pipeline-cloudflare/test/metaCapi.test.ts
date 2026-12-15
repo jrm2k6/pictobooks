@@ -179,6 +179,13 @@ describe("Meta CAPI client", () => {
 
     let currentStatus: "pending" | "paid" | "cancelled" = "pending";
     const fakeDb = {
+      async batch(statements: Array<{ run(): Promise<unknown> }>) {
+        const results = [];
+        for (const stmt of statements) {
+          results.push(await stmt.run());
+        }
+        return results;
+      },
       prepare(sql: string) {
         return {
           bind(..._args: unknown[]) {
@@ -199,7 +206,10 @@ describe("Meta CAPI client", () => {
                 return null;
               },
               async run() {
-                if (sql.includes("WHERE order_id = ? AND status = 'pending'")) {
+                if (
+                  sql.includes("WHERE order_id = ?") &&
+                  sql.includes("AND status = 'pending'")
+                ) {
                   if (currentStatus === "pending") {
                     currentStatus = "paid";
                     return { success: true, meta: { changes: 1 } };
@@ -228,6 +238,7 @@ describe("Meta CAPI client", () => {
       null,
       null,
       "https://studio.pictobook.app",
+      null,
       metaCapi
     );
 

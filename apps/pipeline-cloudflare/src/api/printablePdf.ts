@@ -26,6 +26,7 @@ import {
   type CoverTemplateId,
 } from "@pictobook/shared/covers";
 import { sha256Hex } from "./auth.js";
+import { resolveLiveBookPreview } from "./bookVersion.js";
 import { getCoverArtworkBytes } from "./coverAssets.generated.js";
 import {
   getCoverFontBytes,
@@ -43,6 +44,24 @@ const PRINT_MARGIN_PT = 36;
 const DEFAULT_BOOK_TITLE = "My Coloring Book";
 const COVER_COLOPHON_TEXT = "PICTOBOOK.APP";
 const NOTES_COLOPHON_PREFIX = "MADE WITH PICTOBOOK.APP";
+
+export type PaperSize = "letter" | "a4";
+
+export const DEFAULT_PAPER_SIZE: PaperSize = "letter";
+
+export const PAPER_SIZE_DIMENSIONS: Record<PaperSize, [number, number]> = {
+  letter: PageSizes.Letter,
+  a4: PageSizes.A4,
+};
+
+export function normalizePaperSize(value: unknown): PaperSize | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "letter" || normalized === "a4") {
+    return normalized;
+  }
+  return null;
+}
 
 const WIN_ANSI_EXTENDED = new Set<number>([
   0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030,
@@ -160,34 +179,6 @@ function sanitizeForFont(
   }
   return out.replace(/[ ]{2,}/g, " ").trim();
 }
-
-type PageRow = {
-  run_id: string;
-  run_kind: string;
-  parent_run_id: string | null;
-  run_created_at: string;
-  run_order: number;
-  photo_ordinal: number | null;
-  book_title: string | null;
-  book_child_name: string | null;
-  book_cover_page_id: string | null;
-  book_cover_template: string | null;
-  book_cover_color_mode: string | null;
-  book_dedication_note: string | null;
-  book_dedication_from: string | null;
-  page_id: string | null;
-  included: number | null;
-  source_page_id: string | null;
-  source_run_id: string | null;
-  upload_expired: number;
-  state: string | null;
-  approval_source: string | null;
-  candidate_id: string | null;
-  object_key: string | null;
-  byte_size: number | null;
-  mime_type: string | null;
-  sha256: string | null;
-};
 
 type BookCoverMetadata = {
   title: string | null;
@@ -325,158 +316,54 @@ export async function createPrintablePdf(
   bookId: string,
   runId: string,
   now: string,
-  allowMockSvg: boolean
+  allowMockSvg: boolean,
+  paperSize: PaperSize = DEFAULT_PAPER_SIZE
 ): Promise<Uint8Array> {
-  // Resolve membership, ordering, current slot lineage, book cover/note
-  // metadata, and candidate artifacts from one read snapshot.
-  const { results } = await database
-    .prepare(
-      `WITH owned_primary AS (
-         SELECT r.run_id, r.book_id,
-                b.title AS book_title,
-                b.child_name AS book_child_name,
-                b.cover_page_id AS book_cover_page_id,
-                b.cover_template AS book_cover_template,
-                b.cover_color_mode AS book_cover_color_mode,
-                b.dedication_note AS book_dedication_note,
-                b.dedication_from AS book_dedication_from
-         FROM book_runs r
-         JOIN books b ON b.book_id = r.book_id
-         WHERE b.owner_id = ?1 AND r.book_id = ?2 AND r.run_id = ?3
-         AND r.run_kind = 'primary'
-         AND NOT EXISTS (
-           SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
-         )
-       ), eligible_runs AS (
-         SELECT r.run_id, r.run_kind, r.parent_run_id, r.created_at, r.rowid AS run_order,
-                l.source_page_id, l.source_run_id,
-                EXISTS (
-                  SELECT 1 FROM upload_intents ui JOIN photos up ON up.photo_id = ui.photo_id
-                  WHERE ui.run_id = r.run_id AND up.source_artifact_id IS NULL AND ui.expires_at <= ?4
-                ) AS upload_expired
-         FROM book_runs r
-         LEFT JOIN book_run_regenerations l ON l.new_run_id = r.run_id
-         WHERE r.book_id = (SELECT book_id FROM owned_primary)
-         AND (
-           r.run_id = ?3
-           OR (r.run_kind = 'page_addition' AND r.parent_run_id = ?3)
-           OR l.new_run_id IS NOT NULL
-         )
-       )
-       SELECT r.run_id, r.run_kind, r.parent_run_id,
-         r.created_at AS run_created_at, r.run_order, ph.ordinal AS photo_ordinal,
-         op.book_title, op.book_child_name, op.book_cover_page_id,
-         op.book_cover_template, op.book_cover_color_mode,
-         op.book_dedication_note, op.book_dedication_from,
-         p.page_id, p.included, r.source_page_id, r.source_run_id, r.upload_expired,
-         p.state, p.approval_source, c.candidate_id,
-         a.object_key, a.byte_size, a.mime_type, a.sha256
-       FROM eligible_runs r
-       CROSS JOIN owned_primary op
-       LEFT JOIN pages p ON p.run_id = r.run_id
-       LEFT JOIN photos ph ON ph.photo_id = p.photo_id AND ph.run_id = r.run_id
-       LEFT JOIN candidates c ON c.candidate_id = p.approved_candidate_id AND c.page_id = p.page_id
-       LEFT JOIN artifacts a ON a.artifact_id = c.clean_artifact_id
-         AND a.run_id = r.run_id AND a.page_id = p.page_id
-         AND a.artifact_kind = 'candidate_clean' AND a.deleted_at IS NULL
-       WHERE r.run_id = ?3 OR NOT r.upload_expired
-       ORDER BY r.created_at DESC, r.run_order ASC, ph.ordinal ASC`
-    )
-    .bind(userId, bookId, runId, now)
-    .all<PageRow>();
-
-  const rootRows = results.filter(row => row.run_id === runId);
-  if (!rootRows.length) throw new PrintablePdfError(404, "run_not_found");
-  const additionRows = results
-    .filter(
-      row =>
-        row.run_kind === "page_addition" &&
-        row.parent_run_id === runId &&
-        !row.upload_expired &&
-        row.page_id !== null
-    )
-    .sort(
-      (left, right) =>
-        left.run_created_at.localeCompare(right.run_created_at) ||
-        left.run_order - right.run_order ||
-        (left.photo_ordinal ?? 0) - (right.photo_ordinal ?? 0)
-    );
-  const primary = [...rootRows, ...additionRows].filter(
-    row => row.included === 1
-  );
+  const preview = await resolveLiveBookPreview(database, bookId, now, runId, {
+    ownerId: userId,
+  });
+  if (!preview || preview.primaryRunId !== runId) {
+    throw new PrintablePdfError(404, "run_not_found");
+  }
   if (
-    !primary.length ||
-    primary.length > MAX_PAGES ||
-    primary.some(row => !row.page_id || row.upload_expired)
+    preview.includedPageCount < 1 ||
+    preview.includedPageCount > MAX_PAGES ||
+    preview.hasExpiredRootUpload ||
+    preview.hasLineageConflict ||
+    preview.humanApprovedPageCount !== preview.includedPageCount ||
+    preview.pages.length !== preview.includedPageCount
   ) {
     throw new PrintablePdfError(409, "printable_pdf_not_ready");
   }
 
   const bookMeta: BookCoverMetadata = {
-    title: rootRows[0]!.book_title,
-    childName: rootRows[0]!.book_child_name,
-    coverPageId: rootRows[0]!.book_cover_page_id,
-    coverTemplate: rootRows[0]!.book_cover_template,
-    coverColorMode: rootRows[0]!.book_cover_color_mode,
-    dedicationNote: rootRows[0]!.book_dedication_note,
-    dedicationFrom: rootRows[0]!.book_dedication_from,
+    title: preview.title,
+    childName: preview.childName,
+    coverPageId: preview.coverPageId,
+    coverTemplate: preview.coverTemplate,
+    coverColorMode: preview.coverColorMode,
+    dedicationNote: preview.dedicationNote,
+    dedicationFrom: preview.dedicationFrom,
   };
 
-  const latestByTarget = new Map<string, PageRow>();
-  for (const row of results) {
-    if (
-      row.page_id &&
-      row.source_page_id &&
-      !latestByTarget.has(row.source_page_id)
-    ) {
-      latestByTarget.set(row.source_page_id, row);
-    }
-  }
-  const resolvedSlots = primary.map(original => {
-    const visited = new Set<string>();
-    let current = original;
-    while (current.page_id) {
-      const next = latestByTarget.get(current.page_id);
-      if (!next) break;
-      if (
-        next.source_run_id !== current.run_id ||
-        visited.has(current.page_id)
-      ) {
-        throw new PrintablePdfError(409, "printable_pdf_not_ready");
-      }
-      visited.add(current.page_id);
-      current = next;
-    }
-    return {
-      originalPageId: original.page_id!,
-      current,
-    };
-  });
-
   let totalBytes = 0;
-  const artifacts = resolvedSlots.map(({ originalPageId, current: page }) => {
+  const artifacts = preview.pages.map(page => {
     if (
-      page.state !== "approved" ||
-      page.approval_source !== "human" ||
-      !page.page_id ||
-      !page.object_key ||
-      !page.sha256 ||
-      !page.candidate_id ||
-      !page.byte_size ||
-      (page.mime_type !== "image/png" &&
-        !(allowMockSvg && page.mime_type === "image/svg+xml"))
+      !page.cleanByteSize ||
+      (page.cleanMimeType !== "image/png" &&
+        !(allowMockSvg && page.cleanMimeType === "image/svg+xml"))
     ) {
       throw new PrintablePdfError(409, "printable_pdf_not_ready");
     }
-    totalBytes += page.byte_size;
+    totalBytes += page.cleanByteSize;
     return {
-      originalPageId,
-      pageId: page.page_id,
-      key: page.object_key,
-      size: page.byte_size,
-      checksum: page.sha256,
-      mimeType: page.mime_type,
-      candidateId: page.candidate_id,
+      originalPageId: page.originalPageId,
+      pageId: page.pageId,
+      key: page.cleanObjectKey,
+      size: page.cleanByteSize,
+      checksum: page.cleanSha256,
+      mimeType: page.cleanMimeType,
+      candidateId: page.candidateId,
     };
   });
   if (totalBytes > MAX_BYTES) {
@@ -532,13 +419,15 @@ export async function createPrintablePdf(
       ? { kind: "png", png: embedPng(pdf, artworkAsset.bytes) }
       : { kind: "jpg", jpg: await pdf.embedJpg(artworkAsset.bytes) };
 
+  const pageDimensions = PAPER_SIZE_DIMENSIONS[paperSize];
+
   // Page 1: Template Front Cover
-  const coverPage = pdf.addPage(PageSizes.Letter);
+  const coverPage = pdf.addPage(pageDimensions);
   drawCoverPage(coverPage, bookMeta, template, coverArtwork, fonts);
 
   // Interior pages: all included approved pages in order
   for (const loaded of loadedArtifacts) {
-    const page = pdf.addPage(PageSizes.Letter);
+    const page = pdf.addPage(pageDimensions);
     const interiorBox: Rect = {
       x: PRINT_MARGIN_PT,
       y: PRINT_MARGIN_PT,
@@ -549,7 +438,7 @@ export async function createPrintablePdf(
   }
 
   // Last Page: Matching Back Dedication & Bookplate Page
-  const backPage = pdf.addPage(PageSizes.Letter);
+  const backPage = pdf.addPage(pageDimensions);
   const colophonYear = /^\d{4}/.test(now) ? now.slice(0, 4) : "2026";
   drawBackPage(backPage, bookMeta, template, fonts, colophonYear);
 
@@ -732,10 +621,13 @@ function drawCoverPage(
   const pageHeight = page.getHeight();
   const fullBox: Rect = { x: 0, y: 0, width: pageWidth, height: pageHeight };
 
+  let artworkRect: Rect;
   if (artwork.kind === "png") {
+    artworkRect = fitInBox(fullBox, artwork.png.width, artwork.png.height);
     drawEmbeddedPng(page, artwork.png, fullBox);
   } else {
     const fit = fitInBox(fullBox, artwork.jpg.width, artwork.jpg.height);
+    artworkRect = fit;
     page.drawImage(artwork.jpg, {
       x: fit.x,
       y: fit.y,
@@ -744,11 +636,11 @@ function drawCoverPage(
     });
   }
 
-  const safeLeft = template.safeZone.left * pageWidth;
-  const safeRight = template.safeZone.right * pageWidth;
-  const safeTop = template.safeZone.top * pageHeight;
-  const safeBottom = template.safeZone.bottom * pageHeight;
-  const maxTextWidth = pageWidth - safeLeft - safeRight;
+  const safeLeft = template.safeZone.left * artworkRect.width;
+  const safeRight = template.safeZone.right * artworkRect.width;
+  const safeTop = template.safeZone.top * artworkRect.height;
+  const safeBottom = template.safeZone.bottom * artworkRect.height;
+  const maxTextWidth = artworkRect.width - safeLeft - safeRight;
 
   const titleText =
     sanitizeForFont(book.title, fonts.title, false) || DEFAULT_BOOK_TITLE;
@@ -788,7 +680,10 @@ function drawCoverPage(
     ruleGapBottom +
     subtitleLines.length * subtitleLineHeight;
 
-  const safeCenterY = safeBottom + (pageHeight - safeTop - safeBottom) / 2;
+  const safeCenterY =
+    artworkRect.y +
+    safeBottom +
+    (artworkRect.height - safeTop - safeBottom) / 2;
   let cursorY = safeCenterY + totalBlockHeight / 2 - titleSize * 0.82;
 
   for (const line of titleLines) {
@@ -837,11 +732,11 @@ function drawCoverPage(
     cursorY -= subtitleLineHeight;
   }
 
-  // Quiet front-cover colophon
+  // Quiet front-cover colophon anchored to the fitted artwork frame
   drawTrackedCenteredText(
     page,
     COVER_COLOPHON_TEXT,
-    20,
+    artworkRect.y + 20,
     fonts.uiSemiBold,
     8.5,
     1.5,
@@ -1025,16 +920,18 @@ function drawBackPage(
   drawBookBorder(page, template.notesFrameStyle, 2.0);
 
   const pageWidth = page.getWidth();
+  const pageHeight = page.getHeight();
   const centerX = pageWidth / 2;
   const maxNoteWidth = pageWidth - 2 * (PRINT_MARGIN_PT + 64);
+  const middleOffset = (pageHeight - PageSizes.Letter[1]) / 2;
 
-  // 1. Ex-Libris Bookplate Header
-  drawNotesHeaderOrnament(page, template.id, centerX, 718);
+  // 1. Ex-Libris Bookplate Header (anchored to top margin)
+  drawNotesHeaderOrnament(page, template.id, centerX, pageHeight - 74);
 
   drawTrackedCenteredText(
     page,
     "THIS COLORING BOOK BELONGS TO",
-    672,
+    pageHeight - 120,
     fonts.uiSemiBold,
     9.5,
     1.6,
@@ -1050,15 +947,15 @@ function drawBackPage(
     drawCenteredText(
       page,
       childName,
-      632,
+      pageHeight - 160,
       fonts.accent,
       nameSize,
       rgb(0.1, 0.1, 0.1)
     );
   } else {
     page.drawLine({
-      start: { x: centerX - 125, y: 634 },
-      end: { x: centerX + 125, y: 634 },
+      start: { x: centerX - 125, y: pageHeight - 158 },
+      end: { x: centerX + 125, y: pageHeight - 158 },
       thickness: 1.1,
       color: rgb(0.22, 0.22, 0.22),
     });
@@ -1080,7 +977,7 @@ function drawBackPage(
       10
     );
     const blockHeight = noteLines.length * lineHeight + (fromText ? 34 : 0);
-    const centerBandY = 435;
+    const centerBandY = 435 + middleOffset;
     let cursorY = centerBandY + blockHeight / 2 - noteSize;
 
     // Top rule
@@ -1132,13 +1029,13 @@ function drawBackPage(
   } else {
     // Purposeful Colorable Bookplate empty state
     page.drawLine({
-      start: { x: centerX - dividerHalf, y: 520 },
-      end: { x: centerX + dividerHalf, y: 520 },
+      start: { x: centerX - dividerHalf, y: 520 + middleOffset },
+      end: { x: centerX + dividerHalf, y: 520 + middleOffset },
       thickness: 0.8,
       color: rgb(0.45, 0.45, 0.45),
     });
 
-    drawBookplateCrest(page, template.id, centerX, 444);
+    drawBookplateCrest(page, template.id, centerX, 444 + middleOffset);
 
     const fallbackLine = fromText
       ? `With love from ${fromText}`
@@ -1146,15 +1043,15 @@ function drawBackPage(
     drawCenteredText(
       page,
       fallbackLine,
-      368,
+      368 + middleOffset,
       fonts.accent,
       15,
       rgb(0.18, 0.18, 0.18)
     );
 
     page.drawLine({
-      start: { x: centerX - dividerHalf, y: 344 },
-      end: { x: centerX + dividerHalf, y: 344 },
+      start: { x: centerX - dividerHalf, y: 344 + middleOffset },
+      end: { x: centerX + dividerHalf, y: 344 + middleOffset },
       thickness: 0.8,
       color: rgb(0.45, 0.45, 0.45),
     });
@@ -1275,7 +1172,7 @@ function drawBackPage(
   );
 }
 
-function fitInBox(box: Rect, imageWidth: number, imageHeight: number) {
+export function fitInBox(box: Rect, imageWidth: number, imageHeight: number) {
   const scale = Math.min(box.width / imageWidth, box.height / imageHeight);
   const width = imageWidth * scale;
   const height = imageHeight * scale;

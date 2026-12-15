@@ -26,14 +26,24 @@ export default defineConfig({
     },
   ],
 
-  webServer: {
-    command: "pnpm dev",
-    url: "http://127.0.0.1:4176",
-    reuseExistingServer: !process.env.CI,
-    env: {
-      VITE_CLERK_PUBLISHABLE_KEY: process.env.VITE_CLERK_PUBLISHABLE_KEY ?? "",
+  webServer: [
+    {
+      command: "pnpm --filter pipeline-cloudflare dev",
+      cwd: "../..",
+      port: 8787,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
     },
-  },
+    {
+      command: "pnpm dev",
+      url: "http://127.0.0.1:4176",
+      reuseExistingServer: !process.env.CI,
+      env: {
+        VITE_CLERK_PUBLISHABLE_KEY:
+          process.env.VITE_CLERK_PUBLISHABLE_KEY ?? "",
+      },
+    },
+  ],
 
   globalSetup: "./e2e/global-setup.js",
 });

@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { useApiClient, UnauthorizedError } from "../api-client.js";
+import { ApiError, useApiClient, UnauthorizedError } from "../api-client.js";
 import {
   canContinueReview,
   includedPageSlots,
@@ -10,10 +10,24 @@ import {
 import { AppShell } from "../app-shell.jsx";
 import { useBookPages } from "../hooks/use-book-pages.js";
 import { useBookOrders } from "../hooks/use-book-orders.js";
+import {
+  useBookShare,
+  useCreateBookShare,
+  useRevokeBookShare,
+} from "../hooks/use-book-share.js";
 import { useCreateCheckout } from "../hooks/use-create-checkout.js";
+import { useCreateDraftOrder } from "../hooks/use-create-draft-order.js";
+import {
+  useMyGiftVouchers,
+  useRedeemGiftVoucherOnBook,
+} from "../hooks/use-gift-vouchers.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useUpdateBook } from "../hooks/use-update-book.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
+import {
+  BackNotePreview,
+  FrontCoverPreview,
+} from "../components/book-preview-spreads.jsx";
 import { calculateBookPriceCents, formatBookPrice } from "../pricing.js";
 import { getActiveLocale } from "../i18n/index.js";
 import {
@@ -35,6 +49,7 @@ import {
 } from "./book-cover-note.js";
 import { captureEvent } from "../analytics.js";
 import { trackMetaInitiateCheckout, trackMetaPurchase } from "../meta-pixel.js";
+import { pdfFilenameForPaperSize, resolvePaperSize } from "../paper-size.js";
 import styles from "./book-preview-page.module.css";
 
 const CHECKOUT_POLL_INTERVAL_MS = 1500;
@@ -59,7 +74,9 @@ export function BookPreviewPage() {
   const { t } = useTranslation();
   const locale = getActiveLocale();
   const defaultCoverTitle = getDefaultCoverTitle(t);
-  const { bookId, runId, checkout, orderId } = useSearch({ strict: false });
+  const { bookId, runId, checkout, orderId, voucherId } = useSearch({
+    strict: false,
+  });
   const navigate = useNavigate();
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -81,15 +98,29 @@ export function BookPreviewPage() {
   } = usePipelineConfig();
   const updateBook = useUpdateBook(bookId);
   const createCheckout = useCreateCheckout(bookId);
+  const createDraftOrder = useCreateDraftOrder(bookId);
+  const createBookShare = useCreateBookShare(bookId);
+  const revokeBookShare = useRevokeBookShare(bookId);
+  const redeemGiftVoucher = useRedeemGiftVoucherOnBook(bookId);
 
   const [form, setForm] = useState(() => initialBookForm(book));
   const [hydratedBookId, setHydratedBookId] = useState(null);
   const [justSaved, setJustSaved] = useState(false);
   const [pendingCheckoutMode, setPendingCheckoutMode] = useState(null);
   const [checkoutError, setCheckoutError] = useState(null);
+  const [voucherRedeemError, setVoucherRedeemError] = useState(null);
+  const redeemIdempotencyKeyRef = useRef({ scope: null, key: null });
   const [dismissedCancel, setDismissedCancel] = useState(false);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
+  const [selectedPaperSize, setSelectedPaperSize] = useState(null);
+  const [shareCopied, setShareCopied] = useState(false);
+  const [shareError, setShareError] = useState(null);
+  const [giftMode, setGiftMode] = useState(null);
+  const [createdGiftOrder, setCreatedGiftOrder] = useState(null);
+  const [giftCopied, setGiftCopied] = useState(false);
+  const [giftError, setGiftError] = useState(null);
+  const paperSize = resolvePaperSize(selectedPaperSize, locale);
 
   useEffect(() => {
     if (!book || hydratedBookId === book.bookId) return;
@@ -101,21 +132,41 @@ export function BookPreviewPage() {
   const isReturningFromCancel = checkout === "cancelled" && !dismissedCancel;
 
   const ordersQuery = useBookOrders(bookId, {
-    enabled: isReturningFromSuccess && order?.status !== "paid",
+    enabled: Boolean(bookId),
     refetchInterval: query => {
-      if (!isReturningFromSuccess || pollTimedOut) return false;
+      if (!isReturningFromSuccess || pollTimedOut || order?.status === "paid") {
+        return false;
+      }
       const list = query.state.data ?? [];
       const matched = findPaidOrder(list, orderId);
       return matched ? false : CHECKOUT_POLL_INTERVAL_MS;
     },
   });
 
-  const polledPaidOrder = findPaidOrder(ordersQuery.data ?? [], orderId);
+  const ordersList = ordersQuery.data ?? [];
+  const polledPaidOrder = findPaidOrder(ordersList, orderId);
   const paidOrder =
-    order?.status === "paid" ? order : (polledPaidOrder ?? null);
+    polledPaidOrder ?? (order?.status === "paid" ? order : null);
+  const activePendingGiftOrder =
+    createdGiftOrder ??
+    ordersList.find(
+      o =>
+        o.isGift &&
+        o.status === "pending" &&
+        Boolean(o.checkoutToken) &&
+        Boolean(o.checkoutUrl)
+    ) ??
+    null;
   const isPaid = Boolean(paidOrder);
   const isConfirmingPayment = isReturningFromSuccess && !isPaid;
   const canDownloadPdf = isPaid || printablePdfEnabled || configPdfEnabled;
+
+  const myVouchersQuery = useMyGiftVouchers({
+    enabled: Boolean(bookId) && !isPaid,
+  });
+  const claimedVouchers = (myVouchersQuery.data ?? []).filter(
+    v => v.status === "claimed"
+  );
 
   // Timeout guard for webhook confirmation polling (~30s)
   useEffect(() => {
@@ -145,6 +196,7 @@ export function BookPreviewPage() {
     }
     queryClient.invalidateQueries({ queryKey: ["book-pages", bookId, runId] });
     queryClient.invalidateQueries({ queryKey: ["books"] });
+    queryClient.invalidateQueries({ queryKey: ["book-share", bookId] });
 
     if (paidOrder.mode === "full_book" && paidOrder.remainderRunId) {
       navigate({
@@ -174,8 +226,32 @@ export function BookPreviewPage() {
   const slots = includedPageSlots(allSlots);
   const canDownload = !isLoading && !isError && canContinueReview(slots);
   const isDirty = Boolean(book) && hasBookFormChanges(form, book);
+  const shareQuery = useBookShare(bookId, {
+    enabled: Boolean(bookId) && canDownload && !isPaid,
+  });
+  const activeShare = shareQuery.data ?? null;
+  const shareLink = activeShare?.shareToken
+    ? `${window.location.origin}/b/${activeShare.shareToken}`
+    : null;
+  const effectiveGiftMode =
+    queuedPhotoCount > 0 ? (giftMode ?? "full_book") : "preview_only";
+  const giftLink = activePendingGiftOrder?.checkoutToken
+    ? `${window.location.origin}/g/${activePendingGiftOrder.checkoutToken}`
+    : null;
 
   const fullBookPageCount = slots.length + queuedPhotoCount;
+  const activeVoucher = selectClaimedVoucher(
+    claimedVouchers,
+    voucherId,
+    fullBookPageCount
+  );
+  const canRedeemFullWithVoucher =
+    Boolean(activeVoucher) && fullBookPageCount <= activeVoucher.pageCount;
+  const canRedeemPreviewOnlyWithVoucher =
+    Boolean(activeVoucher) &&
+    !canRedeemFullWithVoucher &&
+    queuedPhotoCount > 0 &&
+    slots.length <= activeVoucher.pageCount;
   const pricingOpts = {
     baseIncludedPages: previewPageCount,
     basePriceCents,
@@ -279,17 +355,20 @@ export function BookPreviewPage() {
         await updateBook.mutateAsync(buildBookUpdatePayload(form));
         setJustSaved(true);
       }
-      const blob = await api.downloadPrintablePdf(bookId, runId);
+      const blob = await api.downloadPrintablePdf(bookId, runId, {
+        paperSize,
+      });
       captureEvent("pdf_downloaded", {
         bookId,
         runId,
         pageCount: slots.length,
+        paperSize,
         source: "preview",
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "pictobook.pdf";
+      link.download = pdfFilenameForPaperSize(paperSize);
       document.body.append(link);
       link.click();
       link.remove();
@@ -300,8 +379,173 @@ export function BookPreviewPage() {
     },
   });
 
+  async function copyToClipboard(text, onCopied) {
+    try {
+      await navigator.clipboard.writeText(text);
+      onCopied(true);
+      setTimeout(() => onCopied(false), 2500);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+  }
+
+  async function handleCreateOrRotateShare(rotate = false) {
+    if (!bookId || !canDownload) return;
+    setShareError(null);
+    setShareCopied(false);
+    try {
+      if (isDirty) {
+        await updateBook.mutateAsync(buildBookUpdatePayload(form));
+        setJustSaved(true);
+      }
+      const result = await createBookShare.mutateAsync({ rotate });
+      if (result?.share?.shareToken && !rotate) {
+        const url = `${window.location.origin}/b/${result.share.shareToken}`;
+        await copyToClipboard(url, setShareCopied);
+      }
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) {
+        setShareError(t("bookPreview.share.error"));
+      }
+    }
+  }
+
+  async function handleRevokeShare() {
+    if (!bookId) return;
+    setShareError(null);
+    setShareCopied(false);
+    try {
+      await revokeBookShare.mutateAsync();
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) {
+        setShareError(t("bookPreview.share.error"));
+      }
+    }
+  }
+
+  async function handleCreateGiftLink(mode) {
+    if (!bookId || !runId || !canDownload) return;
+    setGiftError(null);
+    setGiftCopied(false);
+    try {
+      if (isDirty) {
+        await updateBook.mutateAsync(buildBookUpdatePayload(form));
+        setJustSaved(true);
+      }
+      const currency = currencyForLocale(locale).toLowerCase();
+      const draft = await createDraftOrder.mutateAsync({
+        runId,
+        mode,
+        currency,
+        locale,
+      });
+      setCreatedGiftOrder(draft);
+      if (draft?.checkoutToken) {
+        const url = `${window.location.origin}/g/${draft.checkoutToken}`;
+        await copyToClipboard(url, setGiftCopied);
+      }
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) {
+        setGiftError(t("bookPreview.gift.createError"));
+      }
+    }
+  }
+
+  async function handleRedeemGiftVoucher(modeOverride) {
+    if (!bookId || !runId || !canDownload || !activeVoucher) return;
+    setVoucherRedeemError(null);
+    const mode =
+      modeOverride ?? (queuedPhotoCount > 0 ? "full_book" : "preview_only");
+    const scope = `${bookId}:${runId}:${activeVoucher.voucherId}:${mode}`;
+    if (redeemIdempotencyKeyRef.current.scope !== scope) {
+      redeemIdempotencyKeyRef.current = {
+        scope,
+        key: crypto.randomUUID(),
+      };
+    }
+
+    try {
+      if (isDirty) {
+        await updateBook.mutateAsync(buildBookUpdatePayload(form));
+        setJustSaved(true);
+      }
+      const result = await redeemGiftVoucher.mutateAsync({
+        payload: {
+          voucherId: activeVoucher.voucherId,
+          mode,
+          runId,
+        },
+        idempotencyKey: redeemIdempotencyKeyRef.current.key,
+      });
+      captureEvent("gift_voucher_redeemed", {
+        bookId,
+        runId,
+        voucherId: activeVoucher.voucherId,
+        mode,
+        bookPageCount:
+          mode === "preview_only" ? slots.length : fullBookPageCount,
+        giftPageCount: activeVoucher.pageCount,
+      });
+      if (result?.mode === "full_book" && result?.remainderRunId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["book-pages", bookId, runId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["book-orders", bookId],
+        });
+        void queryClient.invalidateQueries({ queryKey: ["my-gift-vouchers"] });
+        void queryClient.invalidateQueries({ queryKey: ["books"] });
+        void queryClient.invalidateQueries({
+          queryKey: ["book-share", bookId],
+        });
+        navigate({
+          to: "/books/new/creating",
+          search: { bookId, runId: result.remainderRunId },
+          replace: true,
+        });
+        return;
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["book-pages", bookId, runId],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["book-orders", bookId] }),
+        queryClient.invalidateQueries({ queryKey: ["my-gift-vouchers"] }),
+        queryClient.invalidateQueries({ queryKey: ["books"] }),
+        queryClient.invalidateQueries({ queryKey: ["book-share", bookId] }),
+      ]);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) return;
+      if (err instanceof ApiError) {
+        if (err.code === "gift_page_limit_exceeded") {
+          setVoucherRedeemError(
+            t("bookPreview.voucher.overLimitError", {
+              giftPages: activeVoucher.pageCount,
+              bookPages: fullBookPageCount,
+            })
+          );
+          return;
+        }
+        if (err.code === "voucher_already_redeemed") {
+          setVoucherRedeemError(t("bookPreview.voucher.alreadyRedeemedError"));
+          void myVouchersQuery.refetch();
+          return;
+        }
+        if (err.code === "already_paid") {
+          void ordersQuery.refetch();
+          void refetchBookPages();
+          return;
+        }
+      }
+      setVoucherRedeemError(t("bookPreview.voucher.redeemError"));
+    }
+  }
+
   function handleBackToReview() {
-    navigate({ to: "/books/new/pages", search: { bookId, runId } });
+    navigate({
+      to: "/books/new/pages",
+      search: { bookId, runId, ...(voucherId ? { voucherId } : {}) },
+    });
   }
 
   const activeTemplate = getCoverTemplate(form.coverTemplate);
@@ -592,24 +836,74 @@ export function BookPreviewPage() {
             </div>
           ) : canDownloadPdf ? (
             <div className={styles.downloadPanel}>
+              {paidOrder?.isGift && (
+                <div className={styles.giftAttribution} role="status">
+                  <p className={styles.giftAttributionTitle}>
+                    {paidOrder.payerName
+                      ? t("bookPreview.gift.paidByName", {
+                          name: paidOrder.payerName,
+                        })
+                      : t("bookPreview.gift.paidAsGift")}
+                    {paidOrder.payerEmail ? ` (${paidOrder.payerEmail})` : ""}
+                  </p>
+                  {paidOrder.giftMessage && (
+                    <blockquote className={styles.giftAttributionNote}>
+                      “{paidOrder.giftMessage}”
+                    </blockquote>
+                  )}
+                </div>
+              )}
               <div className={styles.downloadActions}>
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  onClick={() => download.mutate()}
-                  disabled={
-                    !canDownload || download.isPending || updateBook.isPending
-                  }
-                >
-                  {download.isPending
-                    ? t("bookPreview.preparingPdf")
-                    : download.isError
-                      ? t("bookPreview.retryPdfDownload")
-                      : t("bookPreview.downloadPrintablePdf")}
-                </button>
+                <div className={styles.downloadControls}>
+                  <div className={styles.paperSizeRow}>
+                    <span className={styles.paperSizeLabel}>
+                      {t("bookPreview.paperSizeLabel")}
+                    </span>
+                    <div
+                      className={styles.colorModeToggle}
+                      role="group"
+                      aria-label={t("bookPreview.paperSizeAria")}
+                    >
+                      <button
+                        type="button"
+                        className={`${styles.colorModeBtn} ${paperSize === "letter" ? styles.colorModeBtnActive : ""}`}
+                        aria-pressed={paperSize === "letter"}
+                        disabled={download.isPending}
+                        onClick={() => setSelectedPaperSize("letter")}
+                      >
+                        {t("bookPreview.paperSizeLetter")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.colorModeBtn} ${paperSize === "a4" ? styles.colorModeBtnActive : ""}`}
+                        aria-pressed={paperSize === "a4"}
+                        disabled={download.isPending}
+                        onClick={() => setSelectedPaperSize("a4")}
+                      >
+                        {t("bookPreview.paperSizeA4")}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.primaryBtn}
+                    onClick={() => download.mutate()}
+                    disabled={
+                      !canDownload || download.isPending || updateBook.isPending
+                    }
+                  >
+                    {download.isPending
+                      ? t("bookPreview.preparingPdf")
+                      : download.isError
+                        ? t("bookPreview.retryPdfDownload")
+                        : t("bookPreview.downloadPrintablePdf")}
+                  </button>
+                </div>
                 <p className={styles.printTips}>
                   <strong>{t("bookPreview.printTipsLabel")}</strong>
-                  {t("bookPreview.printTipsBody")}
+                  {paperSize === "a4"
+                    ? t("bookPreview.printTipsA4")
+                    : t("bookPreview.printTipsLetter")}
                 </p>
               </div>
               {download.isError &&
@@ -623,89 +917,409 @@ export function BookPreviewPage() {
                   </p>
                 )}
             </div>
-          ) : queuedPhotoCount > 0 ? (
-            <div className={styles.unlockTwoCol}>
-              <div
-                className={`${styles.unlockCard} ${styles.unlockCardPrimary}`}
-              >
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  disabled={
-                    !canDownload ||
-                    pendingCheckoutMode !== null ||
-                    updateBook.isPending
-                  }
-                  onClick={() => handleStartCheckout("full_book")}
-                >
-                  {pendingCheckoutMode === "full_book"
-                    ? t("bookPreview.redirectingCheckout")
-                    : t("bookPreview.unlockFullBook", {
-                        count: fullBookPageCount,
-                        price: formatBookPrice(fullBookPriceCents, locale),
-                      })}
-                </button>
-                <p className={styles.unlockSubtext}>
-                  {t("bookPreview.unlockFullBookSub", {
-                    count: queuedPhotoCount,
-                  })}
-                </p>
-              </div>
-
-              <div className={styles.unlockCard}>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={
-                    !canDownload ||
-                    pendingCheckoutMode !== null ||
-                    updateBook.isPending
-                  }
-                  onClick={() => handleStartCheckout("preview_only")}
-                >
-                  {pendingCheckoutMode === "preview_only"
-                    ? t("bookPreview.redirectingCheckout")
-                    : t("bookPreview.unlockPreviewOnly", {
-                        count: slots.length,
-                        price: formatBookPrice(previewOnlyPriceCents, locale),
-                      })}
-                </button>
-                <p className={styles.unlockSubtext}>
-                  {t("bookPreview.unlockPreviewOnlySub", {
-                    count: queuedPhotoCount,
-                    pages: slots.length,
-                  })}
-                </p>
-              </div>
-            </div>
           ) : (
-            <div className={styles.unlockSingle}>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                disabled={
-                  !canDownload ||
-                  pendingCheckoutMode !== null ||
-                  updateBook.isPending
-                }
-                onClick={() => handleStartCheckout("preview_only")}
-              >
-                {pendingCheckoutMode === "preview_only"
-                  ? t("bookPreview.redirectingCheckout")
-                  : t("bookPreview.unlockAndDownload", {
-                      count: slots.length,
-                      price: formatBookPrice(previewOnlyPriceCents, locale),
-                    })}
-              </button>
-              <p className={styles.unlockSubtext}>
-                {t("bookPreview.unlockSingleSub")}
-              </p>
-            </div>
+            <>
+              {activeVoucher &&
+                (canRedeemFullWithVoucher ? (
+                  <div className={styles.voucherCard}>
+                    <div className={styles.voucherCardHeader}>
+                      <span className={styles.voucherEyebrow}>
+                        {t("bookPreview.voucher.eyebrow")}
+                      </span>
+                      <h3 className={styles.voucherTitle}>
+                        {activeVoucher.buyerName
+                          ? t("bookPreview.voucher.readyTitleWithBuyer", {
+                              buyer: activeVoucher.buyerName,
+                              count: activeVoucher.pageCount,
+                            })
+                          : t("bookPreview.voucher.readyTitle", {
+                              count: activeVoucher.pageCount,
+                            })}
+                      </h3>
+                      <p className={styles.voucherCopy}>
+                        {queuedPhotoCount > 0
+                          ? t("bookPreview.voucher.readyCopyWithQueued", {
+                              total: fullBookPageCount,
+                              queued: queuedPhotoCount,
+                            })
+                          : t("bookPreview.voucher.readyCopy", {
+                              total: fullBookPageCount,
+                            })}
+                      </p>
+                      {activeVoucher.giftMessage && (
+                        <p className={styles.voucherNote}>
+                          “{activeVoucher.giftMessage}”
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.primaryBtn}
+                      disabled={
+                        !canDownload ||
+                        redeemGiftVoucher.isPending ||
+                        pendingCheckoutMode !== null ||
+                        updateBook.isPending
+                      }
+                      onClick={() =>
+                        handleRedeemGiftVoucher(
+                          queuedPhotoCount > 0 ? "full_book" : "preview_only"
+                        )
+                      }
+                    >
+                      {redeemGiftVoucher.isPending
+                        ? t("bookPreview.voucher.redeeming")
+                        : activeVoucher.buyerName
+                          ? t("bookPreview.voucher.unlockWithBuyerCta", {
+                              buyer: activeVoucher.buyerName,
+                              zeroPrice: formatBookPrice(0, locale),
+                            })
+                          : t("bookPreview.voucher.unlockCta", {
+                              zeroPrice: formatBookPrice(0, locale),
+                            })}
+                    </button>
+                    {voucherRedeemError && (
+                      <p className={styles.checkoutError} role="alert">
+                        {voucherRedeemError}
+                      </p>
+                    )}
+                  </div>
+                ) : canRedeemPreviewOnlyWithVoucher ? (
+                  <div className={styles.voucherWarning} role="status">
+                    <h3 className={styles.voucherWarningTitle}>
+                      {t("bookPreview.voucher.overLimitTitle", {
+                        giftPages: activeVoucher.pageCount,
+                      })}
+                    </h3>
+                    <p className={styles.voucherWarningBody}>
+                      {t("bookPreview.voucher.overLimitPreviewFallbackBody", {
+                        giftPages: activeVoucher.pageCount,
+                        bookPages: fullBookPageCount,
+                        previewPages: slots.length,
+                      })}
+                    </p>
+                    <div className={styles.voucherWarningActions}>
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        disabled={
+                          !canDownload ||
+                          redeemGiftVoucher.isPending ||
+                          pendingCheckoutMode !== null ||
+                          updateBook.isPending
+                        }
+                        onClick={() => handleRedeemGiftVoucher("preview_only")}
+                      >
+                        {redeemGiftVoucher.isPending
+                          ? t("bookPreview.voucher.redeeming")
+                          : t("bookPreview.voucher.unlockPreviewOnlyCta", {
+                              count: slots.length,
+                              zeroPrice: formatBookPrice(0, locale),
+                            })}
+                      </button>
+                    </div>
+                    {voucherRedeemError && (
+                      <p className={styles.checkoutError} role="alert">
+                        {voucherRedeemError}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className={styles.voucherWarning} role="status">
+                    <h3 className={styles.voucherWarningTitle}>
+                      {t("bookPreview.voucher.overLimitTitle", {
+                        giftPages: activeVoucher.pageCount,
+                      })}
+                    </h3>
+                    <p className={styles.voucherWarningBody}>
+                      {t("bookPreview.voucher.overLimitBody", {
+                        giftPages: activeVoucher.pageCount,
+                        bookPages: fullBookPageCount,
+                        excess: fullBookPageCount - activeVoucher.pageCount,
+                      })}
+                    </p>
+                    <div className={styles.voucherWarningActions}>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={handleBackToReview}
+                      >
+                        {t("bookPreview.voucher.trimInReviewCta")}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+              {queuedPhotoCount > 0 ? (
+                <div className={styles.unlockTwoCol}>
+                  <div
+                    className={`${styles.unlockCard} ${styles.unlockCardPrimary}`}
+                  >
+                    <button
+                      type="button"
+                      className={styles.primaryBtn}
+                      disabled={
+                        !canDownload ||
+                        pendingCheckoutMode !== null ||
+                        redeemGiftVoucher.isPending ||
+                        updateBook.isPending
+                      }
+                      onClick={() => handleStartCheckout("full_book")}
+                    >
+                      {pendingCheckoutMode === "full_book"
+                        ? t("bookPreview.redirectingCheckout")
+                        : t("bookPreview.unlockFullBook", {
+                            count: fullBookPageCount,
+                            price: formatBookPrice(fullBookPriceCents, locale),
+                          })}
+                    </button>
+                    <p className={styles.unlockSubtext}>
+                      {t("bookPreview.unlockFullBookSub", {
+                        count: queuedPhotoCount,
+                      })}
+                    </p>
+                  </div>
+
+                  <div className={styles.unlockCard}>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={
+                        !canDownload ||
+                        pendingCheckoutMode !== null ||
+                        redeemGiftVoucher.isPending ||
+                        updateBook.isPending
+                      }
+                      onClick={() => handleStartCheckout("preview_only")}
+                    >
+                      {pendingCheckoutMode === "preview_only"
+                        ? t("bookPreview.redirectingCheckout")
+                        : t("bookPreview.unlockPreviewOnly", {
+                            count: slots.length,
+                            price: formatBookPrice(
+                              previewOnlyPriceCents,
+                              locale
+                            ),
+                          })}
+                    </button>
+                    <p className={styles.unlockSubtext}>
+                      {t("bookPreview.unlockPreviewOnlySub", {
+                        count: queuedPhotoCount,
+                        pages: slots.length,
+                      })}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className={styles.unlockSingle}>
+                  <button
+                    type="button"
+                    className={
+                      activeVoucher ? styles.secondaryBtn : styles.primaryBtn
+                    }
+                    disabled={
+                      !canDownload ||
+                      pendingCheckoutMode !== null ||
+                      redeemGiftVoucher.isPending ||
+                      updateBook.isPending
+                    }
+                    onClick={() => handleStartCheckout("preview_only")}
+                  >
+                    {pendingCheckoutMode === "preview_only"
+                      ? t("bookPreview.redirectingCheckout")
+                      : t("bookPreview.unlockAndDownload", {
+                          count: slots.length,
+                          price: formatBookPrice(previewOnlyPriceCents, locale),
+                        })}
+                  </button>
+                  <p className={styles.unlockSubtext}>
+                    {t("bookPreview.unlockSingleSub")}
+                  </p>
+                </div>
+              )}
+            </>
           )}
 
           {checkoutError && (
             <p className={styles.checkoutError} role="alert">
               {checkoutError}
+            </p>
+          )}
+
+          {!isConfirmingPayment && !canDownloadPdf && canDownload && (
+            <div className={styles.giftDivider}>
+              <div className={styles.giftHeaderRow}>
+                <div>
+                  <h3 className={styles.subPanelHeading}>
+                    {t("bookPreview.gift.heading")}
+                  </h3>
+                  <p className={styles.subPanelCopy}>
+                    {t("bookPreview.gift.description")}
+                  </p>
+                </div>
+              </div>
+
+              {queuedPhotoCount > 0 && (
+                <div
+                  className={styles.colorModeToggle}
+                  role="group"
+                  aria-label={t("bookPreview.gift.modeAria")}
+                >
+                  <button
+                    type="button"
+                    className={`${styles.colorModeBtn} ${effectiveGiftMode === "full_book" ? styles.colorModeBtnActive : ""}`}
+                    aria-pressed={effectiveGiftMode === "full_book"}
+                    onClick={() => setGiftMode("full_book")}
+                  >
+                    {t("bookPreview.gift.modeFullBook", {
+                      count: fullBookPageCount,
+                      price: formatBookPrice(fullBookPriceCents, locale),
+                    })}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.colorModeBtn} ${effectiveGiftMode === "preview_only" ? styles.colorModeBtnActive : ""}`}
+                    aria-pressed={effectiveGiftMode === "preview_only"}
+                    onClick={() => setGiftMode("preview_only")}
+                  >
+                    {t("bookPreview.gift.modePreviewOnly", {
+                      count: slots.length,
+                      price: formatBookPrice(previewOnlyPriceCents, locale),
+                    })}
+                  </button>
+                </div>
+              )}
+
+              {giftLink && (
+                <div className={styles.linkBox}>
+                  <input
+                    type="text"
+                    readOnly
+                    value={giftLink}
+                    aria-label={t("bookPreview.gift.linkAria")}
+                    className={styles.linkInput}
+                    onFocus={e => e.target.select()}
+                  />
+                  <button
+                    type="button"
+                    className={styles.saveBtn}
+                    onClick={() => copyToClipboard(giftLink, setGiftCopied)}
+                  >
+                    {giftCopied
+                      ? t("bookPreview.share.copied")
+                      : t("bookPreview.gift.copyLink")}
+                  </button>
+                </div>
+              )}
+
+              <div className={styles.subPanelActions}>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  disabled={
+                    createDraftOrder.isPending ||
+                    updateBook.isPending ||
+                    pendingCheckoutMode !== null
+                  }
+                  onClick={() => handleCreateGiftLink(effectiveGiftMode)}
+                >
+                  {createDraftOrder.isPending
+                    ? t("bookPreview.gift.creating")
+                    : giftLink
+                      ? t("bookPreview.gift.createNewLink")
+                      : t("bookPreview.gift.createLink")}
+                </button>
+                <span className={styles.expiryHint}>
+                  {t("bookPreview.gift.expiryNote")}
+                </span>
+              </div>
+
+              {giftError && (
+                <p className={styles.errorText} role="alert">
+                  {giftError}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {!isLoading && !isError && slots.length > 0 && canDownload && !isPaid && (
+        <section
+          className={styles.sharePanel}
+          aria-labelledby="share-preview-heading"
+        >
+          <div className={styles.shareHeader}>
+            <h2 id="share-preview-heading" className={styles.subPanelHeading}>
+              {t("bookPreview.share.heading")}
+            </h2>
+            <p className={styles.subPanelCopy}>
+              {t("bookPreview.share.description")}
+            </p>
+          </div>
+
+          {shareLink ? (
+            <>
+              <div className={styles.linkBox}>
+                <input
+                  type="text"
+                  readOnly
+                  value={shareLink}
+                  aria-label={t("bookPreview.share.linkAria")}
+                  className={styles.linkInput}
+                  onFocus={e => e.target.select()}
+                />
+                <button
+                  type="button"
+                  className={styles.saveBtn}
+                  onClick={() => copyToClipboard(shareLink, setShareCopied)}
+                >
+                  {shareCopied
+                    ? t("bookPreview.share.copied")
+                    : t("bookPreview.share.copyLink")}
+                </button>
+              </div>
+              <div className={styles.subPanelActions}>
+                <button
+                  type="button"
+                  className={styles.ghostActionBtn}
+                  disabled={
+                    createBookShare.isPending || revokeBookShare.isPending
+                  }
+                  onClick={() => handleCreateOrRotateShare(true)}
+                >
+                  {t("bookPreview.share.rotateLink")}
+                </button>
+                <button
+                  type="button"
+                  className={styles.dangerLinkBtn}
+                  disabled={
+                    createBookShare.isPending || revokeBookShare.isPending
+                  }
+                  onClick={handleRevokeShare}
+                >
+                  {t("bookPreview.share.revokeLink")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className={styles.subPanelActions}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                disabled={shareQuery.isLoading || createBookShare.isPending}
+                onClick={() => handleCreateOrRotateShare(false)}
+              >
+                {createBookShare.isPending
+                  ? t("bookPreview.share.creating")
+                  : t("bookPreview.share.createLink")}
+              </button>
+            </div>
+          )}
+
+          {shareError && (
+            <p className={styles.errorText} role="alert">
+              {shareError}
             </p>
           )}
         </section>
@@ -724,6 +1338,25 @@ export function BookPreviewPage() {
   );
 }
 
+function selectClaimedVoucher(
+  claimedVouchers,
+  targetVoucherId,
+  fullBookPageCount
+) {
+  if (!Array.isArray(claimedVouchers) || claimedVouchers.length === 0) {
+    return null;
+  }
+  if (targetVoucherId) {
+    const explicit = claimedVouchers.find(v => v.voucherId === targetVoucherId);
+    if (explicit) return explicit;
+  }
+  const covering = claimedVouchers
+    .filter(v => v.pageCount >= fullBookPageCount)
+    .sort((a, b) => a.pageCount - b.pageCount);
+  if (covering.length > 0) return covering[0];
+  return [...claimedVouchers].sort((a, b) => b.pageCount - a.pageCount)[0];
+}
+
 function findPaidOrder(orders, targetOrderId) {
   if (!Array.isArray(orders) || orders.length === 0) return null;
   if (targetOrderId) {
@@ -733,327 +1366,6 @@ function findPaidOrder(orders, targetOrderId) {
     if (exact) return exact;
   }
   return orders.find(o => o.status === "paid") ?? null;
-}
-
-const FONT_PRESET_CLASS = {
-  fraunces: styles.fontFraunces,
-  fredoka: styles.fontFredoka,
-  baloo: styles.fontBaloo,
-  playfair: styles.fontPlayfair,
-  berkshire: styles.fontBerkshire,
-  quicksand: styles.fontQuicksand,
-};
-
-function FrontCoverPreview({ title, childName, template, colorMode }) {
-  const { t } = useTranslation();
-  const displayTitle = title.trim() || getDefaultCoverTitle(t);
-  const trimmedChild = childName.trim();
-  const templateName = t(`coverTemplates.${template.id}.name`, {
-    defaultValue: template.name,
-  });
-  const subtitle = trimmedChild
-    ? t("bookPreview.coverSubtitleForChild", { name: trimmedChild })
-    : t("bookPreview.coverSubtitleDefault");
-  const fontClass =
-    FONT_PRESET_CLASS[template.fontPreset] ?? styles.fontFraunces;
-  const titleLenClass =
-    displayTitle.length > 44
-      ? styles.coverTitleLong
-      : displayTitle.length > 24
-        ? styles.coverTitleMedium
-        : "";
-  const safeStyle = {
-    paddingTop: `${template.safeZone.top * 100}%`,
-    paddingRight: `${template.safeZone.right * 100}%`,
-    paddingBottom: `${template.safeZone.bottom * 100}%`,
-    paddingLeft: `${template.safeZone.left * 100}%`,
-  };
-
-  return (
-    <div className={styles.previewColumn}>
-      <span className={styles.previewCaption}>
-        {colorMode === "color"
-          ? t("bookPreview.frontCoverCaptionColor")
-          : t("bookPreview.frontCoverCaptionBw")}
-      </span>
-      <div className={`${styles.sheet} ${styles.coverSheet} ${fontClass}`}>
-        <img
-          src={template.artwork[colorMode]}
-          alt={t("bookPreview.coverFrameAlt", { name: templateName })}
-          className={styles.coverArtBg}
-        />
-        <div className={styles.coverOverlay} style={safeStyle}>
-          <div
-            className={`${styles.coverTitle} ${titleLenClass} ${template.hollowTitle ? styles.coverTitleHollow : ""}`}
-          >
-            {displayTitle}
-          </div>
-          <div className={styles.coverRule} aria-hidden="true" />
-          <div className={styles.coverSubtitle}>{subtitle}</div>
-        </div>
-        <div className={styles.coverColophon}>pictobook.app</div>
-      </div>
-    </div>
-  );
-}
-
-function NotesHeaderOrnament({ templateId }) {
-  switch (templateId) {
-    case "crayon-doodle":
-      return (
-        <svg
-          className={styles.notesOrnament}
-          viewBox="0 0 180 34"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M18 22 C30 10 42 28 54 16 C66 4 78 22 90 14 C102 6 114 24 126 16 C138 8 150 26 162 14" />
-        </svg>
-      );
-    case "birthday-party":
-      return (
-        <svg
-          className={styles.notesOrnament}
-          viewBox="0 0 180 34"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6 Q90 22 174 6" />
-          <polygon points="22,10 38,13 28,26" />
-          <polygon points="56,14 72,16 63,29" />
-          <polygon points="90,15 106,15 98,29" />
-          <polygon points="124,14 140,12 133,26" />
-          <polygon points="154,10 168,7 162,21" />
-        </svg>
-      );
-    case "christmas":
-      return (
-        <svg
-          className={styles.notesOrnament}
-          viewBox="0 0 180 34"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M14 17 Q50 8 74 17 M106 17 Q130 8 166 17" />
-          <path d="M90 5 L93 13 L102 13 L95 18 L97 26 L90 21 L83 26 L85 18 L78 13 L87 13 Z" />
-        </svg>
-      );
-    case "cozy-winter":
-      return (
-        <svg
-          className={styles.notesOrnament}
-          viewBox="0 0 180 34"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path d="M90 5 V29 M78 17 H102 M82 9 L98 25 M98 9 L82 25" />
-          <path d="M20 17 H64 M116 17 H160" />
-        </svg>
-      );
-    case "wildflower-meadow":
-      return (
-        <svg
-          className={styles.notesOrnament}
-          viewBox="0 0 180 34"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path d="M18 19 C40 12 60 22 80 17 M100 17 C120 22 140 12 162 19" />
-          <circle cx="90" cy="17" r="4" />
-          <circle cx="90" cy="9" r="3" />
-          <circle cx="90" cy="25" r="3" />
-          <circle cx="82" cy="17" r="3" />
-          <circle cx="98" cy="17" r="3" />
-        </svg>
-      );
-    case "starry-adventure":
-      return (
-        <svg
-          className={styles.notesOrnament}
-          viewBox="0 0 180 34"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path
-            d="M16 18 L48 11 L72 20 M108 20 L132 11 L164 18"
-            strokeDasharray="3 4"
-          />
-          <circle cx="48" cy="11" r="2.5" fill="currentColor" />
-          <circle cx="132" cy="11" r="2.5" fill="currentColor" />
-          <path d="M94 8 A10 10 0 1 0 94 26 A7.5 7.5 0 1 1 94 8 Z" />
-        </svg>
-      );
-    case "classic-storybook":
-    default:
-      return (
-        <svg
-          className={styles.notesOrnament}
-          viewBox="0 0 180 34"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path d="M10 17 Q45 5 75 17 M105 17 Q135 5 170 17" />
-          <circle cx="90" cy="17" r="4.5" />
-          <path d="M90 7v3M90 24v3M80 17h3M97 17h3" />
-        </svg>
-      );
-  }
-}
-
-function BookplateCrest({ templateId }) {
-  const paths = {
-    "classic-storybook":
-      "M18 68 C28 62 42 62 50 70 C58 62 72 62 82 68 L82 36 C72 30 58 30 50 38 C42 30 28 30 18 36 Z M50 38 L50 70 M50 14 L53 22 L62 22 L55 27 L57 35 L50 30 L43 35 L45 27 L38 22 L47 22 Z",
-    "crayon-doodle":
-      "M24 72 L62 34 L74 46 L36 84 L20 88 Z M54 42 L66 54 M32 64 L44 76 M74 20 L77 27 L84 27 L78 31 L80 38 L74 34 L68 38 L70 31 L64 27 L71 27 Z",
-    "birthday-party":
-      "M24 48 H76 V80 H24 Z M24 58 Q37 66 50 58 Q63 66 76 58 M38 48 V34 M50 48 V32 M62 48 V34",
-    christmas:
-      "M50 18 L32 44 H41 L26 64 H37 L22 82 H78 L63 64 H74 L59 44 H68 Z M45 82 V90 H55 V82",
-    "cozy-winter":
-      "M50 16 V84 M16 50 H84 M26 26 L74 74 M74 26 L26 74 M43 24 L50 30 L57 24 M43 76 L50 70 L57 76 M24 43 L30 50 L24 57 M76 43 L70 50 L76 57",
-    "wildflower-meadow":
-      "M50 40 A10 10 0 1 0 50 60 A10 10 0 1 0 50 40 Z M50 18 C56 24 56 34 50 40 C44 34 44 24 50 18 Z M50 60 C56 66 56 76 50 82 C44 76 44 66 50 60 Z M18 50 C24 44 34 44 40 50 C34 56 24 56 18 50 Z M60 50 C66 44 76 44 82 50 C76 56 66 56 60 50 Z",
-    "starry-adventure":
-      "M50 32 A18 18 0 1 0 50 68 A18 18 0 1 0 50 32 Z M18 62 C14 54 32 42 56 38 C80 34 88 40 82 48 C76 56 54 64 34 66 C24 67 20 65 18 62 Z",
-  };
-  return (
-    <svg
-      className={styles.bookplateCrest}
-      viewBox="0 0 100 100"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={paths[templateId] ?? paths["classic-storybook"]} />
-    </svg>
-  );
-}
-
-function BackNotePreview({
-  childName,
-  dedicationNote,
-  dedicationFrom,
-  template,
-}) {
-  const { t } = useTranslation();
-  const trimmedChild = childName.trim();
-  const trimmedNote = dedicationNote.trim();
-  const trimmedFrom = dedicationFrom.trim();
-  const fontClass =
-    FONT_PRESET_CLASS[template.fontPreset] ?? styles.fontFraunces;
-  const year = new Date().getFullYear();
-
-  return (
-    <div className={styles.previewColumn}>
-      <span className={styles.previewCaption}>
-        {t("bookPreview.backCoverCaption")}
-      </span>
-      <div className={`${styles.sheet} ${styles.printSheet} ${fontClass}`}>
-        <div
-          className={`${styles.printFrame} ${template.notesFrameStyle === "dashed" ? styles.printFrameDashed : ""}`}
-        >
-          <div className={styles.notesBelongs}>
-            <NotesHeaderOrnament templateId={template.id} />
-            <span className={styles.notesKicker}>
-              {t("bookPreview.belongsTo")}
-            </span>
-            {trimmedChild ? (
-              <div className={styles.notesBelongsName}>{trimmedChild}</div>
-            ) : (
-              <div className={styles.notesBelongsBlank} aria-hidden="true" />
-            )}
-          </div>
-
-          <div className={styles.backBody}>
-            <div className={styles.keepsakeRule} aria-hidden="true" />
-            {trimmedNote ? (
-              <>
-                <p className={styles.dedicationText}>{trimmedNote}</p>
-                {trimmedFrom && (
-                  <p className={styles.dedicationFrom}>— {trimmedFrom}</p>
-                )}
-              </>
-            ) : (
-              <>
-                <BookplateCrest templateId={template.id} />
-                <p className={styles.dedicationFrom}>
-                  {trimmedFrom
-                    ? t("bookPreview.withLoveFrom", { name: trimmedFrom })
-                    : t("bookPreview.keepsakeSubtitle")}
-                </p>
-              </>
-            )}
-            <div className={styles.keepsakeRule} aria-hidden="true" />
-          </div>
-
-          <div className={styles.timeCapsule}>
-            <div className={styles.capsuleRow}>
-              <span className={styles.capsuleField}>
-                <span>{t("bookPreview.coloredBy")}</span>
-                <span className={styles.coloredByLine} aria-hidden="true" />
-              </span>
-            </div>
-            <div className={styles.capsuleRow}>
-              <span
-                className={`${styles.capsuleField} ${styles.capsuleNarrow}`}
-              >
-                <span>{t("bookPreview.age")}</span>
-                <span className={styles.coloredByLine} aria-hidden="true" />
-              </span>
-              <span className={styles.capsuleField}>
-                <span>{t("bookPreview.date")}</span>
-                <span className={styles.coloredByLine} aria-hidden="true" />
-              </span>
-            </div>
-            <div className={styles.capsuleChecks} aria-hidden="true">
-              <span className={styles.capsuleCheckItem}>
-                <span className={styles.capsuleBox} />{" "}
-                {t("bookPreview.crayons")}
-              </span>
-              <span className={styles.capsuleCheckItem}>
-                <span className={styles.capsuleBox} />{" "}
-                {t("bookPreview.markers")}
-              </span>
-              <span className={styles.capsuleCheckItem}>
-                <span className={styles.capsuleBox} />{" "}
-                {t("bookPreview.coloredPencils")}
-              </span>
-            </div>
-            <div className={styles.colophon}>
-              {t("bookPreview.madeWithColophon", { year })}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function TemplatePickerItem({ template, colorMode, selected, onSelect }) {

@@ -1,23 +1,38 @@
 import { expect, test } from "@playwright/test";
 import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
+import {
+  createEphemeralClerkTestUser,
+  deleteClerkTestUser,
+} from "./helpers/e2e-helpers.js";
 
-const hasAuthCreds =
-  !!process.env.CLERK_SECRET_KEY && !!process.env.TEST_USER_EMAIL;
+const canCreateEphemeralClerkUsers = (
+  process.env.CLERK_SECRET_KEY ?? ""
+).startsWith("sk_test_");
 
 test.describe("book preview", () => {
   test.skip(
-    !hasAuthCreds,
-    "Set CLERK_SECRET_KEY and TEST_USER_EMAIL to run authenticated flow tests"
+    !canCreateEphemeralClerkUsers,
+    "Set CLERK_SECRET_KEY (sk_test_*) to run authenticated flow tests"
   );
+
+  let testUser = null;
+
+  test.beforeAll(async () => {
+    testUser = await createEphemeralClerkTestUser();
+  });
+
+  test.afterAll(async () => {
+    if (testUser) {
+      await deleteClerkTestUser(testUser.userId);
+    }
+  });
 
   test.beforeEach(async ({ page }) => {
     await setupClerkTestingToken({ page });
+    await page.goto("/");
     await clerk.signIn({
       page,
-      signInParams: {
-        strategy: "email_code",
-        identifier: process.env.TEST_USER_EMAIL,
-      },
+      emailAddress: testUser.emailAddress,
     });
     await page.goto("/books");
   });

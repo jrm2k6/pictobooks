@@ -19,6 +19,7 @@ export type CreateCheckoutSessionInput = {
   runId: string;
   userId: string;
   customerEmail?: string;
+  isGift?: boolean;
   mode: "preview_only" | "full_book";
   lineItems: StripeCheckoutLineItem[];
   successUrl: string;
@@ -31,6 +32,18 @@ export type CreateCheckoutSessionInput = {
   clientUserAgent?: string;
 };
 
+export type CreateGiftVoucherCheckoutSessionInput = {
+  voucherId: string;
+  buyerUserId: string;
+  pageCount: number;
+  customerEmail?: string;
+  lineItems: StripeCheckoutLineItem[];
+  successUrl: string;
+  cancelUrl: string;
+  locale?: CheckoutLocale;
+  idempotencyKey?: string;
+};
+
 export type CreateCheckoutSessionResult = {
   sessionId: string;
   url: string;
@@ -39,6 +52,9 @@ export type CreateCheckoutSessionResult = {
 export interface StripeClient {
   createCheckoutSession(
     input: CreateCheckoutSessionInput
+  ): Promise<CreateCheckoutSessionResult>;
+  createGiftVoucherCheckoutSession?(
+    input: CreateGiftVoucherCheckoutSessionInput
   ): Promise<CreateCheckoutSessionResult>;
 }
 
@@ -51,8 +67,16 @@ export type StripeWebhookEvent = {
       payment_intent?: string | { id?: string } | null;
       payment_status?: string;
       customer_email?: string | null;
-      customer_details?: { email?: string | null } | null;
+      charge?: string | { id?: string } | null;
+      refunded?: boolean;
+      amount_refunded?: number;
+      reason?: string;
+      status?: string;
       metadata?: Record<string, string | undefined>;
+      customer_details?: {
+        email?: string | null;
+        name?: string | null;
+      } | null;
     };
   };
 };
@@ -65,41 +89,11 @@ export class HttpStripeClient implements StripeClient {
     private readonly apiBase = "https://api.stripe.com"
   ) {}
 
-  async createCheckoutSession(
-    input: CreateCheckoutSessionInput
-  ): Promise<CreateCheckoutSessionResult> {
-    const params = new URLSearchParams();
-    params.set("mode", "payment");
-    params.set("managed_payments[enabled]", "true");
-    params.set("allow_promotion_codes", "true");
-    params.set("success_url", input.successUrl);
-    params.set("cancel_url", input.cancelUrl);
-    params.set("client_reference_id", input.orderId);
-    if (input.customerEmail) {
-      params.set("customer_email", input.customerEmail);
-    }
-    if (input.locale) {
-      params.set("locale", input.locale);
-    }
-    params.set("metadata[orderId]", input.orderId);
-    params.set("metadata[bookId]", input.bookId);
-    params.set("metadata[runId]", input.runId);
-    params.set("metadata[userId]", input.userId);
-    params.set("metadata[mode]", input.mode);
-    if (input.marketingConsent === true) {
-      params.set("metadata[marketingConsent]", "true");
-      if (input.fbp) {
-        params.set("metadata[fbp]", input.fbp);
-      }
-      if (input.fbc) {
-        params.set("metadata[fbc]", input.fbc);
-      }
-      if (input.clientUserAgent) {
-        params.set("metadata[clientUserAgent]", input.clientUserAgent);
-      }
-    }
-
-    input.lineItems.forEach((item, index) => {
+  private appendLineItems(
+    params: URLSearchParams,
+    lineItems: StripeCheckoutLineItem[]
+  ): void {
+    lineItems.forEach((item, index) => {
       params.set(
         `line_items[${index}][price_data][currency]`,
         item.currency.toLowerCase()
@@ -124,13 +118,18 @@ export class HttpStripeClient implements StripeClient {
       }
       params.set(`line_items[${index}][quantity]`, String(item.quantity));
     });
+  }
 
+  private async postCheckoutSession(
+    params: URLSearchParams,
+    idempotencyKey?: string
+  ): Promise<CreateCheckoutSessionResult> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.secretKey}`,
       "Content-Type": "application/x-www-form-urlencoded",
     };
-    if (input.idempotencyKey) {
-      headers["Idempotency-Key"] = input.idempotencyKey;
+    if (idempotencyKey) {
+      headers["Idempotency-Key"] = idempotencyKey;
     }
 
     const response = await this.fetchImpl(
@@ -158,6 +157,73 @@ export class HttpStripeClient implements StripeClient {
       sessionId: body.id,
       url: body.url,
     };
+  }
+
+  async createCheckoutSession(
+    input: CreateCheckoutSessionInput
+  ): Promise<CreateCheckoutSessionResult> {
+    const params = new URLSearchParams();
+    params.set("mode", "payment");
+    params.set("managed_payments[enabled]", "true");
+    params.set("allow_promotion_codes", "true");
+    params.set("success_url", input.successUrl);
+    params.set("cancel_url", input.cancelUrl);
+    params.set("client_reference_id", input.orderId);
+    if (input.customerEmail) {
+      params.set("customer_email", input.customerEmail);
+    }
+    if (input.locale) {
+      params.set("locale", input.locale);
+    }
+    params.set("metadata[orderId]", input.orderId);
+    params.set("metadata[bookId]", input.bookId);
+    params.set("metadata[runId]", input.runId);
+    params.set("metadata[userId]", input.userId);
+    params.set("metadata[mode]", input.mode);
+    if (input.isGift) {
+      params.set("metadata[isGift]", "true");
+    }
+    if (input.marketingConsent === true) {
+      params.set("metadata[marketingConsent]", "true");
+      if (input.fbp) {
+        params.set("metadata[fbp]", input.fbp);
+      }
+      if (input.fbc) {
+        params.set("metadata[fbc]", input.fbc);
+      }
+      if (input.clientUserAgent) {
+        params.set("metadata[clientUserAgent]", input.clientUserAgent);
+      }
+    }
+
+    this.appendLineItems(params, input.lineItems);
+    return this.postCheckoutSession(params, input.idempotencyKey);
+  }
+
+  async createGiftVoucherCheckoutSession(
+    input: CreateGiftVoucherCheckoutSessionInput
+  ): Promise<CreateCheckoutSessionResult> {
+    const params = new URLSearchParams();
+    params.set("mode", "payment");
+    params.set("managed_payments[enabled]", "true");
+    params.set("allow_promotion_codes", "true");
+    params.set("success_url", input.successUrl);
+    params.set("cancel_url", input.cancelUrl);
+    params.set("client_reference_id", input.voucherId);
+    if (input.customerEmail) {
+      params.set("customer_email", input.customerEmail);
+    }
+    if (input.locale) {
+      params.set("locale", input.locale);
+    }
+    params.set("metadata[checkoutKind]", "gift_voucher");
+    params.set("metadata[voucherId]", input.voucherId);
+    params.set("metadata[buyerUserId]", input.buyerUserId);
+    params.set("metadata[pageCount]", String(input.pageCount));
+    params.set("payment_method_options[card][request_three_d_secure]", "any");
+
+    this.appendLineItems(params, input.lineItems);
+    return this.postCheckoutSession(params, input.idempotencyKey);
   }
 }
 

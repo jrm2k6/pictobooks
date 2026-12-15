@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { AppShell } from "./app-shell.jsx";
 import { useApiClient, UnauthorizedError } from "./api-client.js";
 import { useBooks } from "./hooks/use-books.js";
+import { useMyGiftVouchers } from "./hooks/use-gift-vouchers.js";
 import { usePipelineConfig } from "./hooks/use-pipeline-config.js";
 import { hasSavedOrderPhotos, resolveBookDestination } from "./book-resume.js";
 import {
@@ -15,6 +16,7 @@ import {
 import { BASE_PRICE_CENTS, formatBookPrice } from "./pricing.js";
 import { getActiveLocale } from "./i18n/index.js";
 import { captureEvent } from "./analytics.js";
+import { pdfFilenameForPaperSize, resolvePaperSize } from "./paper-size.js";
 import styles from "./books-page.module.css";
 
 /* ── Loading skeleton ─────────────────────────────────────────────────── */
@@ -119,8 +121,11 @@ function formatRunProgress(latestRun, t) {
 
 function BookCard({ book }) {
   const { t } = useTranslation();
+  const locale = getActiveLocale();
   const api = useApiClient();
   const navigate = useNavigate();
+  const [selectedPaperSize, setSelectedPaperSize] = useState(null);
+  const paperSize = resolvePaperSize(selectedPaperSize, locale);
   const dest = resolveBookDestination(book, {
     hasSavedOrder: hasSavedOrderPhotos(book.latestRun?.runId),
     t,
@@ -135,16 +140,19 @@ function BookCard({ book }) {
     mutationFn: async () => {
       const targetRunId = dest.search.runId;
       if (!targetRunId) return;
-      const blob = await api.downloadPrintablePdf(book.bookId, targetRunId);
+      const blob = await api.downloadPrintablePdf(book.bookId, targetRunId, {
+        paperSize,
+      });
       captureEvent("pdf_downloaded", {
         bookId: book.bookId,
         runId: targetRunId,
+        paperSize,
         source: "bookshelf",
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "pictobook.pdf";
+      link.download = pdfFilenameForPaperSize(paperSize);
       document.body.append(link);
       link.click();
       link.remove();
@@ -243,16 +251,42 @@ function BookCard({ book }) {
 
       <div className={styles.bookCardActions}>
         {isReadyToDownload && (
-          <button
-            type="button"
-            className={styles.downloadBtn}
-            disabled={downloadPdf.isPending}
-            onClick={() => downloadPdf.mutate()}
-          >
-            {downloadPdf.isPending
-              ? t("books.card.preparingPdf")
-              : t("books.card.downloadPdf")}
-          </button>
+          <div className={styles.downloadGroup}>
+            <div
+              className={styles.paperSizeToggle}
+              role="group"
+              aria-label={t("books.card.paperSizeAria")}
+            >
+              <button
+                type="button"
+                className={`${styles.paperSizeBtn} ${paperSize === "letter" ? styles.paperSizeBtnActive : ""}`}
+                aria-pressed={paperSize === "letter"}
+                disabled={downloadPdf.isPending}
+                onClick={() => setSelectedPaperSize("letter")}
+              >
+                {t("books.card.paperSizeLetter")}
+              </button>
+              <button
+                type="button"
+                className={`${styles.paperSizeBtn} ${paperSize === "a4" ? styles.paperSizeBtnActive : ""}`}
+                aria-pressed={paperSize === "a4"}
+                disabled={downloadPdf.isPending}
+                onClick={() => setSelectedPaperSize("a4")}
+              >
+                {t("books.card.paperSizeA4")}
+              </button>
+            </div>
+            <button
+              type="button"
+              className={styles.downloadBtn}
+              disabled={downloadPdf.isPending}
+              onClick={() => downloadPdf.mutate()}
+            >
+              {downloadPdf.isPending
+                ? t("books.card.preparingPdf")
+                : t("books.card.downloadPdf")}
+            </button>
+          </div>
         )}
         <Link to={dest.to} search={dest.search} className={styles.openBtn}>
           {dest.actionLabel}
@@ -300,16 +334,69 @@ function BookList({ books, bookLimitReached, maxBooksPerUser }) {
   );
 }
 
+/* ── Claimed gift voucher banner ──────────────────────────────────────── */
+function ClaimedGiftBanners({ vouchers }) {
+  const { t } = useTranslation();
+  if (!vouchers?.length) return null;
+
+  return (
+    <section
+      className={styles.giftBanners}
+      aria-label={t("books.giftBanner.sectionAria")}
+    >
+      {vouchers.map(voucher => (
+        <div
+          key={voucher.voucherId}
+          className={styles.giftBanner}
+          role="status"
+        >
+          <div className={styles.giftBannerCopy}>
+            <span className={styles.giftBannerEyebrow}>
+              {t("books.giftBanner.eyebrow")}
+            </span>
+            <p className={styles.giftBannerTitle}>
+              {voucher.buyerName
+                ? t("books.giftBanner.readyWithBuyer", {
+                    count: voucher.pageCount,
+                    buyer: voucher.buyerName,
+                  })
+                : t("books.giftBanner.ready", { count: voucher.pageCount })}
+            </p>
+            {voucher.giftMessage && (
+              <p className={styles.giftBannerNote}>“{voucher.giftMessage}”</p>
+            )}
+          </div>
+          <Link
+            to="/books/new/details"
+            search={{ voucherId: voucher.voucherId }}
+            className={styles.ctaBtn}
+          >
+            {t("books.giftBanner.startCta")}
+          </Link>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /* ── BooksPage ────────────────────────────────────────────────────────── */
 export function BooksPage() {
   const { t } = useTranslation();
   const { data: books, isLoading, isError, error } = useBooks();
+  const { data: myVouchers } = useMyGiftVouchers();
   const { maxBooksPerUser, basePriceCents } = usePipelineConfig();
+  const claimedVouchers = (myVouchers ?? []).filter(
+    v => v.status === "claimed"
+  );
   const bookLimitReached = hasReachedBookLimit(books, maxBooksPerUser);
   const isAlphaGated = error?.code === "alpha_access_required";
 
   return (
     <AppShell>
+      {!isLoading && !isError && (
+        <ClaimedGiftBanners vouchers={claimedVouchers} />
+      )}
+
       {isLoading && <BooksSkeleton />}
 
       {isError && isAlphaGated && (
@@ -317,6 +404,12 @@ export function BooksPage() {
           <span className={styles.emptyEyebrow}>{t("books.alphaEyebrow")}</span>
           <h1 className={styles.alphaHeading}>{t("books.alphaHeading")}</h1>
           <p className={styles.alphaBody}>{formatApiError(error, { t })}</p>
+          <p className={styles.giftCodePrompt}>
+            {t("books.haveGiftCode")}{" "}
+            <Link to="/redeem" className={styles.giftCodeLink}>
+              {t("books.redeemGiftLink")}
+            </Link>
+          </p>
         </div>
       )}
 
@@ -341,6 +434,15 @@ export function BooksPage() {
           bookLimitReached={bookLimitReached}
           maxBooksPerUser={maxBooksPerUser}
         />
+      )}
+
+      {!isLoading && !isError && (
+        <p className={styles.giftCodePrompt}>
+          {t("books.haveGiftCode")}{" "}
+          <Link to="/redeem" className={styles.giftCodeLink}>
+            {t("books.redeemGiftLink")}
+          </Link>
+        </p>
       )}
     </AppShell>
   );

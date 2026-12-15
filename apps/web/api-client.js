@@ -75,6 +75,81 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Resolves a public preview/thumbnail URL returned by `/v1/shares/...` or
+ * `/v1/gift-orders/...`. In local dev mode the Worker returns relative
+ * `/v1/...` paths that must be prefixed with BASE_URL; in production it
+ * returns already-signed absolute R2 URLs.
+ *
+ * @param {string | null | undefined} url
+ * @returns {string | null}
+ */
+export function resolvePublicAssetUrl(url) {
+  if (!url) return null;
+  return url.startsWith("/") ? `${BASE_URL}${url}` : url;
+}
+
+/**
+ * Unauthenticated fetch helper for public token-gated routes (`/v1/shares/*`,
+ * `/v1/gift-orders/*`). Never sends a Clerk Authorization header.
+ */
+async function publicRequest(method, path, { body } = {}) {
+  const headers = {};
+  if (body != null) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers,
+    cache: "no-store",
+    body: body != null ? JSON.stringify(body) : undefined,
+  });
+
+  if (!res.ok) {
+    let problem = {};
+    try {
+      problem = await res.json();
+    } catch {
+      // non-JSON error body
+    }
+    throw new ApiError(res.status, problem.title, problem.detail, problem.code);
+  }
+
+  if (res.status === 204 || res.headers.get("content-length") === "0") {
+    return null;
+  }
+  return res.json();
+}
+
+export const publicApi = {
+  /** GET /v1/shares/:shareToken → read-only live book preview */
+  getSharedBook: shareToken =>
+    publicRequest("GET", `/v1/shares/${encodeURIComponent(shareToken)}`),
+
+  /** GET /v1/gift-orders/:checkoutToken → pending gift checkout or safe receipt */
+  getGiftOrder: checkoutToken =>
+    publicRequest(
+      "GET",
+      `/v1/gift-orders/${encodeURIComponent(checkoutToken)}`
+    ),
+
+  /** POST /v1/gift-orders/:checkoutToken/checkout → Stripe guest checkout URL */
+  startGiftOrderCheckout: (checkoutToken, data) =>
+    publicRequest(
+      "POST",
+      `/v1/gift-orders/${encodeURIComponent(checkoutToken)}/checkout`,
+      { body: data }
+    ),
+
+  /** GET /v1/gift-vouchers/:tokenOrCode → public gift voucher preview */
+  getPublicGiftVoucher: tokenOrCode =>
+    publicRequest(
+      "GET",
+      `/v1/gift-vouchers/${encodeURIComponent(tokenOrCode)}`
+    ),
+};
+
 export function useApiClient() {
   const { getToken } = useAuth();
 
@@ -91,7 +166,13 @@ export function useApiClient() {
   async function request(
     method,
     path,
-    { body, withIdempotency = false, extraHeaders = {}, pdf = false } = {}
+    {
+      body,
+      withIdempotency = false,
+      idempotencyKey,
+      extraHeaders = {},
+      pdf = false,
+    } = {}
   ) {
     const token = await getToken();
     const headers = {
@@ -103,9 +184,9 @@ export function useApiClient() {
       headers["Content-Type"] = "application/json";
     }
 
-    // TODO: For retries of the same user intent, generate the key once and
-    // thread it through rather than generating a fresh key per call.
-    if (withIdempotency) {
+    if (idempotencyKey) {
+      headers["Idempotency-Key"] = idempotencyKey;
+    } else if (withIdempotency) {
       headers["Idempotency-Key"] = crypto.randomUUID();
     }
 
@@ -191,6 +272,16 @@ export function useApiClient() {
         withIdempotency: true,
       }),
 
+    /** GET /v1/admin/gift-vouchers → { vouchers: AdminGiftVoucher[] } (admin-gated) */
+    listAdminGiftVouchers: () => request("GET", "/v1/admin/gift-vouchers"),
+
+    /** POST /v1/admin/gift-vouchers/:voucherId/revoke → AdminGiftVoucher (admin-gated) */
+    revokeAdminGiftVoucher: voucherId =>
+      request(
+        "POST",
+        `/v1/admin/gift-vouchers/${encodeURIComponent(voucherId)}/revoke`
+      ),
+
     /** GET /v1/books → { books: BookSummary[] } */
     listBooks: () => request("GET", "/v1/books"),
 
@@ -250,12 +341,25 @@ export function useApiClient() {
     getBookRun: (bookId, runId) =>
       request("GET", `/v1/books/${bookId}/runs/${runId}`),
 
-    downloadPrintablePdf: (bookId, runId) =>
-      request(
+    /**
+     * GET /v1/books/:bookId/runs/:runId/printable-pdf[?paperSize=letter|a4] → Blob
+     *
+     * @param {string} bookId
+     * @param {string} runId
+     * @param {{ paperSize?: "letter" | "a4" }} [options]
+     */
+    downloadPrintablePdf: (bookId, runId, options) => {
+      const paperSize = options?.paperSize;
+      const query =
+        paperSize != null && paperSize !== ""
+          ? `?paperSize=${encodeURIComponent(paperSize)}`
+          : "";
+      return request(
         "GET",
-        `/v1/books/${encodeURIComponent(bookId)}/runs/${encodeURIComponent(runId)}/printable-pdf`,
+        `/v1/books/${encodeURIComponent(bookId)}/runs/${encodeURIComponent(runId)}/printable-pdf${query}`,
         { pdf: true }
-      ),
+      );
+    },
 
     /**
      * POST /v1/books/:bookId/checkout → { orderId, checkoutUrl, mode, paidPageCount, totalCents, currency }
@@ -285,6 +389,83 @@ export function useApiClient() {
     /** GET /v1/books/:bookId/orders → { orders: BookOrderSummary[] } */
     listBookOrders: bookId =>
       request("GET", `/v1/books/${encodeURIComponent(bookId)}/orders`),
+
+    /** GET /v1/books/:bookId/share → { share: { shareId, shareToken, shareUrl, createdAt } | null } */
+    getBookShare: bookId =>
+      request("GET", `/v1/books/${encodeURIComponent(bookId)}/share`),
+
+    /** POST /v1/books/:bookId/share → { share: { shareId, shareToken, shareUrl, createdAt } } */
+    createBookShare: (bookId, { rotate = false } = {}) =>
+      request("POST", `/v1/books/${encodeURIComponent(bookId)}/share`, {
+        body: rotate ? { rotate: true } : {},
+      }),
+
+    /** DELETE /v1/books/:bookId/share → { revoked: true } */
+    revokeBookShare: bookId =>
+      request("DELETE", `/v1/books/${encodeURIComponent(bookId)}/share`),
+
+    /**
+     * POST /v1/books/:bookId/draft-orders → forwardable gift checkout draft order
+     *
+     * @param {string} bookId
+     * @param {{ runId?: string, mode: "preview_only" | "full_book", currency?: "usd" | "eur", locale?: "en" | "fr" }} data
+     */
+    createDraftOrder: (bookId, data) =>
+      request("POST", `/v1/books/${encodeURIComponent(bookId)}/draft-orders`, {
+        body: data,
+        withIdempotency: true,
+      }),
+
+    /**
+     * POST /v1/gift-vouchers/checkout → { voucherId, checkoutUrl, pageCount, totalCents, currency, locale }
+     *
+     * @param {object} payload
+     * @param {{ idempotencyKey?: string }} [options]
+     */
+    createGiftVoucherCheckout: (payload, { idempotencyKey } = {}) =>
+      request("POST", "/v1/gift-vouchers/checkout", {
+        body: payload,
+        withIdempotency: true,
+        idempotencyKey,
+      }),
+
+    /** GET /v1/gift-vouchers/sent → { vouchers: BuyerGiftVoucher[] } */
+    listSentGiftVouchers: () => request("GET", "/v1/gift-vouchers/sent"),
+
+    /** GET /v1/gift-vouchers/sent/:voucherId → BuyerGiftVoucher */
+    getSentGiftVoucher: voucherId =>
+      request("GET", `/v1/gift-vouchers/sent/${encodeURIComponent(voucherId)}`),
+
+    /** POST /v1/gift-vouchers/sent/:voucherId/resend → BuyerGiftVoucher */
+    resendSentGiftVoucherEmail: voucherId =>
+      request(
+        "POST",
+        `/v1/gift-vouchers/sent/${encodeURIComponent(voucherId)}/resend`
+      ),
+
+    /** POST /v1/gift-vouchers/:tokenOrCode/claim → RecipientGiftVoucher */
+    claimGiftVoucher: tokenOrCode =>
+      request(
+        "POST",
+        `/v1/gift-vouchers/${encodeURIComponent(tokenOrCode)}/claim`
+      ),
+
+    /** GET /v1/gift-vouchers/mine → { vouchers: RecipientGiftVoucher[] } */
+    listMyGiftVouchers: () => request("GET", "/v1/gift-vouchers/mine"),
+
+    /**
+     * POST /v1/books/:bookId/redeem-gift → $0 paid order & optional remainderRunId
+     *
+     * @param {string} bookId
+     * @param {{ voucherId: string, mode: "preview_only" | "full_book", runId?: string }} payload
+     * @param {{ idempotencyKey?: string }} [options]
+     */
+    redeemGiftVoucherOnBook: (bookId, payload, { idempotencyKey } = {}) =>
+      request("POST", `/v1/books/${encodeURIComponent(bookId)}/redeem-gift`, {
+        body: payload,
+        withIdempotency: true,
+        idempotencyKey,
+      }),
 
     /**
      * Direct photo upload to R2 (local mode: through Worker; other envs: presigned URL).

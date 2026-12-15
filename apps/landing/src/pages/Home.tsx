@@ -18,7 +18,7 @@ import { Link, useLocation } from "wouter";
 import { openCookieSettings } from "@/components/CookieConsentBanner";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Seo from "@/components/Seo";
-import { getStudioUrl } from "@/i18n";
+import { getGiftUrl, getStudioUrl } from "@/i18n";
 import { captureEvent } from "@/lib/analytics";
 
 const SUPPORT_EMAIL = "support@pictobook.app";
@@ -127,6 +127,7 @@ export default function Home() {
   const extraPrice = formatPrice(75, currency, locale);
   const maxPrice = formatPrice(2374, currency, locale);
   const studioUrl = getStudioUrl(locale);
+  const giftUrl = getGiftUrl(locale);
   const homePath = localizePath("/", locale);
   const canonicalHomeUrl =
     locale === "fr" ? "https://pictobook.app/fr" : "https://pictobook.app/";
@@ -264,6 +265,15 @@ export default function Home() {
                 }}
               >
                 {tCommon("nav.pricing")}
+              </a>
+              <a
+                href={giftUrl}
+                onClick={() =>
+                  captureEvent("cta_clicked", { placement: "nav_gift" })
+                }
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("nav.giveAsGift")}
               </a>
             </div>
             <LanguageSwitcher />
@@ -875,6 +885,20 @@ export default function Home() {
                     >
                       {t("pricing.noCardNote")}
                     </p>
+                    <div className="mt-3 text-center">
+                      <a
+                        href={giftUrl}
+                        onClick={() =>
+                          captureEvent("cta_clicked", {
+                            placement: "pricing_gift",
+                          })
+                        }
+                        className="inline-flex items-center justify-center text-sm font-bold text-[oklch(0.22_0.04_255)] hover:text-[oklch(0.65_0.18_30)] transition-colors underline underline-offset-4"
+                        style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
+                      >
+                        {t("pricing.giftCta")}
+                      </a>
+                    </div>
                   </div>
                 </div>
 

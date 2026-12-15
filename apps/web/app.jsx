@@ -19,9 +19,17 @@ import { OrderPagesPage } from "./pages/order-pages-page.jsx";
 import { ProcessingPage } from "./pages/processing-page.jsx";
 import { PageReviewPage } from "./pages/page-review-page.jsx";
 import { BookPreviewPage } from "./pages/book-preview-page.jsx";
+import { SharedBookPreviewPage } from "./pages/shared-book-preview-page.jsx";
+import { GiftCheckoutPage } from "./pages/gift-checkout-page.jsx";
+import { BuyGiftPage } from "./pages/buy-gift-page.jsx";
+import { SentGiftsPage } from "./pages/sent-gifts-page.jsx";
+import { GiftConfirmationPage } from "./pages/gift-confirmation-page.jsx";
+import { RedeemGiftPage } from "./pages/redeem-gift-page.jsx";
+import { toSafeRedirectPath } from "./pages/gift-voucher-helpers.js";
 import { BookResumePage } from "./pages/book-resume-page.jsx";
 import { AdminCostsPage } from "./pages/admin-costs-page.jsx";
 import { AdminBookLimitsPage } from "./pages/admin-book-limits-page.jsx";
+import { AdminGiftVouchersPage } from "./pages/admin-gift-vouchers-page.jsx";
 import { AuthLayout, clerkAppearance } from "./auth-layout.jsx";
 import { createClerkRouterNavigators } from "./clerk-navigation.js";
 import { resolveTitleFromMatches } from "./page-title.js";
@@ -44,6 +52,7 @@ import {
   redirect,
   useLocation,
   useMatches,
+  useSearch,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 
@@ -129,6 +138,14 @@ const indexRoute = createRoute({
 
 function SignInPage() {
   const { t } = useTranslation();
+  const { redirect_url } = useSearch({ strict: false });
+  const safeRedirectUrl = toSafeRedirectPath(redirect_url);
+  const toggleSearch = safeRedirectUrl
+    ? { redirect_url: safeRedirectUrl }
+    : undefined;
+  const signUpHref = safeRedirectUrl
+    ? `/sign-up?redirect_url=${encodeURIComponent(safeRedirectUrl)}`
+    : "/sign-up";
   return (
     <AuthLayout
       kicker={t("auth.signIn.kicker")}
@@ -136,13 +153,14 @@ function SignInPage() {
       intro={t("auth.signIn.intro")}
       toggleText={t("auth.signIn.toggleText")}
       toggleHref="/sign-up"
+      toggleSearch={toggleSearch}
       toggleLinkText={t("auth.signIn.toggleLinkText")}
     >
       <SignIn
         routing="path"
         path="/sign-in"
-        signUpUrl="/sign-up"
-        fallbackRedirectUrl="/books"
+        signUpUrl={signUpHref}
+        fallbackRedirectUrl={safeRedirectUrl ?? "/books"}
         appearance={clerkAppearance}
       />
     </AuthLayout>
@@ -151,6 +169,14 @@ function SignInPage() {
 
 function SignUpPage() {
   const { t } = useTranslation();
+  const { redirect_url } = useSearch({ strict: false });
+  const safeRedirectUrl = toSafeRedirectPath(redirect_url);
+  const toggleSearch = safeRedirectUrl
+    ? { redirect_url: safeRedirectUrl }
+    : undefined;
+  const signInHref = safeRedirectUrl
+    ? `/sign-in?redirect_url=${encodeURIComponent(safeRedirectUrl)}`
+    : "/sign-in";
   return (
     <AuthLayout
       kicker={t("auth.signUp.kicker")}
@@ -158,13 +184,14 @@ function SignUpPage() {
       intro={t("auth.signUp.intro")}
       toggleText={t("auth.signUp.toggleText")}
       toggleHref="/sign-in"
+      toggleSearch={toggleSearch}
       toggleLinkText={t("auth.signUp.toggleLinkText")}
     >
       <SignUp
         routing="path"
         path="/sign-up"
-        signInUrl="/sign-in"
-        fallbackRedirectUrl="/books"
+        signInUrl={signInHref}
+        fallbackRedirectUrl={safeRedirectUrl ?? "/books"}
         appearance={clerkAppearance}
       />
     </AuthLayout>
@@ -195,6 +222,56 @@ const signUpSubRoute = createRoute({
   path: "$",
 });
 
+const sharedBookPreviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/b/$shareToken",
+  staticData: {
+    titleKey: "pageTitles.sharedBookPreview",
+    title: "Shared book preview",
+  },
+  component: SharedBookPreviewPage,
+});
+
+const giftCheckoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/g/$checkoutToken",
+  staticData: {
+    titleKey: "pageTitles.giftCheckout",
+    title: "Gift checkout",
+  },
+  component: GiftCheckoutPage,
+});
+
+const buyGiftRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/gift",
+  staticData: {
+    titleKey: "pageTitles.buyGift",
+    title: "Give a Pictobook gift",
+  },
+  component: BuyGiftPage,
+});
+
+const redeemGiftIndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/redeem",
+  staticData: {
+    titleKey: "pageTitles.redeemGift",
+    title: "Redeem a gift",
+  },
+  component: RedeemGiftPage,
+});
+
+const redeemGiftTokenRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/redeem/$token",
+  staticData: {
+    titleKey: "pageTitles.redeemGift",
+    title: "Redeem a gift",
+  },
+  component: RedeemGiftPage,
+});
+
 const authedLayout = createRoute({
   getParentRoute: () => rootRoute,
   id: "authed",
@@ -206,6 +283,23 @@ const booksRoute = createRoute({
   path: "/books",
   staticData: { titleKey: "pageTitles.books", title: "Your bookshelf" },
   component: BooksPage,
+});
+
+const sentGiftsRoute = createRoute({
+  getParentRoute: () => authedLayout,
+  path: "/gifts",
+  staticData: { titleKey: "pageTitles.sentGifts", title: "Gifts you've sent" },
+  component: SentGiftsPage,
+});
+
+const giftConfirmationRoute = createRoute({
+  getParentRoute: () => authedLayout,
+  path: "/gifts/$voucherId",
+  staticData: {
+    titleKey: "pageTitles.giftConfirmation",
+    title: "Gift voucher",
+  },
+  component: GiftConfirmationPage,
 });
 
 // ── Book creation wizard ───────────────────────────────────────────────
@@ -284,6 +378,13 @@ const adminBookLimitsRoute = createRoute({
   component: AdminBookLimitsPage,
 });
 
+const adminGiftVouchersRoute = createRoute({
+  getParentRoute: () => authedLayout,
+  path: "/admin/gift-vouchers",
+  staticData: { title: "Admin · Gift vouchers" },
+  component: AdminGiftVouchersPage,
+});
+
 // ── Router ─────────────────────────────────────────────────────────────
 
 const router = createRouter({
@@ -291,8 +392,15 @@ const router = createRouter({
     indexRoute,
     signInLayout.addChildren([signInSubRoute]),
     signUpLayout.addChildren([signUpSubRoute]),
+    sharedBookPreviewRoute,
+    giftCheckoutRoute,
+    buyGiftRoute,
+    redeemGiftIndexRoute,
+    redeemGiftTokenRoute,
     authedLayout.addChildren([
       booksRoute,
+      sentGiftsRoute,
+      giftConfirmationRoute,
       booksNewRoute,
       bookDetailsRoute,
       bookPhotosRoute,
@@ -303,6 +411,7 @@ const router = createRouter({
       bookResumeRoute,
       adminCostsRoute,
       adminBookLimitsRoute,
+      adminGiftVouchersRoute,
     ]),
   ]),
 });

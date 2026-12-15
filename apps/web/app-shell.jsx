@@ -85,6 +85,18 @@ export function AppShell({ children }) {
             >
               {t("common.myBooks")}
             </Link>
+            <Link
+              to="/gifts"
+              className={styles.navLink}
+              data-active={
+                pathname === "/gifts" ||
+                pathname.startsWith("/gifts/") ||
+                pathname === "/gift" ||
+                undefined
+              }
+            >
+              {t("common.myGifts")}
+            </Link>
           </nav>
         </div>
         <div className={styles.headerRight}>
