@@ -22,6 +22,9 @@ instructions belong in that app's README.
 - Before every commit, follow the `update-docs-before-commit` skill
   (`.agents/skills/update-docs-before-commit/SKILL.md`) so OpenAPI, screen-API
   maps, and READMEs stay in sync with public interface changes.
+- Before opening a PR that changes the customer web app (`apps/web/`) or
+  customer API (`apps/pipeline-cloudflare/`), run `pnpm smoke:e2e` locally to
+  verify the authenticated owner full-journey flow end-to-end.
 
 ## Landing page design system
 

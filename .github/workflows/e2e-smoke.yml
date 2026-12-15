@@ -1,0 +1,97 @@
+name: E2E Smoke
+
+on:
+  pull_request:
+    paths:
+      - "apps/web/**"
+      - "apps/pipeline-cloudflare/**"
+      - "packages/shared/**"
+      - ".github/workflows/e2e-smoke.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "apps/pipeline-cloudflare/**"
+      - "packages/shared/**"
+      - ".github/workflows/e2e-smoke.yml"
+  workflow_dispatch:
+
+jobs:
+  e2e-smoke:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check E2E secrets
+        id: secrets_check
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.VITE_CLERK_PUBLISHABLE_KEY }}
+          CLERK_JWKS_URL: ${{ secrets.CLERK_JWKS_URL }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+        run: |
+          if [ -n "$CLERK_SECRET_KEY" ] && [ -n "$VITE_CLERK_PUBLISHABLE_KEY" ] && [ -n "$CLERK_JWKS_URL" ] && [ -n "$STRIPE_SECRET_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping E2E smoke tests because test-mode CLERK_*/STRIPE_SECRET_KEY GitHub Actions secrets are not configured yet."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets_check.outputs.configured == 'true'
+
+      - uses: pnpm/action-setup@v4
+        if: steps.secrets_check.outputs.configured == 'true'
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        if: steps.secrets_check.outputs.configured == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.secrets_check.outputs.configured == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        if: steps.secrets_check.outputs.configured == 'true'
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: Write local test-mode env files
+        if: steps.secrets_check.outputs.configured == 'true'
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.VITE_CLERK_PUBLISHABLE_KEY }}
+          CLERK_JWKS_URL: ${{ secrets.CLERK_JWKS_URL }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+        run: |
+          WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET:-whsec_ci_e2e_test}"
+          cat <<EOF > apps/pipeline-cloudflare/.dev.vars
+          CLERK_JWKS_URL=$CLERK_JWKS_URL
+          STRIPE_SECRET_KEY=$STRIPE_SECRET_KEY
+          STRIPE_WEBHOOK_SECRET=$WEBHOOK_SECRET
+          APP_BASE_URL=http://127.0.0.1:4176
+          EOF
+          cat <<EOF > apps/web/.env.local
+          VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
+          CLERK_SECRET_KEY=$CLERK_SECRET_KEY
+          EOF
+
+      - name: Run owner full-journey & gift checkout E2E smoke tests
+        if: steps.secrets_check.outputs.configured == 'true'
+        run: pnpm test:e2e e2e/owner-full-journey.spec.js e2e/share-and-gift-checkout.spec.js --reporter=list
+
+      - name: Upload Playwright report on failure
+        if: failure() && steps.secrets_check.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 7
