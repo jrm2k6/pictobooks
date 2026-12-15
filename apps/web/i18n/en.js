@@ -31,6 +31,8 @@ export const en = {
     pageReview: "Review pages",
     bookPreview: "Book preview",
     bookResume: "Opening book",
+    sharedBookPreview: "Shared book preview",
+    giftCheckout: "Gift checkout",
   },
 
   auth: {
@@ -539,5 +541,114 @@ export const en = {
       nextPage: "Next page →",
       referenceLabel: "Original photo · reference",
     },
+    share: {
+      heading: "Share a read-only preview",
+      description:
+        "Send family a private link to flip through the cover, dedication, and coloring pages without signing in or seeing your original photos.",
+      linkAria: "Read-only preview link",
+      copyLink: "Copy link",
+      copied: "Copied!",
+      rotateLink: "Generate new link",
+      revokeLink: "Revoke link",
+      createLink: "Create preview link",
+      creating: "Creating link…",
+      error: "We couldn't update your preview link. Please try again.",
+    },
+    gift: {
+      heading: "Let someone else pay (Gift link)",
+      description:
+        "Create a forwardable checkout link so a family member or friend can unlock this book for you without signing into your account.",
+      modeAria: "Choose which book option to gift",
+      modeFullBook: "Full {{count}}-page book ({{price}})",
+      modePreviewOnly: "{{count}} preview pages ({{price}})",
+      linkAria: "Forwardable gift checkout link",
+      copyLink: "Copy gift link",
+      createLink: "Create gift payment link",
+      createNewLink: "Create a new gift link",
+      creating: "Creating link…",
+      expiryNote: "Link stays valid for 7 days.",
+      createError: "We couldn't create a gift payment link. Please try again.",
+      paidByName: "Gifted by {{name}}",
+      paidAsGift: "Paid as a gift",
+    },
+  },
+
+  sharedPreview: {
+    loading: "Loading shared coloring book…",
+    notFoundTitle: "This preview link is no longer available",
+    notFoundBody:
+      "The creator may have revoked or replaced this link. Ask them to share a fresh preview link.",
+    eyebrow: "Shared coloring book preview",
+    previewCountBadge: "Preview: {{shown}} of {{total}} pages",
+    pageCountBadge_one: "{{count}} coloring page",
+    pageCountBadge_other: "{{count}} coloring pages",
+    readOnlyBadge: "Read-only preview",
+    pagesHeading: "Coloring pages",
+    openPageAria: "View page {{number}} full size",
+    closePreview: "Close page preview",
+  },
+
+  giftCheckout: {
+    loading: "Loading gift checkout…",
+    confirmingTitle: "Confirming your payment…",
+    confirmingBody:
+      "Hold on a moment while Stripe confirms your gift and unlocks the book for its creator.",
+    confirmingTimeoutTitle: "Still confirming your payment…",
+    confirmingTimeoutBody:
+      "Confirmation can take a few extra seconds. Refresh below to check again.",
+    notFoundTitle: "This gift checkout link is no longer available",
+    notFoundBody:
+      "The link may be invalid or no longer active. Please ask the book's creator for a new link.",
+    paidTitle: "Thank you! This coloring book is unlocked.",
+    paidBody:
+      "Your gift payment is complete. The coloring book is now unlocked for its creator in their Pictobook account.",
+    receiptBookLabel: "Book",
+    receiptAmountLabel: "Amount paid",
+    receiptDateLabel: "Paid on",
+    expiredTitle: "This gift checkout link has expired",
+    expiredBody:
+      "Gift checkout links stay valid for 7 days. Ask the creator to send you a fresh link.",
+    expiredBodyWithTitle:
+      "The gift link for “{{title}}” has expired. Ask the creator to send you a fresh link.",
+    cancelBanner:
+      "Payment was cancelled — nothing was charged. You can complete checkout whenever you're ready.",
+    eyebrow: "Gift checkout",
+    headingSponsorFull: "Sponsor the full {{count}}-page coloring book",
+    headingUnlock: "Unlock this {{count}}-page coloring book",
+    leadSponsorFull:
+      "Review the cover and sample pages below. Once you complete payment, the remaining pages will be generated automatically and unlocked for the creator.",
+    leadUnlock:
+      "Review the cover and coloring pages below. Once you complete payment, the printable PDF will unlock immediately for the creator.",
+    sponsorSampleNote:
+      "{{shown}} sample pages shown · {{queued}} more pages will be generated as soon as you unlock it",
+    samplePagesHeading: "Sample coloring pages ({{count}})",
+    allPagesHeading: "Coloring pages ({{count}})",
+    summaryHeading: "Order summary",
+    baseLineItem: "Coloring book (first {{count}} pages)",
+    extraPagesLineItem_one: "{{count}} extra page ({{unitPrice}} each)",
+    extraPagesLineItem_other: "{{count}} extra pages ({{unitPrice}} each)",
+    totalLabel: "Total",
+    linkExpiresAt: "Link valid until {{date}}",
+    notReadyTitle: "The creator is still updating this book",
+    notReadyBody:
+      "Checkout will open as soon as they finish reviewing the pages. Try refreshing in a moment.",
+    refreshButton: "Refresh book status",
+    versionChangedTitle: "This book was updated since the link was shared",
+    versionChangedBody:
+      "The creator edited the cover, dedication, or pages after creating this link. Please review the latest preview and total before paying.",
+    versionChangedDiff:
+      "Updated from {{oldPages}} pages ({{oldPrice}}) to {{newPages}} pages ({{newPrice}}).",
+    confirmUpdatedCheckbox: "I've reviewed the updated book and total",
+    versionConflictReloaded:
+      "The book was just updated — we refreshed the latest preview and total for you to confirm.",
+    payerNameLabel: "Your name (optional)",
+    payerNamePlaceholder: "e.g. Grandma & Grandpa",
+    giftMessageLabel: "Gift note for the creator (optional)",
+    giftMessagePlaceholder:
+      "e.g. Happy birthday! Can't wait to color together.",
+    payWithStripe: "Pay {{price}} with Stripe",
+    stripeHint:
+      "Guest checkout via Stripe — no Pictobook account required. Stripe will send your receipt directly to your email.",
+    checkoutStartError: "Could not start Stripe checkout. Please try again.",
   },
 };

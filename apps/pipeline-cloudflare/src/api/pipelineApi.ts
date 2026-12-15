@@ -51,10 +51,18 @@ import {
   refreshLocalUploadIntent,
   UploadIntentRefreshError,
 } from "./uploadIntentRefresh.js";
+import {
+  computeBookVersionHash,
+  countQueuedPhotosForPrimaryRun,
+  generateUrlSafeToken,
+  resolveLiveBookPreview,
+  type LiveBookPreviewPage,
+} from "./bookVersion.js";
 
 const SCHEMA_VERSION = "2026-11-10";
 const UPLOAD_EXPIRY_SECONDS = 15 * 60;
 const DOWNLOAD_EXPIRY_SECONDS = 5 * 60;
+const GIFT_CHECKOUT_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PHOTOS = 30;
 export const MIN_PHOTOS = 5;
 // Per-run page count is a product/pricing rule, not a safety limit; MAX_PHOTOS
@@ -2376,7 +2384,9 @@ export class PipelineApi {
       .prepare(
         `SELECT order_id, book_id, run_id, mode, status, paid_page_count,
                 base_included_pages, base_cents, extra_page_cents, total_cents,
-                currency, remainder_run_id, created_at, paid_at
+                currency, remainder_run_id, created_at, paid_at,
+                is_gift, checkout_token, checkout_expires_at, book_version_hash,
+                payer_name, payer_email, gift_message
          FROM orders
          WHERE book_id = ? AND user_id = ?
          ORDER BY created_at DESC, rowid DESC`
@@ -2397,29 +2407,1004 @@ export class PipelineApi {
         remainder_run_id: string | null;
         created_at: string;
         paid_at: string | null;
+        is_gift: number;
+        checkout_token: string | null;
+        checkout_expires_at: string | null;
+        book_version_hash: string | null;
+        payer_name: string | null;
+        payer_email: string | null;
+        gift_message: string | null;
       }>();
+
+    const now = this.isoNow();
+    const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
 
     return {
       status: 200,
       body: {
-        orders: result.results.map(row => ({
-          orderId: row.order_id,
-          bookId: row.book_id,
-          runId: row.run_id,
-          mode: row.mode,
-          status: row.status,
-          paidPageCount: Number(row.paid_page_count),
-          baseIncludedPages: Number(row.base_included_pages),
-          baseCents: Number(row.base_cents),
-          extraPageCents: Number(row.extra_page_cents),
-          totalCents: Number(row.total_cents),
-          currency: row.currency,
-          remainderRunId: row.remainder_run_id,
-          createdAt: row.created_at,
-          paidAt: row.paid_at,
-        })),
+        orders: result.results.map(row => {
+          const isActivePendingGift =
+            row.checkout_token !== null &&
+            row.status === "pending" &&
+            (row.checkout_expires_at === null || row.checkout_expires_at > now);
+          return {
+            orderId: row.order_id,
+            bookId: row.book_id,
+            runId: row.run_id,
+            mode: row.mode,
+            status: row.status,
+            paidPageCount: Number(row.paid_page_count),
+            baseIncludedPages: Number(row.base_included_pages),
+            baseCents: Number(row.base_cents),
+            extraPageCents: Number(row.extra_page_cents),
+            totalCents: Number(row.total_cents),
+            currency: row.currency,
+            remainderRunId: row.remainder_run_id,
+            createdAt: row.created_at,
+            paidAt: row.paid_at,
+            isGift: row.is_gift === 1,
+            checkoutToken: row.checkout_token ?? null,
+            checkoutUrl: isActivePendingGift
+              ? `${baseUrl}/g/${row.checkout_token}`
+              : null,
+            checkoutExpiresAt: row.checkout_expires_at ?? null,
+            bookVersionHash: row.book_version_hash ?? null,
+            payerName: row.payer_name ?? null,
+            payerEmail: row.payer_email ?? null,
+            giftMessage: row.gift_message ?? null,
+          };
+        }),
       },
     };
+  }
+
+  async getBookShare(
+    principal: Principal,
+    bookId: string
+  ): Promise<ApiResponse> {
+    await this.requireOwnedBook(principal.userId, bookId);
+    const active = await this.database
+      .prepare(
+        `SELECT s.share_id, s.share_token, s.created_at
+         FROM book_shares s
+         WHERE s.book_id = ? AND s.owner_id = ? AND s.revoked_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM orders o
+             WHERE o.book_id = s.book_id AND o.status = 'paid'
+           )
+         LIMIT 1`
+      )
+      .bind(bookId, principal.userId)
+      .first<{ share_id: string; share_token: string; created_at: string }>();
+
+    if (!active) {
+      return { status: 200, body: { share: null } };
+    }
+
+    const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+    return {
+      status: 200,
+      body: {
+        share: {
+          shareId: active.share_id,
+          shareToken: active.share_token,
+          shareUrl: `${baseUrl}/b/${active.share_token}`,
+          createdAt: active.created_at,
+        },
+      },
+    };
+  }
+
+  async createOrRotateBookShare(
+    principal: Principal,
+    bookId: string,
+    options: { rotate?: boolean } = {}
+  ): Promise<ApiResponse> {
+    await this.requireOwnedBook(principal.userId, bookId);
+    const existingPaid = await this.database
+      .prepare(
+        `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+      )
+      .bind(bookId)
+      .first<{ order_id: string }>();
+    if (existingPaid) {
+      throw new ApiProblem(409, "already_paid");
+    }
+    const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+    const rotate = options.rotate === true;
+
+    const existing = await this.database
+      .prepare(
+        `SELECT share_id, share_token, created_at
+         FROM book_shares
+         WHERE book_id = ? AND owner_id = ? AND revoked_at IS NULL
+         LIMIT 1`
+      )
+      .bind(bookId, principal.userId)
+      .first<{ share_id: string; share_token: string; created_at: string }>();
+
+    if (existing && !rotate) {
+      return {
+        status: 200,
+        body: {
+          share: {
+            shareId: existing.share_id,
+            shareToken: existing.share_token,
+            shareUrl: `${baseUrl}/b/${existing.share_token}`,
+            createdAt: existing.created_at,
+          },
+        },
+      };
+    }
+
+    const now = this.isoNow();
+    const shareId = `share-${crypto.randomUUID()}`;
+    const shareToken = generateUrlSafeToken(24);
+
+    if (existing && rotate) {
+      await this.database.batch([
+        this.database
+          .prepare(
+            `UPDATE book_shares
+             SET revoked_at = ?
+             WHERE share_id = ? AND revoked_at IS NULL`
+          )
+          .bind(now, existing.share_id),
+        this.database
+          .prepare(
+            `INSERT INTO book_shares
+               (share_id, book_id, owner_id, share_token, created_at, revoked_at)
+             VALUES (?, ?, ?, ?, ?, NULL)`
+          )
+          .bind(shareId, bookId, principal.userId, shareToken, now),
+      ]);
+    } else {
+      try {
+        await this.database
+          .prepare(
+            `INSERT INTO book_shares
+               (share_id, book_id, owner_id, share_token, created_at, revoked_at)
+             VALUES (?, ?, ?, ?, ?, NULL)`
+          )
+          .bind(shareId, bookId, principal.userId, shareToken, now)
+          .run();
+      } catch {
+        const raced = await this.database
+          .prepare(
+            `SELECT share_id, share_token, created_at
+             FROM book_shares
+             WHERE book_id = ? AND owner_id = ? AND revoked_at IS NULL
+             LIMIT 1`
+          )
+          .bind(bookId, principal.userId)
+          .first<{
+            share_id: string;
+            share_token: string;
+            created_at: string;
+          }>();
+        if (raced) {
+          return {
+            status: 200,
+            body: {
+              share: {
+                shareId: raced.share_id,
+                shareToken: raced.share_token,
+                shareUrl: `${baseUrl}/b/${raced.share_token}`,
+                createdAt: raced.created_at,
+              },
+            },
+          };
+        }
+        throw new ApiProblem(409, "share_conflict");
+      }
+    }
+
+    return {
+      status: 201,
+      body: {
+        share: {
+          shareId,
+          shareToken,
+          shareUrl: `${baseUrl}/b/${shareToken}`,
+          createdAt: now,
+        },
+      },
+    };
+  }
+
+  async revokeBookShare(
+    principal: Principal,
+    bookId: string
+  ): Promise<ApiResponse> {
+    await this.requireOwnedBook(principal.userId, bookId);
+    await this.database
+      .prepare(
+        `UPDATE book_shares
+         SET revoked_at = ?
+         WHERE book_id = ? AND owner_id = ? AND revoked_at IS NULL`
+      )
+      .bind(this.isoNow(), bookId, principal.userId)
+      .run();
+    return { status: 200, body: { revoked: true } };
+  }
+
+  createGiftDraftOrder(
+    principal: Principal,
+    key: string,
+    bookId: string,
+    input: {
+      runId?: string;
+      mode?: string;
+      currency?: unknown;
+      locale?: unknown;
+    }
+  ): Promise<ApiResponse> {
+    return this.mutate(
+      principal,
+      key,
+      `create_gift_draft_order:${bookId}`,
+      async stable => {
+        if (input.mode !== "preview_only" && input.mode !== "full_book") {
+          throw new ApiProblem(400, "invalid_checkout_mode");
+        }
+        const mode: OrderMode = input.mode;
+        let currency: CheckoutCurrency = DEFAULT_CHECKOUT_CURRENCY;
+        if (input.currency !== undefined) {
+          const normalizedCurrency = normalizeCheckoutCurrency(input.currency);
+          if (!normalizedCurrency) {
+            throw new ApiProblem(400, "invalid_checkout_currency");
+          }
+          currency = normalizedCurrency;
+        }
+        if (input.locale !== undefined) {
+          const normalizedLocale = normalizeCheckoutLocale(input.locale);
+          if (!normalizedLocale) {
+            throw new ApiProblem(400, "invalid_checkout_locale");
+          }
+        }
+        await this.requireOwnedBook(principal.userId, bookId);
+
+        const primaryRun = input.runId
+          ? await this.database
+              .prepare(
+                `SELECT r.run_id, r.run_kind
+                 FROM book_runs r
+                 JOIN books b ON b.book_id = r.book_id
+                 WHERE r.run_id = ? AND r.book_id = ? AND b.owner_id = ?`
+              )
+              .bind(input.runId, bookId, principal.userId)
+              .first<{ run_id: string; run_kind: BookRunKind }>()
+          : await this.database
+              .prepare(
+                `SELECT r.run_id, r.run_kind
+                 FROM book_runs r
+                 JOIN books b ON b.book_id = r.book_id
+                 WHERE r.book_id = ? AND b.owner_id = ?
+                   AND r.run_kind = 'primary'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
+                   )
+                 ORDER BY r.created_at DESC, r.rowid DESC
+                 LIMIT 1`
+              )
+              .bind(bookId, principal.userId)
+              .first<{ run_id: string; run_kind: BookRunKind }>();
+
+        if (!primaryRun) throw new ApiProblem(404, "run_not_found");
+        if (primaryRun.run_kind !== "primary") {
+          throw new ApiProblem(409, "run_not_primary");
+        }
+        const primaryRunId = primaryRun.run_id;
+
+        const existingPaid = await this.database
+          .prepare(
+            `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+          )
+          .bind(bookId)
+          .first<{ order_id: string }>();
+        if (existingPaid) {
+          throw new ApiProblem(409, "already_paid");
+        }
+
+        const nowDate = this.now();
+        const now = nowDate.toISOString();
+        const preview = await resolveLiveBookPreview(
+          this.database,
+          bookId,
+          now,
+          primaryRunId
+        );
+        if (
+          !preview ||
+          preview.includedPageCount < 1 ||
+          preview.humanApprovedPageCount !== preview.includedPageCount
+        ) {
+          throw new ApiProblem(409, "preview_not_approved");
+        }
+
+        const paidPageCount =
+          mode === "preview_only"
+            ? preview.includedPageCount
+            : preview.includedPageCount + preview.queuedPhotoCount;
+        if (paidPageCount < 1 || paidPageCount > MAX_BOOK_PAGES) {
+          throw new ApiProblem(400, "too_many_pages");
+        }
+
+        const totalCents = calculateBookPriceCents(paidPageCount);
+        const bookVersionHash = await computeBookVersionHash(preview);
+        const orderId = `order-${stable}`;
+        const checkoutToken = generateUrlSafeToken(24);
+        const checkoutExpiresAt = new Date(
+          nowDate.getTime() + GIFT_CHECKOUT_EXPIRY_MS
+        ).toISOString();
+
+        await this.database
+          .prepare(
+            `INSERT INTO orders
+               (order_id, user_id, book_id, run_id, mode, status, paid_page_count,
+                base_included_pages, base_cents, extra_page_cents, total_cents,
+                currency, stripe_checkout_session_id, stripe_payment_intent_id,
+                remainder_run_id, created_at, paid_at,
+                checkout_token, checkout_expires_at, is_gift, book_version_hash,
+                payer_name, payer_email, gift_message)
+             VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL,
+                     ?, ?, 1, ?, NULL, NULL, NULL)
+             ON CONFLICT(order_id) DO NOTHING`
+          )
+          .bind(
+            orderId,
+            principal.userId,
+            bookId,
+            primaryRunId,
+            mode,
+            paidPageCount,
+            BASE_INCLUDED_PAGES,
+            BASE_PRICE_CENTS,
+            EXTRA_PAGE_CENTS,
+            totalCents,
+            currency,
+            now,
+            checkoutToken,
+            checkoutExpiresAt,
+            bookVersionHash
+          )
+          .run();
+
+        const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+        return {
+          status: 201,
+          body: {
+            orderId,
+            checkoutToken,
+            checkoutUrl: `${baseUrl}/g/${checkoutToken}`,
+            expiresAt: checkoutExpiresAt,
+            mode,
+            paidPageCount,
+            queuedPhotoCount: preview.queuedPhotoCount,
+            totalCents,
+            currency,
+            bookVersionHash,
+          },
+        };
+      }
+    );
+  }
+
+  async getSharedBookPreview(shareToken: string): Promise<ApiResponse> {
+    if (!isValidPublicToken(shareToken)) {
+      throw new ApiProblem(404, "share_not_found");
+    }
+    const share = await this.database
+      .prepare(
+        `SELECT s.book_id
+         FROM book_shares s
+         WHERE s.share_token = ? AND s.revoked_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM orders o
+             WHERE o.book_id = s.book_id AND o.status = 'paid'
+           )
+         LIMIT 1`
+      )
+      .bind(shareToken)
+      .first<{ book_id: string }>();
+    if (!share) {
+      throw new ApiProblem(404, "share_not_found");
+    }
+
+    const preview = await resolveLiveBookPreview(
+      this.database,
+      share.book_id,
+      this.isoNow()
+    );
+    if (!preview) {
+      throw new ApiProblem(404, "share_not_found");
+    }
+
+    const pages = await this.buildPublicPreviewPages(
+      preview.pages,
+      `/v1/shares/${encodeURIComponent(shareToken)}/artifacts`
+    );
+
+    return {
+      status: 200,
+      body: {
+        title: preview.title,
+        childName: preview.childName,
+        coverTemplate: preview.coverTemplate,
+        coverColorMode: preview.coverColorMode,
+        dedicationNote: preview.dedicationNote,
+        dedicationFrom: preview.dedicationFrom,
+        pageCount: pages.length,
+        queuedPhotoCount: preview.queuedPhotoCount,
+        pages,
+      },
+    };
+  }
+
+  async readSharedBookArtifact(
+    shareToken: string,
+    artifactId: string
+  ): Promise<Response> {
+    if (!this.localCustomerApi) throw new ApiProblem(404, "route_not_found");
+    if (!isValidPublicToken(shareToken)) {
+      throw new ApiProblem(404, "share_not_found");
+    }
+    const share = await this.database
+      .prepare(
+        `SELECT s.book_id
+         FROM book_shares s
+         WHERE s.share_token = ? AND s.revoked_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM orders o
+             WHERE o.book_id = s.book_id AND o.status = 'paid'
+           )
+         LIMIT 1`
+      )
+      .bind(shareToken)
+      .first<{ book_id: string }>();
+    if (!share) {
+      throw new ApiProblem(404, "share_not_found");
+    }
+
+    const preview = await resolveLiveBookPreview(
+      this.database,
+      share.book_id,
+      this.isoNow()
+    );
+    if (!preview) {
+      throw new ApiProblem(404, "share_not_found");
+    }
+
+    return this.serveScopedLocalArtifact(preview.pages, artifactId);
+  }
+
+  async getGiftOrder(checkoutToken: string): Promise<ApiResponse> {
+    if (!isValidPublicToken(checkoutToken)) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+    const order = await this.database
+      .prepare(
+        `SELECT o.order_id, o.book_id, o.run_id, o.mode, o.status,
+                o.paid_page_count, o.base_included_pages, o.base_cents,
+                o.extra_page_cents, o.total_cents, o.currency,
+                o.checkout_expires_at, o.book_version_hash, o.paid_at,
+                b.title AS book_title
+         FROM orders o
+         JOIN books b ON b.book_id = o.book_id
+         WHERE o.checkout_token = ?
+         LIMIT 1`
+      )
+      .bind(checkoutToken)
+      .first<{
+        order_id: string;
+        book_id: string;
+        run_id: string;
+        mode: OrderMode;
+        status: OrderStatus;
+        paid_page_count: number;
+        base_included_pages: number;
+        base_cents: number;
+        extra_page_cents: number;
+        total_cents: number;
+        currency: string;
+        checkout_expires_at: string | null;
+        book_version_hash: string | null;
+        paid_at: string | null;
+        book_title: string | null;
+      }>();
+    if (!order) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+
+    if (order.status === "paid") {
+      return {
+        status: 200,
+        body: {
+          status: "paid",
+          paidAt: order.paid_at,
+          bookTitle: order.book_title,
+          totalCents: Number(order.total_cents),
+          currency: order.currency,
+        },
+      };
+    }
+
+    const otherPaid = await this.database
+      .prepare(
+        `SELECT paid_at, total_cents, currency
+         FROM orders
+         WHERE book_id = ? AND status = 'paid'
+         LIMIT 1`
+      )
+      .bind(order.book_id)
+      .first<{
+        paid_at: string | null;
+        total_cents: number;
+        currency: string;
+      }>();
+    if (otherPaid) {
+      return {
+        status: 200,
+        body: {
+          status: "paid",
+          paidAt: otherPaid.paid_at,
+          bookTitle: order.book_title,
+          totalCents: Number(otherPaid.total_cents),
+          currency: otherPaid.currency,
+        },
+      };
+    }
+
+    const now = this.isoNow();
+    if (
+      order.status !== "pending" ||
+      (order.checkout_expires_at !== null && order.checkout_expires_at <= now)
+    ) {
+      return {
+        status: 200,
+        body: {
+          status: "expired",
+          expiresAt: order.checkout_expires_at,
+          bookTitle: order.book_title,
+        },
+      };
+    }
+
+    const preview = await resolveLiveBookPreview(
+      this.database,
+      order.book_id,
+      now,
+      order.run_id
+    );
+    if (!preview) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+
+    const currentVersionHash = await computeBookVersionHash(preview);
+    const currentPaidPageCount =
+      order.mode === "preview_only"
+        ? preview.includedPageCount
+        : preview.includedPageCount + preview.queuedPhotoCount;
+    const currentTotalCents = calculateBookPriceCents(currentPaidPageCount);
+    const pages = await this.buildPublicPreviewPages(
+      preview.pages,
+      `/v1/gift-orders/${encodeURIComponent(checkoutToken)}/artifacts`
+    );
+
+    return {
+      status: 200,
+      body: {
+        status: "pending",
+        mode: order.mode,
+        currency: order.currency,
+        expiresAt: order.checkout_expires_at,
+        readyForCheckout:
+          preview.includedPageCount >= 1 &&
+          preview.humanApprovedPageCount === preview.includedPageCount,
+        book: {
+          title: preview.title,
+          childName: preview.childName,
+          coverTemplate: preview.coverTemplate,
+          coverColorMode: preview.coverColorMode,
+          dedicationNote: preview.dedicationNote,
+          dedicationFrom: preview.dedicationFrom,
+          previewPageCount: pages.length,
+          queuedPhotoCount: preview.queuedPhotoCount,
+          totalPageCount: pages.length + preview.queuedPhotoCount,
+          pages,
+        },
+        pricing: {
+          paidPageCount: currentPaidPageCount,
+          baseIncludedPages: Number(order.base_included_pages),
+          baseCents: Number(order.base_cents),
+          extraPageCents: Number(order.extra_page_cents),
+          totalCents: currentTotalCents,
+          currency: order.currency,
+        },
+        versionStatus: {
+          hasChanged:
+            order.book_version_hash !== null &&
+            currentVersionHash !== order.book_version_hash,
+          originalPageCount: Number(order.paid_page_count),
+          currentPageCount: currentPaidPageCount,
+          originalTotalCents: Number(order.total_cents),
+          currentTotalCents,
+          originalVersionHash: order.book_version_hash,
+          currentVersionHash,
+        },
+      },
+    };
+  }
+
+  async readGiftOrderArtifact(
+    checkoutToken: string,
+    artifactId: string
+  ): Promise<Response> {
+    if (!this.localCustomerApi) throw new ApiProblem(404, "route_not_found");
+    if (!isValidPublicToken(checkoutToken)) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+    const now = this.isoNow();
+    const order = await this.database
+      .prepare(
+        `SELECT book_id, run_id, status, checkout_expires_at
+         FROM orders
+         WHERE checkout_token = ?
+         LIMIT 1`
+      )
+      .bind(checkoutToken)
+      .first<{
+        book_id: string;
+        run_id: string;
+        status: OrderStatus;
+        checkout_expires_at: string | null;
+      }>();
+    if (
+      !order ||
+      order.status !== "pending" ||
+      (order.checkout_expires_at !== null && order.checkout_expires_at <= now)
+    ) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+
+    const otherPaid = await this.database
+      .prepare(
+        `SELECT 1 AS paid FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+      )
+      .bind(order.book_id)
+      .first();
+    if (otherPaid) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+
+    const preview = await resolveLiveBookPreview(
+      this.database,
+      order.book_id,
+      now,
+      order.run_id
+    );
+    if (!preview) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+
+    return this.serveScopedLocalArtifact(preview.pages, artifactId);
+  }
+
+  async createGiftOrderCheckout(
+    checkoutToken: string,
+    input: {
+      expectedVersionHash?: unknown;
+      acceptUpdatedVersion?: unknown;
+      payerName?: unknown;
+      giftMessage?: unknown;
+      locale?: unknown;
+      successUrl?: unknown;
+      cancelUrl?: unknown;
+    }
+  ): Promise<ApiResponse> {
+    if (!isValidPublicToken(checkoutToken)) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+    if (!this.stripe) {
+      throw new ApiProblem(503, "stripe_not_configured");
+    }
+    if (
+      typeof input.expectedVersionHash !== "string" ||
+      input.expectedVersionHash.trim().length === 0
+    ) {
+      throw new ApiProblem(400, "invalid_version_hash");
+    }
+    const expectedVersionHash = input.expectedVersionHash.trim();
+    const acceptUpdatedVersion = input.acceptUpdatedVersion === true;
+    const payerName = normalizeOptionalText(
+      input.payerName as string | null | undefined,
+      80,
+      "invalid_payer_name"
+    );
+    const giftMessage = normalizeOptionalText(
+      input.giftMessage as string | null | undefined,
+      240,
+      "invalid_gift_message"
+    );
+    let locale: CheckoutLocale = DEFAULT_CHECKOUT_LOCALE;
+    if (input.locale !== undefined) {
+      const normalizedLocale = normalizeCheckoutLocale(input.locale);
+      if (!normalizedLocale) {
+        throw new ApiProblem(400, "invalid_checkout_locale");
+      }
+      locale = normalizedLocale;
+    }
+
+    const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
+    const defaultSuccessUrl = `${baseUrl}/g/${encodeURIComponent(checkoutToken)}?checkout=success`;
+    const defaultCancelUrl = `${baseUrl}/g/${encodeURIComponent(checkoutToken)}?checkout=cancelled`;
+    const successUrl = normalizeGiftCheckoutRedirectUrl(
+      input.successUrl,
+      defaultSuccessUrl,
+      baseUrl,
+      checkoutToken,
+      this.localCustomerApi
+    );
+    const cancelUrl = normalizeGiftCheckoutRedirectUrl(
+      input.cancelUrl,
+      defaultCancelUrl,
+      baseUrl,
+      checkoutToken,
+      this.localCustomerApi
+    );
+
+    const order = await this.database
+      .prepare(
+        `SELECT order_id, user_id, book_id, run_id, mode, status,
+                paid_page_count, total_cents, currency,
+                checkout_expires_at, book_version_hash
+         FROM orders
+         WHERE checkout_token = ?
+         LIMIT 1`
+      )
+      .bind(checkoutToken)
+      .first<{
+        order_id: string;
+        user_id: string;
+        book_id: string;
+        run_id: string;
+        mode: OrderMode;
+        status: OrderStatus;
+        paid_page_count: number;
+        total_cents: number;
+        currency: string;
+        checkout_expires_at: string | null;
+        book_version_hash: string | null;
+      }>();
+    if (!order) {
+      throw new ApiProblem(404, "gift_order_not_found");
+    }
+
+    if (order.status === "paid") {
+      throw new ApiProblem(409, "already_paid");
+    }
+    const existingPaid = await this.database
+      .prepare(
+        `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+      )
+      .bind(order.book_id)
+      .first<{ order_id: string }>();
+    if (existingPaid) {
+      throw new ApiProblem(409, "already_paid");
+    }
+
+    const nowDate = this.now();
+    const now = nowDate.toISOString();
+    if (
+      order.status !== "pending" ||
+      (order.checkout_expires_at !== null && order.checkout_expires_at <= now)
+    ) {
+      throw new ApiProblem(410, "gift_order_expired");
+    }
+
+    const preview = await resolveLiveBookPreview(
+      this.database,
+      order.book_id,
+      now,
+      order.run_id
+    );
+    if (
+      !preview ||
+      preview.includedPageCount < 1 ||
+      preview.humanApprovedPageCount !== preview.includedPageCount
+    ) {
+      throw new ApiProblem(409, "preview_not_approved");
+    }
+
+    const currentVersionHash = await computeBookVersionHash(preview);
+    const hasChangedSinceDraft =
+      order.book_version_hash !== null &&
+      currentVersionHash !== order.book_version_hash;
+    if (
+      expectedVersionHash !== currentVersionHash ||
+      (hasChangedSinceDraft && !acceptUpdatedVersion)
+    ) {
+      throw new ApiProblem(409, "book_version_changed");
+    }
+
+    const paidPageCount =
+      order.mode === "preview_only"
+        ? preview.includedPageCount
+        : preview.includedPageCount + preview.queuedPhotoCount;
+    if (paidPageCount < 1 || paidPageCount > MAX_BOOK_PAGES) {
+      throw new ApiProblem(400, "too_many_pages");
+    }
+    const totalCents = calculateBookPriceCents(paidPageCount);
+
+    const updateResult = await this.database
+      .prepare(
+        `UPDATE orders
+         SET book_version_hash = ?,
+             paid_page_count = ?,
+             total_cents = ?,
+             payer_name = ?,
+             gift_message = ?
+         WHERE order_id = ?
+           AND status = 'pending'
+           AND NOT EXISTS (
+             SELECT 1 FROM orders WHERE book_id = ? AND status = 'paid'
+           )`
+      )
+      .bind(
+        currentVersionHash,
+        paidPageCount,
+        totalCents,
+        payerName ?? null,
+        giftMessage ?? null,
+        order.order_id,
+        order.book_id
+      )
+      .run();
+    if ((updateResult.meta?.changes ?? 0) === 0) {
+      throw new ApiProblem(409, "already_paid");
+    }
+
+    const baseLineItemName =
+      locale === "fr"
+        ? `Livre de coloriage imprimable Pictobook (${BASE_INCLUDED_PAGES} pages)`
+        : `Pictobook Printable Coloring Book (${BASE_INCLUDED_PAGES} pages)`;
+    const extraLineItemName =
+      locale === "fr"
+        ? "Pages de coloriage supplémentaires"
+        : "Additional Coloring Pages";
+
+    const lineItems: StripeCheckoutLineItem[] = [
+      {
+        name: baseLineItemName,
+        unitAmountCents: BASE_PRICE_CENTS,
+        quantity: 1,
+        currency: order.currency,
+      },
+    ];
+    if (paidPageCount > BASE_INCLUDED_PAGES) {
+      lineItems.push({
+        name: extraLineItemName,
+        unitAmountCents: EXTRA_PAGE_CENTS,
+        quantity: paidPageCount - BASE_INCLUDED_PAGES,
+        currency: order.currency,
+      });
+    }
+
+    const session = await this.stripe.createCheckoutSession({
+      orderId: order.order_id,
+      bookId: order.book_id,
+      runId: order.run_id,
+      userId: order.user_id,
+      customerEmail: undefined,
+      isGift: true,
+      mode: order.mode,
+      lineItems,
+      successUrl,
+      cancelUrl,
+      locale,
+      idempotencyKey: `${order.order_id}-${currentVersionHash.slice(0, 12)}-${nowDate.getTime()}`,
+    });
+
+    await this.database
+      .prepare(
+        `UPDATE orders
+         SET stripe_checkout_session_id = ?
+         WHERE order_id = ? AND status = 'pending'`
+      )
+      .bind(session.sessionId, order.order_id)
+      .run();
+
+    return {
+      status: 200,
+      body: {
+        orderId: order.order_id,
+        checkoutUrl: session.url,
+        paidPageCount,
+        totalCents,
+        currency: order.currency,
+      },
+    };
+  }
+
+  private async buildPublicPreviewPages(
+    pages: LiveBookPreviewPage[],
+    localArtifactPrefix: string
+  ): Promise<
+    Array<{
+      ordinal: number;
+      previewUrl: string;
+      thumbnailUrl: string | null;
+    }>
+  > {
+    if (this.localCustomerApi) {
+      return pages.map(page => ({
+        ordinal: page.ordinal,
+        previewUrl: `${localArtifactPrefix}/${encodeURIComponent(page.cleanArtifactId)}`,
+        thumbnailUrl: page.thumbnailArtifactId
+          ? `${localArtifactPrefix}/${encodeURIComponent(page.thumbnailArtifactId)}`
+          : null,
+      }));
+    }
+    return Promise.all(
+      pages.map(async page => {
+        const [cleanSigned, thumbSigned] = await Promise.all([
+          this.signer.signDownload({
+            objectKey: page.cleanObjectKey,
+            expiresInSeconds: DOWNLOAD_EXPIRY_SECONDS,
+          }),
+          page.thumbnailObjectKey
+            ? this.signer.signDownload({
+                objectKey: page.thumbnailObjectKey,
+                expiresInSeconds: DOWNLOAD_EXPIRY_SECONDS,
+              })
+            : Promise.resolve(null),
+        ]);
+        return {
+          ordinal: page.ordinal,
+          previewUrl: cleanSigned.url,
+          thumbnailUrl: thumbSigned?.url ?? null,
+        };
+      })
+    );
+  }
+
+  private async serveScopedLocalArtifact(
+    pages: LiveBookPreviewPage[],
+    artifactId: string
+  ): Promise<Response> {
+    const allowed = pages.some(
+      page =>
+        page.cleanArtifactId === artifactId ||
+        page.thumbnailArtifactId === artifactId
+    );
+    if (!allowed) {
+      throw new ApiProblem(404, "artifact_not_found");
+    }
+    const record = await this.database
+      .prepare(
+        `SELECT object_key, mime_type
+         FROM artifacts
+         WHERE artifact_id = ?
+           AND artifact_kind IN ('candidate_clean', 'candidate_thumb')
+           AND deleted_at IS NULL
+         LIMIT 1`
+      )
+      .bind(artifactId)
+      .first<{ object_key: string; mime_type: string }>();
+    if (!record) {
+      throw new ApiProblem(404, "artifact_not_found");
+    }
+    const object = await this.bucket.get(record.object_key);
+    if (!object) {
+      throw new ApiProblem(404, "artifact_not_found");
+    }
+    return new Response(object.body, {
+      headers: {
+        "Content-Type": record.mime_type,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   }
 
   async handleStripeWebhookEvent(
@@ -2488,17 +3473,44 @@ export class PipelineApi {
     }
 
     const now = this.isoNow();
-    await this.database
-      .prepare(
-        `UPDATE orders
-         SET status = 'paid',
-             paid_at = coalesce(paid_at, ?),
-             stripe_payment_intent_id = coalesce(stripe_payment_intent_id, ?),
-             stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?)
-         WHERE order_id = ? AND status IN ('pending', 'paid')`
-      )
-      .bind(now, paymentIntentId, sessionId, order.order_id)
-      .run();
+    const payerEmail =
+      typeof session.customer_details?.email === "string" &&
+      session.customer_details.email.trim().length > 0
+        ? session.customer_details.email.trim().toLowerCase()
+        : null;
+    const payerName =
+      typeof session.customer_details?.name === "string" &&
+      session.customer_details.name.trim().length > 0
+        ? session.customer_details.name.trim().slice(0, 80)
+        : null;
+    await this.database.batch([
+      this.database
+        .prepare(
+          `UPDATE orders
+           SET status = 'paid',
+               paid_at = coalesce(paid_at, ?),
+               stripe_payment_intent_id = coalesce(stripe_payment_intent_id, ?),
+               stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?),
+               payer_email = coalesce(payer_email, ?),
+               payer_name = coalesce(payer_name, ?)
+           WHERE order_id = ? AND status IN ('pending', 'paid')`
+        )
+        .bind(
+          now,
+          paymentIntentId,
+          sessionId,
+          payerEmail,
+          payerName,
+          order.order_id
+        ),
+      this.database
+        .prepare(
+          `UPDATE book_shares
+           SET revoked_at = coalesce(revoked_at, ?)
+           WHERE book_id = ? AND revoked_at IS NULL`
+        )
+        .bind(now, order.book_id),
+    ]);
 
     if (order.mode === "full_book" && !order.remainder_run_id) {
       await this.launchRemainderRunForOrder(
@@ -2667,123 +3679,22 @@ export class PipelineApi {
   }
 
   private async countQueuedPhotos(primaryRunId: string): Promise<number> {
-    const row = await this.database
-      .prepare(
-        `SELECT count(*) AS count
-         FROM photos ph
-         WHERE ph.run_id = ?1
-           AND ph.source_artifact_id IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM pages p
-             WHERE p.run_id = ph.run_id AND p.photo_id = ph.photo_id
-           )
-           AND NOT EXISTS (
-             SELECT 1
-             FROM book_runs cr
-             JOIN photos cph ON cph.run_id = cr.run_id
-             WHERE cr.parent_run_id = ph.run_id
-               AND cr.run_kind = 'page_addition'
-               AND cph.source_artifact_id = ph.source_artifact_id
-           )`
-      )
-      .bind(primaryRunId)
-      .first<{ count: number }>();
-    return Number(row?.count ?? 0);
+    return countQueuedPhotosForPrimaryRun(this.database, primaryRunId);
   }
 
   private async inspectPrimaryRunReviewState(
     bookId: string,
     primaryRunId: string
   ): Promise<{ includedPageCount: number; humanApprovedPageCount: number }> {
-    const nowIso = this.isoNow();
-    const lineageResult = await this.database
-      .prepare(
-        `WITH eligible_runs AS (
-           SELECT r.run_id,
-                  r.book_id,
-                  r.status,
-                  r.created_at,
-                  r.completed_at,
-                  r.rowid AS run_order,
-                  NULL AS source_page_id,
-                  NULL AS source_run_id,
-                  1 AS is_primary,
-                  1 AS is_slot_root,
-                  0 AS upload_expired
-           FROM book_runs r
-           WHERE r.run_id = ?1 AND r.book_id = ?2
-           UNION ALL
-           SELECT r.run_id,
-                  r.book_id,
-                  r.status,
-                  r.created_at,
-                  r.completed_at,
-                  r.rowid AS run_order,
-                  NULL AS source_page_id,
-                  NULL AS source_run_id,
-                  0 AS is_primary,
-                  1 AS is_slot_root,
-                  0 AS upload_expired
-           FROM book_runs r
-           WHERE r.parent_run_id = ?1
-             AND r.book_id = ?2
-             AND r.run_kind = 'page_addition'
-             AND NOT EXISTS (
-               SELECT 1
-               FROM upload_intents ui
-               JOIN photos up ON up.photo_id = ui.photo_id
-               WHERE ui.run_id = r.run_id
-                 AND up.source_artifact_id IS NULL
-                 AND ui.expires_at <= ?3
-             )
-           UNION ALL
-           SELECT r.run_id,
-                  r.book_id,
-                  r.status,
-                  r.created_at,
-                  r.completed_at,
-                  r.rowid AS run_order,
-                  l.source_page_id,
-                  l.source_run_id,
-                  0 AS is_primary,
-                  0 AS is_slot_root,
-                  0 AS upload_expired
-           FROM book_runs r
-           JOIN book_run_regenerations l ON l.new_run_id = r.run_id
-           WHERE r.book_id = ?2
-             AND NOT EXISTS (
-               SELECT 1
-               FROM upload_intents ui
-               JOIN photos up ON up.photo_id = ui.photo_id
-               WHERE ui.run_id = r.run_id
-                 AND up.source_artifact_id IS NULL
-                 AND ui.expires_at <= ?3
-             )
-         )
-         SELECT r.book_id,
-                r.run_id,
-                r.status,
-                r.created_at,
-                r.completed_at,
-                r.is_primary,
-                r.is_slot_root,
-                r.upload_expired,
-                r.source_page_id,
-                r.source_run_id,
-                p.page_id,
-                p.included,
-                p.state,
-                p.approval_source
-         FROM eligible_runs r
-         LEFT JOIN pages p ON p.run_id = r.run_id
-         ORDER BY r.created_at DESC, r.run_order ASC`
-      )
-      .bind(primaryRunId, bookId, nowIso)
-      .all<BookLatestRunLineageRow>();
-    const summary = buildLatestRunSummaries(lineageResult.results).get(bookId);
+    const preview = await resolveLiveBookPreview(
+      this.database,
+      bookId,
+      this.isoNow(),
+      primaryRunId
+    );
     return {
-      includedPageCount: summary?.includedPageCount ?? 0,
-      humanApprovedPageCount: summary?.humanApprovedPageCount ?? 0,
+      includedPageCount: preview?.includedPageCount ?? 0,
+      humanApprovedPageCount: preview?.humanApprovedPageCount ?? 0,
     };
   }
 
@@ -4105,6 +5016,9 @@ const isReviewDecision = (
 const isSafeId = (value: string): boolean =>
   /^[a-z0-9][a-z0-9_.-]{0,99}$/.test(value) && !value.includes("..");
 
+const isValidPublicToken = (value: string): boolean =>
+  /^[A-Za-z0-9_-]{16,128}$/.test(value);
+
 const metadataValue = (
   metadata: Record<string, string> | undefined,
   camel: string,
@@ -4386,6 +5300,48 @@ const normalizeCheckoutRedirectUrl = (
     throw new ApiProblem(400, "invalid_checkout_url");
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  return parsed.toString();
+};
+
+const normalizeGiftCheckoutRedirectUrl = (
+  value: unknown,
+  fallback: string,
+  appBaseUrl: string,
+  checkoutToken: string,
+  allowLoopback: boolean
+): string => {
+  if (value === undefined || value === null) {
+    return fallback;
+  }
+  if (typeof value !== "string") {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return fallback;
+  }
+  let parsed: URL;
+  let allowedBase: URL;
+  try {
+    parsed = new URL(trimmed);
+    allowedBase = new URL(appBaseUrl);
+  } catch {
+    throw new ApiProblem(400, "invalid_checkout_url");
+  }
+  const isSameOrigin = parsed.origin === allowedBase.origin;
+  const isAllowedLoopback =
+    allowLoopback &&
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+  const expectedPath = `/g/${encodeURIComponent(checkoutToken)}`;
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (!isSameOrigin && !isAllowedLoopback) ||
+    parsed.pathname !== expectedPath
+  ) {
     throw new ApiProblem(400, "invalid_checkout_url");
   }
   return parsed.toString();

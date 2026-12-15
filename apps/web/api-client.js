@@ -75,6 +75,74 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Resolves a public preview/thumbnail URL returned by `/v1/shares/...` or
+ * `/v1/gift-orders/...`. In local dev mode the Worker returns relative
+ * `/v1/...` paths that must be prefixed with BASE_URL; in production it
+ * returns already-signed absolute R2 URLs.
+ *
+ * @param {string | null | undefined} url
+ * @returns {string | null}
+ */
+export function resolvePublicAssetUrl(url) {
+  if (!url) return null;
+  return url.startsWith("/") ? `${BASE_URL}${url}` : url;
+}
+
+/**
+ * Unauthenticated fetch helper for public token-gated routes (`/v1/shares/*`,
+ * `/v1/gift-orders/*`). Never sends a Clerk Authorization header.
+ */
+async function publicRequest(method, path, { body } = {}) {
+  const headers = {};
+  if (body != null) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers,
+    cache: "no-store",
+    body: body != null ? JSON.stringify(body) : undefined,
+  });
+
+  if (!res.ok) {
+    let problem = {};
+    try {
+      problem = await res.json();
+    } catch {
+      // non-JSON error body
+    }
+    throw new ApiError(res.status, problem.title, problem.detail, problem.code);
+  }
+
+  if (res.status === 204 || res.headers.get("content-length") === "0") {
+    return null;
+  }
+  return res.json();
+}
+
+export const publicApi = {
+  /** GET /v1/shares/:shareToken → read-only live book preview */
+  getSharedBook: shareToken =>
+    publicRequest("GET", `/v1/shares/${encodeURIComponent(shareToken)}`),
+
+  /** GET /v1/gift-orders/:checkoutToken → pending gift checkout or safe receipt */
+  getGiftOrder: checkoutToken =>
+    publicRequest(
+      "GET",
+      `/v1/gift-orders/${encodeURIComponent(checkoutToken)}`
+    ),
+
+  /** POST /v1/gift-orders/:checkoutToken/checkout → Stripe guest checkout URL */
+  startGiftOrderCheckout: (checkoutToken, data) =>
+    publicRequest(
+      "POST",
+      `/v1/gift-orders/${encodeURIComponent(checkoutToken)}/checkout`,
+      { body: data }
+    ),
+};
+
 export function useApiClient() {
   const { getToken } = useAuth();
 
@@ -298,6 +366,32 @@ export function useApiClient() {
     /** GET /v1/books/:bookId/orders → { orders: BookOrderSummary[] } */
     listBookOrders: bookId =>
       request("GET", `/v1/books/${encodeURIComponent(bookId)}/orders`),
+
+    /** GET /v1/books/:bookId/share → { share: { shareId, shareToken, shareUrl, createdAt } | null } */
+    getBookShare: bookId =>
+      request("GET", `/v1/books/${encodeURIComponent(bookId)}/share`),
+
+    /** POST /v1/books/:bookId/share → { share: { shareId, shareToken, shareUrl, createdAt } } */
+    createBookShare: (bookId, { rotate = false } = {}) =>
+      request("POST", `/v1/books/${encodeURIComponent(bookId)}/share`, {
+        body: rotate ? { rotate: true } : {},
+      }),
+
+    /** DELETE /v1/books/:bookId/share → { revoked: true } */
+    revokeBookShare: bookId =>
+      request("DELETE", `/v1/books/${encodeURIComponent(bookId)}/share`),
+
+    /**
+     * POST /v1/books/:bookId/draft-orders → forwardable gift checkout draft order
+     *
+     * @param {string} bookId
+     * @param {{ runId?: string, mode: "preview_only" | "full_book", currency?: "usd" | "eur", locale?: "en" | "fr" }} data
+     */
+    createDraftOrder: (bookId, data) =>
+      request("POST", `/v1/books/${encodeURIComponent(bookId)}/draft-orders`, {
+        body: data,
+        withIdempotency: true,
+      }),
 
     /**
      * Direct photo upload to R2 (local mode: through Worker; other envs: presigned URL).

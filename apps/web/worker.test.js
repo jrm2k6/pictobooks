@@ -51,4 +51,23 @@ describe("web Cloudflare Pages canonical host worker", () => {
     expect(res.headers.get("x-robots-tag")).toBeNull();
     expect(assetsFetch).toHaveBeenCalledWith(req);
   });
+
+  it.each([
+    "https://studio.pictobook.app/b/abc123token",
+    "https://studio.pictobook.app/g/xyz789token",
+    "https://studio.pictobook.app/g/xyz789token?checkout=success",
+    "https://f3feee6d.pictobook-app.pages.dev/b/abc123token",
+  ])("adds X-Robots-Tag noindex on private token path %s", async url => {
+    const assetsFetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response("<html>Token Page</html>", { status: 200 })
+      );
+    const req = new Request(url);
+
+    const res = await worker.fetch(req, { ASSETS: { fetch: assetsFetch } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(assetsFetch).toHaveBeenCalledWith(req);
+  });
 });

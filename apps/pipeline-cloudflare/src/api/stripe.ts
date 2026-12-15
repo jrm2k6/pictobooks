@@ -19,6 +19,7 @@ export type CreateCheckoutSessionInput = {
   runId: string;
   userId: string;
   customerEmail?: string;
+  isGift?: boolean;
   mode: "preview_only" | "full_book";
   lineItems: StripeCheckoutLineItem[];
   successUrl: string;
@@ -47,6 +48,10 @@ export type StripeWebhookEvent = {
       payment_intent?: string | { id?: string } | null;
       payment_status?: string;
       metadata?: Record<string, string | undefined>;
+      customer_details?: {
+        email?: string | null;
+        name?: string | null;
+      } | null;
     };
   };
 };
@@ -80,6 +85,9 @@ export class HttpStripeClient implements StripeClient {
     params.set("metadata[runId]", input.runId);
     params.set("metadata[userId]", input.userId);
     params.set("metadata[mode]", input.mode);
+    if (input.isGift) {
+      params.set("metadata[isGift]", "true");
+    }
 
     input.lineItems.forEach((item, index) => {
       params.set(

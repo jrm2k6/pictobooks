@@ -526,3 +526,160 @@ describe("downloadPrintablePdf", () => {
     );
   });
 });
+
+describe("share & gift checkout API methods", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv("VITE_API_BASE_URL", "https://api.example.test");
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+    getToken.mockReset().mockResolvedValue("clerk-token");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("resolves relative public asset URLs against BASE_URL and keeps absolute URLs as-is", async () => {
+    const { resolvePublicAssetUrl } = await import("./api-client.js");
+    expect(resolvePublicAssetUrl("/v1/shares/tok/artifacts/art-1")).toBe(
+      "https://api.example.test/v1/shares/tok/artifacts/art-1"
+    );
+    expect(
+      resolvePublicAssetUrl("https://r2.example.test/signed-url?sig=1")
+    ).toBe("https://r2.example.test/signed-url?sig=1");
+    expect(resolvePublicAssetUrl(null)).toBeNull();
+  });
+
+  it("fetches public share and gift routes without Clerk Authorization header", async () => {
+    const { publicApi, ApiError } = await import("./api-client.js");
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ title: "Summer", pages: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const shared = await publicApi.getSharedBook("tok-1");
+    expect(shared).toEqual({ title: "Summer", pages: [] });
+    expect(getToken).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://api.example.test/v1/shares/tok-1",
+      {
+        method: "GET",
+        headers: {},
+        cache: "no-store",
+        body: undefined,
+      }
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "paid", totalCents: 499 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    const gift = await publicApi.getGiftOrder("gtok-1");
+    expect(gift).toEqual({ status: "paid", totalCents: 499 });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://api.example.test/v1/gift-orders/gtok-1",
+      {
+        method: "GET",
+        headers: {},
+        cache: "no-store",
+        body: undefined,
+      }
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          title: "Conflict",
+          code: "book_version_changed",
+        }),
+        {
+          status: 409,
+          headers: { "Content-Type": "application/json" },
+        }
+      )
+    );
+    await expect(
+      publicApi.startGiftOrderCheckout("gtok-1", {
+        expectedVersionHash: "abc",
+      })
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 409,
+      code: "book_version_changed",
+    });
+    expect(getToken).not.toHaveBeenCalled();
+  });
+
+  it("calls owner share and draft-order endpoints with Clerk auth (and Idempotency-Key for draft-orders)", async () => {
+    const { useApiClient } = await import("./api-client.js");
+    const client = useApiClient();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ share: null }), { status: 200 })
+    );
+    await client.getBookShare("book-1");
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://api.example.test/v1/books/book-1/share",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({
+          Authorization: "Bearer clerk-token",
+        }),
+      })
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ share: { shareToken: "s1" } }), {
+        status: 201,
+      })
+    );
+    await client.createBookShare("book-1", { rotate: true });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://api.example.test/v1/books/book-1/share",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ rotate: true }),
+      })
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ revoked: true }), { status: 200 })
+    );
+    await client.revokeBookShare("book-1");
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://api.example.test/v1/books/book-1/share",
+      expect.objectContaining({ method: "DELETE" })
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ orderId: "order-1", checkoutToken: "ctok-1" }),
+        { status: 201 }
+      )
+    );
+    await client.createDraftOrder("book-1", {
+      runId: "run-1",
+      mode: "full_book",
+      currency: "usd",
+      locale: "en",
+    });
+    const [, draftInit] = fetchMock.mock.calls.at(-1);
+    expect(draftInit.method).toBe("POST");
+    expect(draftInit.headers.Authorization).toBe("Bearer clerk-token");
+    expect(draftInit.headers["Idempotency-Key"]).toBeTruthy();
+    expect(JSON.parse(draftInit.body)).toEqual({
+      runId: "run-1",
+      mode: "full_book",
+      currency: "usd",
+      locale: "en",
+    });
+  });
+});

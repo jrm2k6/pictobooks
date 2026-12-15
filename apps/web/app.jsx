@@ -19,6 +19,8 @@ import { OrderPagesPage } from "./pages/order-pages-page.jsx";
 import { ProcessingPage } from "./pages/processing-page.jsx";
 import { PageReviewPage } from "./pages/page-review-page.jsx";
 import { BookPreviewPage } from "./pages/book-preview-page.jsx";
+import { SharedBookPreviewPage } from "./pages/shared-book-preview-page.jsx";
+import { GiftCheckoutPage } from "./pages/gift-checkout-page.jsx";
 import { BookResumePage } from "./pages/book-resume-page.jsx";
 import { AdminCostsPage } from "./pages/admin-costs-page.jsx";
 import { AdminBookLimitsPage } from "./pages/admin-book-limits-page.jsx";
@@ -173,6 +175,26 @@ const signUpSubRoute = createRoute({
   path: "$",
 });
 
+const sharedBookPreviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/b/$shareToken",
+  staticData: {
+    titleKey: "pageTitles.sharedBookPreview",
+    title: "Shared book preview",
+  },
+  component: SharedBookPreviewPage,
+});
+
+const giftCheckoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/g/$checkoutToken",
+  staticData: {
+    titleKey: "pageTitles.giftCheckout",
+    title: "Gift checkout",
+  },
+  component: GiftCheckoutPage,
+});
+
 const authedLayout = createRoute({
   getParentRoute: () => rootRoute,
   id: "authed",
@@ -269,6 +291,8 @@ const router = createRouter({
     indexRoute,
     signInLayout.addChildren([signInSubRoute]),
     signUpLayout.addChildren([signUpSubRoute]),
+    sharedBookPreviewRoute,
+    giftCheckoutRoute,
     authedLayout.addChildren([
       booksRoute,
       booksNewRoute,

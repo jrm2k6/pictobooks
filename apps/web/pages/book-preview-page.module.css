@@ -86,363 +86,6 @@
   }
 }
 
-.previewColumn {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.previewCaption {
-  font-family: var(--font-body);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  letter-spacing: 0.02em;
-}
-
-.coverSheet {
-  position: relative;
-  border-radius: var(--radius-lg);
-  background: #fff;
-  overflow: hidden;
-  container-type: inline-size;
-}
-
-.coverArtBg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: center;
-  pointer-events: none;
-  user-select: none;
-}
-
-.coverOverlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  box-sizing: border-box;
-}
-
-.printSheet {
-  border-radius: var(--radius-lg);
-  padding: 5.5%;
-  box-sizing: border-box;
-  background: #fff;
-  display: flex;
-  container-type: inline-size;
-}
-
-.printFrame {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  border: 0.42cqw solid #1f1f1f;
-  outline: 0.16cqw solid #555;
-  outline-offset: -1.1cqw;
-  padding: 7.5% 8% 5%;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  text-align: center;
-  color: #191919;
-}
-
-.printFrameDashed {
-  border-style: dashed;
-  border-width: 0.5cqw;
-  outline: none;
-}
-
-.coverTitle {
-  font-size: 8.2cqw;
-  font-weight: 700;
-  line-height: 1.14;
-  color: #141414;
-  word-break: break-word;
-  max-width: 100%;
-}
-
-.coverTitleMedium {
-  font-size: 6.8cqw;
-}
-
-.coverTitleLong {
-  font-size: 5.6cqw;
-}
-
-.coverTitleHollow {
-  color: #ffffff;
-  -webkit-text-stroke: 0.42cqw #141414;
-  paint-order: stroke fill;
-  letter-spacing: 0.015em;
-}
-
-.coverRule {
-  width: 18%;
-  height: 1.5px;
-  background: #2b2b2b;
-  margin: 3.4cqw 0;
-  opacity: 0.55;
-}
-
-.coverSubtitle {
-  font-size: 3.8cqw;
-  color: #363636;
-  line-height: 1.3;
-  word-break: break-word;
-  max-width: 94%;
-}
-
-.coverColophon {
-  position: absolute;
-  bottom: 2.8%;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-family: var(--font-body);
-  font-size: 2cqw;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: #6b6b6b;
-}
-
-/* Curated cover & notes font presets */
-.fontFraunces .coverTitle,
-.fontFraunces .notesBelongsName,
-.fontFraunces .dedicationFrom {
-  font-family: "Fraunces", Georgia, serif;
-  font-weight: 700;
-}
-.fontFraunces .coverSubtitle,
-.fontFraunces .dedicationText {
-  font-family: "Fraunces", Georgia, serif;
-  font-style: italic;
-  font-weight: 400;
-}
-
-.fontFredoka .coverTitle,
-.fontFredoka .notesBelongsName,
-.fontFredoka .dedicationFrom {
-  font-family: "Fredoka", sans-serif;
-  font-weight: 700;
-}
-.fontFredoka .coverSubtitle {
-  font-family: "Fredoka", sans-serif;
-  font-weight: 500;
-}
-.fontFredoka .dedicationText {
-  font-family: "Nunito", sans-serif;
-  font-style: italic;
-  font-weight: 500;
-}
-
-.fontBaloo .coverTitle,
-.fontBaloo .notesBelongsName,
-.fontBaloo .dedicationFrom {
-  font-family: "Baloo 2", sans-serif;
-  font-weight: 800;
-}
-.fontBaloo .coverSubtitle {
-  font-family: "Nunito", sans-serif;
-  font-weight: 700;
-}
-.fontBaloo .dedicationText {
-  font-family: "Nunito", sans-serif;
-  font-style: italic;
-  font-weight: 500;
-}
-
-.fontPlayfair .coverTitle,
-.fontPlayfair .notesBelongsName,
-.fontPlayfair .dedicationFrom {
-  font-family: "Playfair Display", Georgia, serif;
-  font-weight: 700;
-}
-.fontPlayfair .coverSubtitle,
-.fontPlayfair .dedicationText {
-  font-family: "Playfair Display", Georgia, serif;
-  font-style: italic;
-  font-weight: 400;
-}
-
-.fontBerkshire .coverTitle,
-.fontBerkshire .notesBelongsName,
-.fontBerkshire .dedicationFrom {
-  font-family: "Berkshire Swash", Georgia, serif;
-  font-weight: 400;
-}
-.fontBerkshire .coverSubtitle,
-.fontBerkshire .dedicationText {
-  font-family: "Lora", Georgia, serif;
-  font-style: italic;
-  font-weight: 400;
-}
-
-.fontQuicksand .coverTitle,
-.fontQuicksand .notesBelongsName,
-.fontQuicksand .dedicationFrom {
-  font-family: "Quicksand", sans-serif;
-  font-weight: 700;
-}
-.fontQuicksand .coverSubtitle,
-.fontQuicksand .dedicationText {
-  font-family: "Quicksand", sans-serif;
-  font-weight: 500;
-}
-
-.notesBelongs {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.2cqw;
-  width: 100%;
-}
-
-.notesOrnament {
-  width: 34%;
-  height: 5.5cqw;
-  color: #222;
-}
-
-.notesKicker {
-  font-family: var(--font-body);
-  font-size: 2.1cqw;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #555;
-}
-
-.notesBelongsName {
-  font-size: 5.2cqw;
-  color: #141414;
-  line-height: 1.15;
-  word-break: break-word;
-}
-
-.notesBelongsBlank {
-  width: 58%;
-  border-bottom: 0.28cqw solid #222;
-  height: 4.5cqw;
-}
-
-.backBody {
-  flex: 1;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2.6cqw;
-  padding: 2% 4%;
-  box-sizing: border-box;
-}
-
-.keepsakeRule {
-  width: 38%;
-  height: 1px;
-  background: #737373;
-}
-
-.dedicationText {
-  font-size: 3.5cqw;
-  line-height: 1.55;
-  color: #242424;
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.dedicationFrom {
-  font-size: 3.1cqw;
-  color: #191919;
-  margin: 0;
-  word-break: break-word;
-}
-
-.bookplateCrest {
-  width: 22cqw;
-  height: 22cqw;
-  color: #222;
-}
-
-.timeCapsule {
-  width: 100%;
-  border-top: 0.18cqw solid #ccc;
-  padding-top: 2.8cqw;
-  display: flex;
-  flex-direction: column;
-  gap: 2.2cqw;
-  font-family: var(--font-body);
-  font-size: 2.35cqw;
-  color: #2a2a2a;
-}
-
-.capsuleRow {
-  display: flex;
-  align-items: baseline;
-  gap: 2.5cqw;
-}
-
-.capsuleField {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 1.2cqw;
-  flex: 1;
-}
-
-.capsuleNarrow {
-  flex: 0.45;
-}
-
-.coloredByLine {
-  flex: 1;
-  border-bottom: 0.24cqw solid #333;
-  min-width: 6cqw;
-}
-
-.capsuleChecks {
-  display: flex;
-  justify-content: center;
-  gap: 3cqw;
-  font-size: 2.15cqw;
-  color: #444;
-}
-
-.capsuleCheckItem {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.9cqw;
-}
-
-.capsuleBox {
-  display: inline-block;
-  width: 2.1cqw;
-  height: 2.1cqw;
-  border: 0.24cqw solid #2c2c2c;
-  border-radius: 0.35cqw;
-}
-
-.colophon {
-  font-family: var(--font-body);
-  font-size: 1.85cqw;
-  font-weight: 600;
-  color: #6b6b6b;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  margin-top: 0.8cqw;
-}
-
 /* ── Cover & Note Editor Card ──────────────────────────────────────────── */
 
 .editorCard {
@@ -1080,4 +723,150 @@
   border-radius: var(--radius-md);
   padding: 10px 14px;
   margin: 14px 0 0;
+}
+
+/* ── Share Preview & Gift Checkout Panels ──────────────────────────────── */
+
+.sharePanel {
+  max-width: 54rem;
+  margin: 0 auto 24px;
+  padding: 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.shareHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.giftDivider {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.giftHeaderRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.subPanelHeading {
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.subPanelCopy {
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin: 2px 0 0;
+  line-height: 1.5;
+}
+
+.linkBox {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+}
+
+.linkInput {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+}
+
+.subPanelActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.ghostActionBtn {
+  background: none;
+  border: none;
+  padding: 4px 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-navy);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.dangerLinkBtn {
+  background: none;
+  border: none;
+  padding: 4px 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: oklch(0.55 0.18 25);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.expiryHint {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.giftAttribution {
+  background: oklch(from var(--color-gold) l c h / 0.16);
+  border: 1px solid oklch(from var(--color-gold) l c h / 0.48);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.giftAttributionTitle {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-navy);
+  margin: 0;
+}
+
+.giftAttributionNote {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-style: italic;
+  color: var(--color-text);
+  margin: 6px 0 0;
+  padding: 0;
 }
