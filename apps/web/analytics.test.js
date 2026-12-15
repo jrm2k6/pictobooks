@@ -3,6 +3,7 @@ import {
   createAnalytics,
   DEFAULT_POSTHOG_HOST,
   extractClerkPersonProperties,
+  extractUtmParams,
   isPagesDevHostname,
 } from "./analytics.js";
 
@@ -205,5 +206,108 @@ describe("analytics hostname guard", () => {
       expect(client.init).not.toHaveBeenCalled();
       expect(client.capture).not.toHaveBeenCalled();
     }
+  });
+});
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: key => map.delete(key),
+  };
+}
+
+describe("UTM persistence and checkout_completed deduplication", () => {
+  it("extracts only allowlisted utm_* params from search strings or URLs", () => {
+    expect(
+      extractUtmParams(
+        "?utm_source=meta&utm_medium=paid&utm_campaign=christmas_2026&utm_content=christmas_gift&fbclid=dropme"
+      )
+    ).toEqual({
+      utm_source: "meta",
+      utm_medium: "paid",
+      utm_campaign: "christmas_2026",
+      utm_content: "christmas_gift",
+    });
+
+    expect(
+      extractUtmParams(
+        "https://studio.pictobook.app/?lang=fr&utm_source=meta&utm_campaign=christmas_2026_fr"
+      )
+    ).toEqual({
+      utm_source: "meta",
+      utm_campaign: "christmas_2026_fr",
+    });
+  });
+
+  it("persists UTMs in tab sessionStorage across redirects and attaches them to funnel events", () => {
+    const storage = createMemoryStorage();
+
+    // First visit arrives from landing with UTMs
+    const firstClient = createMockClient();
+    const firstVisit = createAnalytics({
+      client: firstClient,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+      search:
+        "?utm_source=meta&utm_medium=paid&utm_campaign=christmas_2026&utm_content=christmas_gift",
+      storage,
+    });
+    firstVisit.initAnalytics();
+    firstVisit.captureEvent("book_created", { bookId: "book_1" });
+    expect(firstClient.capture).toHaveBeenCalledWith("book_created", {
+      utm_source: "meta",
+      utm_medium: "paid",
+      utm_campaign: "christmas_2026",
+      utm_content: "christmas_gift",
+      bookId: "book_1",
+    });
+
+    // Return from Stripe Checkout (no UTM params in URL) still carries tab UTMs
+    const returnClient = createMockClient();
+    const afterStripe = createAnalytics({
+      client: returnClient,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+      search: "?bookId=book_1&runId=run_1&checkout=success",
+      storage,
+    });
+    afterStripe.initAnalytics();
+
+    expect(
+      afterStripe.captureCheckoutCompleted({
+        bookId: "book_1",
+        runId: "run_1",
+        orderId: "order_123",
+        mode: "full_book",
+        pageCount: 13,
+        priceCents: 1099,
+        currency: "eur",
+        locale: "fr",
+      })
+    ).toBe(true);
+
+    expect(returnClient.capture).toHaveBeenCalledWith("checkout_completed", {
+      utm_source: "meta",
+      utm_medium: "paid",
+      utm_campaign: "christmas_2026",
+      utm_content: "christmas_gift",
+      bookId: "book_1",
+      runId: "run_1",
+      orderId: "order_123",
+      mode: "full_book",
+      pageCount: 13,
+      priceCents: 1099,
+      currency: "eur",
+      locale: "fr",
+    });
+
+    // Deduplicates repeated confirmation for the same orderId (StrictMode / reload)
+    expect(
+      afterStripe.captureCheckoutCompleted({
+        bookId: "book_1",
+        orderId: "order_123",
+      })
+    ).toBe(false);
+    expect(returnClient.capture).toHaveBeenCalledTimes(1);
   });
 });

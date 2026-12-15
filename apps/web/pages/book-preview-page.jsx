@@ -47,7 +47,7 @@ import {
   hasBookFormChanges,
   initialBookForm,
 } from "./book-cover-note.js";
-import { captureEvent } from "../analytics.js";
+import { captureCheckoutCompleted, captureEvent } from "../analytics.js";
 import { trackMetaInitiateCheckout, trackMetaPurchase } from "../meta-pixel.js";
 import { pdfFilenameForPaperSize, resolvePaperSize } from "../paper-size.js";
 import styles from "./book-preview-page.module.css";
@@ -185,11 +185,22 @@ export function BookPreviewPage() {
   useEffect(() => {
     if (!isReturningFromSuccess || !paidOrder) return;
     if (typeof paidOrder.totalCents === "number" && paidOrder.orderId) {
+      const currency = (
+        paidOrder.currency ?? currencyForLocale(locale)
+      ).toLowerCase();
+      captureCheckoutCompleted({
+        bookId,
+        runId,
+        orderId: paidOrder.orderId,
+        mode: paidOrder.mode,
+        pageCount: paidOrder.pageCount,
+        priceCents: paidOrder.totalCents,
+        currency,
+        locale,
+      });
       trackMetaPurchase({
         value: paidOrder.totalCents / 100,
-        currency: (
-          paidOrder.currency ?? currencyForLocale(locale)
-        ).toUpperCase(),
+        currency: currency.toUpperCase(),
         eventId: paidOrder.orderId,
         numItems: 1,
       });

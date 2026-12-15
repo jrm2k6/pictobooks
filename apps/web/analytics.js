@@ -2,6 +2,59 @@ import posthog from "posthog-js";
 
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 
+export const UTM_PARAM_KEYS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+];
+
+const UTM_SESSION_STORAGE_KEY = "pictobook:utm_params";
+const CHECKOUT_COMPLETED_STORAGE_KEY = "pictobook:checkout_completed_orders";
+const MAX_UTM_VALUE_LENGTH = 128;
+const MAX_TRACKED_ORDER_IDS = 25;
+
+export function extractUtmParams(searchOrUrl) {
+  if (typeof searchOrUrl !== "string" || !searchOrUrl.trim()) return {};
+  let search = searchOrUrl;
+  if (/^https?:\/\//i.test(searchOrUrl)) {
+    try {
+      search = new URL(searchOrUrl).search;
+    } catch {
+      return {};
+    }
+  }
+  const params = new URLSearchParams(search);
+  const result = {};
+  for (const key of UTM_PARAM_KEYS) {
+    const value = params.get(key)?.trim();
+    if (value) {
+      result[key] = value.slice(0, MAX_UTM_VALUE_LENGTH);
+    }
+  }
+  return result;
+}
+
+function readSessionJson(storage, key) {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionJson(storage, key, value) {
+  if (!storage) return;
+  try {
+    storage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
 export function isPagesDevHostname(hostname) {
   if (typeof hostname !== "string") return false;
   const normalized = hostname.trim().toLowerCase();
@@ -53,9 +106,48 @@ export function createAnalytics({
   client = posthog,
   env = import.meta.env ?? {},
   hostname,
+  search,
+  storage,
 } = {}) {
   let initialized = false;
   let identifiedSignature = null;
+  let activeUtms = {};
+  const trackedCheckoutOrderIds = new Set();
+
+  function getSessionStorage() {
+    if (storage !== undefined) return storage;
+    try {
+      return typeof window !== "undefined" ? window.sessionStorage : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function hydrateUtms(searchOrUrl) {
+    const session = getSessionStorage();
+    const incoming = extractUtmParams(
+      searchOrUrl ??
+        search ??
+        (typeof window !== "undefined" ? window.location?.search : undefined)
+    );
+    if (Object.keys(incoming).length > 0) {
+      activeUtms = incoming;
+      writeSessionJson(session, UTM_SESSION_STORAGE_KEY, incoming);
+      return;
+    }
+    if (Object.keys(activeUtms).length === 0) {
+      const stored = readSessionJson(session, UTM_SESSION_STORAGE_KEY);
+      if (stored && typeof stored === "object") {
+        const sanitized = {};
+        for (const key of UTM_PARAM_KEYS) {
+          if (typeof stored[key] === "string" && stored[key].trim()) {
+            sanitized[key] = stored[key].trim().slice(0, MAX_UTM_VALUE_LENGTH);
+          }
+        }
+        activeUtms = sanitized;
+      }
+    }
+  }
 
   function initAnalytics() {
     if (initialized) return true;
@@ -89,17 +181,55 @@ export function createAnalytics({
       person_profiles: "identified_only",
     });
 
+    hydrateUtms();
     initialized = true;
     return true;
   }
 
+  function mergeUtms(props) {
+    const hasUtms = Object.keys(activeUtms).length > 0;
+    const hasProps = Boolean(props && Object.keys(props).length > 0);
+    if (!hasUtms && !hasProps) return undefined;
+    if (!hasUtms) return props;
+    if (!hasProps) return { ...activeUtms };
+    return { ...activeUtms, ...props };
+  }
+
   function captureEvent(name, props) {
     if (!initialized || !name) return;
-    if (props && Object.keys(props).length > 0) {
-      client.capture(name, props);
+    const merged = mergeUtms(props);
+    if (merged) {
+      client.capture(name, merged);
     } else {
       client.capture(name);
     }
+  }
+
+  function captureCheckoutCompleted(props) {
+    if (!initialized) return false;
+    const orderId =
+      typeof props?.orderId === "string" ? props.orderId.trim() : "";
+    if (orderId) {
+      if (trackedCheckoutOrderIds.has(orderId)) return false;
+      const session = getSessionStorage();
+      const storedIds = readSessionJson(
+        session,
+        CHECKOUT_COMPLETED_STORAGE_KEY
+      );
+      if (Array.isArray(storedIds) && storedIds.includes(orderId)) {
+        trackedCheckoutOrderIds.add(orderId);
+        return false;
+      }
+      trackedCheckoutOrderIds.add(orderId);
+      const nextIds = Array.isArray(storedIds)
+        ? [...storedIds.filter(id => typeof id === "string"), orderId].slice(
+            -MAX_TRACKED_ORDER_IDS
+          )
+        : [orderId];
+      writeSessionJson(session, CHECKOUT_COMPLETED_STORAGE_KEY, nextIds);
+    }
+    captureEvent("checkout_completed", props);
+    return true;
   }
 
   function capturePageview(url) {
@@ -107,7 +237,13 @@ export function createAnalytics({
     const currentUrl =
       url ?? (typeof window !== "undefined" ? window.location.href : undefined);
     if (currentUrl) {
-      client.capture("$pageview", { $current_url: currentUrl });
+      hydrateUtms(currentUrl);
+    }
+    const merged = mergeUtms(
+      currentUrl ? { $current_url: currentUrl } : undefined
+    );
+    if (merged) {
+      client.capture("$pageview", merged);
     } else {
       client.capture("$pageview");
     }
@@ -135,6 +271,7 @@ export function createAnalytics({
   return {
     initAnalytics,
     captureEvent,
+    captureCheckoutCompleted,
     capturePageview,
     identifyUser,
     resetAnalytics,
@@ -145,6 +282,8 @@ const defaultAnalytics = createAnalytics();
 
 export const initAnalytics = defaultAnalytics.initAnalytics;
 export const captureEvent = defaultAnalytics.captureEvent;
+export const captureCheckoutCompleted =
+  defaultAnalytics.captureCheckoutCompleted;
 export const capturePageview = defaultAnalytics.capturePageview;
 export const identifyUser = defaultAnalytics.identifyUser;
 export const resetAnalytics = defaultAnalytics.resetAnalytics;
