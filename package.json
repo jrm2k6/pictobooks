@@ -7,6 +7,7 @@
     "lint": "eslint apps/pipeline/src apps/pipeline-cloudflare/src apps/pipeline-image-worker/src",
     "test:e2e": "pnpm --filter web test:e2e",
     "test:e2e:ui": "pnpm --filter web test:e2e:ui",
+    "smoke:e2e": "pnpm --filter web test:e2e e2e/owner-full-journey.spec.js",
     "ci:check": "pnpm format:check && pnpm lint && pnpm --filter pipeline test && pnpm --filter pipeline build && pnpm --filter pipeline-cloudflare test && pnpm --filter pipeline-cloudflare check && pnpm --filter pipeline-cloudflare deploy:dry && pnpm --filter pipeline-image-worker test",
     "hooks:install": "git config core.hooksPath .githooks",
     "prepare": "git config core.hooksPath .githooks || true",

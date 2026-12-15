@@ -179,12 +179,15 @@ pnpm --filter web build
 pnpm --filter landing build
 pnpm test:e2e
 pnpm test:e2e:ui
+pnpm smoke:e2e
 ```
 
 `pnpm test:e2e` automatically starts both the local Cloudflare Worker
 (`127.0.0.1:8787`) and the web dev server (`127.0.0.1:4176`), runs the
-Playwright E2E suite in `apps/web/e2e/`, and shuts both down when finished. You
-can target a single spec with `pnpm test:e2e e2e/share-and-gift-checkout.spec.js`.
+Playwright E2E suite in `apps/web/e2e/`, and shuts both down when finished. Use
+`pnpm smoke:e2e` to run just the authenticated owner full-journey smoke test
+(`e2e/owner-full-journey.spec.js`), or target any single spec with
+`pnpm test:e2e e2e/share-and-gift-checkout.spec.js`.
 
 `pnpm ci:check` runs the repository CI checks, including Wrangler's deployment
 dry run for the Container-backed Worker. That step may require Docker and
