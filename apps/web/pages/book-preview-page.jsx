@@ -165,6 +165,7 @@ export function BookPreviewPage() {
     if (!isReturningFromSuccess || !paidOrder) return;
     queryClient.invalidateQueries({ queryKey: ["book-pages", bookId, runId] });
     queryClient.invalidateQueries({ queryKey: ["books"] });
+    queryClient.invalidateQueries({ queryKey: ["book-share", bookId] });
 
     if (paidOrder.mode === "full_book" && paidOrder.remainderRunId) {
       navigate({
@@ -187,7 +188,7 @@ export function BookPreviewPage() {
   const canDownload = !isLoading && !isError && canContinueReview(slots);
   const isDirty = Boolean(book) && hasBookFormChanges(form, book);
   const shareQuery = useBookShare(bookId, {
-    enabled: Boolean(bookId) && canDownload,
+    enabled: Boolean(bookId) && canDownload && !isPaid,
   });
   const activeShare = shareQuery.data ?? null;
   const shareLink = activeShare?.shareToken
@@ -934,7 +935,7 @@ export function BookPreviewPage() {
         </section>
       )}
 
-      {!isLoading && !isError && slots.length > 0 && canDownload && (
+      {!isLoading && !isError && slots.length > 0 && canDownload && !isPaid && (
         <section
           className={styles.sharePanel}
           aria-labelledby="share-preview-heading"

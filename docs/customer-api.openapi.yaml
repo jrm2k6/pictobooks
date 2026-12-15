@@ -1094,7 +1094,8 @@ paths:
       summary: Get the active read-only share link for a book
       description: >-
         Customer screen: `preview` (Book preview). Returns the active share
-        metadata or `share: null` when no active share link exists.
+        metadata or `share: null` when no active share link exists or the book
+        already has a paid order.
       responses:
         "200":
           description: Active share link or null
@@ -1111,11 +1112,13 @@ paths:
       operationId: createBookShare
       summary: Create or rotate the read-only share link for a book
       description: >-
-        Customer screen: `preview` (Book preview). When an active share link
-        already exists and `rotate` is omitted or `false`, returns the existing
-        link (`200`). When creating a new link or rotating (`rotate: true`),
-        atomically revokes any prior active share and returns the new link
-        (`201`).
+        Customer screen: `preview` (Book preview). Pre-purchase only: returns
+        `409 already_paid` once the book has a paid order (and any existing
+        share link is automatically revoked when payment completes). When an
+        active share link already exists and `rotate` is omitted or `false`,
+        returns the existing link (`200`). When creating a new link or rotating
+        (`rotate: true`), atomically revokes any prior active share and returns
+        the new link (`201`).
       requestBody:
         required: false
         content:

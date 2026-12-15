@@ -159,7 +159,9 @@ or Clerk secret key belongs in the browser or D1.
   `409 book_version_changed` until the guest confirms the updated preview
   (`acceptUpdatedVersion: true` with the current `expectedVersionHash`). Gift
   Stripe sessions set `metadata[isGift]=true` and omit `customer_email` so the
-  guest payer enters their own billing details; once paid, public
+  guest payer enters their own billing details; once paid, active read-only
+  share links (`/v1/shares/{shareToken}`) automatically expire (`404`, and
+  creating new share links returns `409 already_paid`), and public
   `GET /v1/gift-orders/{checkoutToken}` redacts PII and page image URLs,
   returning only a safe receipt (`status: "paid"`, `paidAt`, `bookTitle`,
   `totalCents`, `currency`).

@@ -24,7 +24,7 @@ function isPreviewPagesHost(request) {
 }
 
 export function isPrivateTokenPath(request) {
-  const pathname = new URL(request.url).pathname;
+  const pathname = new URL(request.url).pathname.toLowerCase();
   return (
     pathname === "/b" ||
     pathname.startsWith("/b/") ||

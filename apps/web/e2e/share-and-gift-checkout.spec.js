@@ -622,6 +622,16 @@ test.describe("share preview and forwardable gift checkout", () => {
       photoCount: 7,
     });
 
+    // Create a read-only share link before payment to verify it auto-expires once paid
+    const prePayShare = await apiRequest(
+      token,
+      "POST",
+      `/v1/books/${bookId}/share`,
+      { body: {} }
+    );
+    const prePayShareToken = prePayShare.share?.shareToken;
+    expect(prePayShareToken).toBeTruthy();
+
     const draftOrder = await apiRequest(
       token,
       "POST",
@@ -645,6 +655,12 @@ test.describe("share preview and forwardable gift checkout", () => {
     const page = await context.newPage();
 
     try {
+      // Open in a completely unauthenticated browser context (no Clerk session)
+      await page.goto(`/b/${prePayShareToken}`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Maya's Sea Voyage" })
+      ).toBeVisible({ timeout: 15_000 });
+
       await page.goto(`/g/${checkoutToken}`);
 
       // Verify Option A framing: sample pages + queued pages notice + itemized pricing
@@ -788,6 +804,15 @@ test.describe("share preview and forwardable gift checkout", () => {
       await expect(
         page.getByRole("link", { name: /pdf|download/i })
       ).toHaveCount(0);
+
+      // Verify the pre-payment /b/<shareToken> link automatically expired on payment
+      await page.goto(`/b/${prePayShareToken}`);
+      await expect(
+        page.getByRole("heading", {
+          level: 1,
+          name: /This preview link is no longer available/i,
+        })
+      ).toBeVisible({ timeout: 15_000 });
 
       // Owner-authenticated GET /v1/books/{bookId}/orders DOES see full gift metadata
       const ordersRes = await apiRequest(

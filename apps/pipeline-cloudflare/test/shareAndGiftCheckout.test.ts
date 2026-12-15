@@ -354,6 +354,9 @@ describe("bookVersion helpers", () => {
           candidateId: "c1",
           cleanArtifactId: "a1",
           cleanObjectKey: "k1",
+          cleanByteSize: 123,
+          cleanMimeType: "image/png",
+          cleanSha256: "a".repeat(64),
           thumbnailArtifactId: null,
           thumbnailObjectKey: null,
         },
@@ -645,6 +648,41 @@ describe("Shareable read-only preview & forwardable gift checkout", () => {
     });
 
     await approveAllPagesOnRun(runId, "owner-1");
+
+    // Create a read-only share link before payment and confirm it works
+    const shareBeforePayRes = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/share`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ownerJwt}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      }),
+      runtimeEnv
+    );
+    expect(shareBeforePayRes?.status).toBe(201);
+    const { share: activeShareBeforePay } =
+      (await shareBeforePayRes!.json()) as {
+        share: { shareToken: string };
+      };
+    const publicShareBeforePay = await handleApiRequest(
+      new Request(
+        `https://api.invalid/v1/shares/${activeShareBeforePay.shareToken}`
+      ),
+      runtimeEnv
+    );
+    expect(publicShareBeforePay?.status).toBe(200);
+    const sharePagesBeforePay = (
+      (await publicShareBeforePay!.json()) as {
+        pages: Array<{ previewUrl: string }>;
+      }
+    ).pages;
+    const shareArtBeforePay = await handleApiRequest(
+      new Request(`https://api.invalid${sharePagesBeforePay[0]!.previewUrl}`),
+      runtimeEnv
+    );
+    expect(shareArtBeforePay?.status).toBe(200);
 
     // Create draft order for full_book (5 approved + 3 queued = 8 pages -> 499 + 3*75 = 724 cents)
     const draftRes = await handleApiRequest(
@@ -1001,6 +1039,52 @@ describe("Shareable read-only preview & forwardable gift checkout", () => {
       giftMessage: "Have fun coloring, Leo!",
     });
     expect(ordersAfter.orders[0]!.remainderRunId).toBeTruthy();
+
+    // Share link created before payment is automatically revoked/expired once paid
+    const publicShareAfterPay = await handleApiRequest(
+      new Request(
+        `https://api.invalid/v1/shares/${activeShareBeforePay.shareToken}`
+      ),
+      runtimeEnv
+    );
+    expect(publicShareAfterPay?.status).toBe(404);
+    expect(await publicShareAfterPay!.json()).toMatchObject({
+      code: "share_not_found",
+    });
+
+    const shareArtAfterPay = await handleApiRequest(
+      new Request(`https://api.invalid${sharePagesBeforePay[0]!.previewUrl}`),
+      runtimeEnv
+    );
+    expect(shareArtAfterPay?.status).toBe(404);
+    expect(await shareArtAfterPay!.json()).toMatchObject({
+      code: "share_not_found",
+    });
+
+    const ownerShareGetAfterPay = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/share`, {
+        headers: { Authorization: `Bearer ${ownerJwt}` },
+      }),
+      runtimeEnv
+    );
+    expect(ownerShareGetAfterPay?.status).toBe(200);
+    expect(await ownerShareGetAfterPay!.json()).toEqual({ share: null });
+
+    const ownerSharePostAfterPay = await handleApiRequest(
+      new Request(`https://api.invalid/v1/books/${bookId}/share`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ownerJwt}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      }),
+      runtimeEnv
+    );
+    expect(ownerSharePostAfterPay?.status).toBe(409);
+    expect(await ownerSharePostAfterPay!.json()).toMatchObject({
+      code: "already_paid",
+    });
   });
 
   it("handles preview_only draft orders and expired gift draft orders cleanly", async () => {

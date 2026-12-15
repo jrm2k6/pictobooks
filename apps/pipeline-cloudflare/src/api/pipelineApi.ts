@@ -53,6 +53,7 @@ import {
 } from "./uploadIntentRefresh.js";
 import {
   computeBookVersionHash,
+  countQueuedPhotosForPrimaryRun,
   generateUrlSafeToken,
   resolveLiveBookPreview,
   type LiveBookPreviewPage,
@@ -2464,9 +2465,13 @@ export class PipelineApi {
     await this.requireOwnedBook(principal.userId, bookId);
     const active = await this.database
       .prepare(
-        `SELECT share_id, share_token, created_at
-         FROM book_shares
-         WHERE book_id = ? AND owner_id = ? AND revoked_at IS NULL
+        `SELECT s.share_id, s.share_token, s.created_at
+         FROM book_shares s
+         WHERE s.book_id = ? AND s.owner_id = ? AND s.revoked_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM orders o
+             WHERE o.book_id = s.book_id AND o.status = 'paid'
+           )
          LIMIT 1`
       )
       .bind(bookId, principal.userId)
@@ -2496,6 +2501,15 @@ export class PipelineApi {
     options: { rotate?: boolean } = {}
   ): Promise<ApiResponse> {
     await this.requireOwnedBook(principal.userId, bookId);
+    const existingPaid = await this.database
+      .prepare(
+        `SELECT order_id FROM orders WHERE book_id = ? AND status = 'paid' LIMIT 1`
+      )
+      .bind(bookId)
+      .first<{ order_id: string }>();
+    if (existingPaid) {
+      throw new ApiProblem(409, "already_paid");
+    }
     const baseUrl = this.appBaseUrl.replace(/\/+$/, "");
     const rotate = options.rotate === true;
 
@@ -2782,9 +2796,13 @@ export class PipelineApi {
     }
     const share = await this.database
       .prepare(
-        `SELECT book_id
-         FROM book_shares
-         WHERE share_token = ? AND revoked_at IS NULL
+        `SELECT s.book_id
+         FROM book_shares s
+         WHERE s.share_token = ? AND s.revoked_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM orders o
+             WHERE o.book_id = s.book_id AND o.status = 'paid'
+           )
          LIMIT 1`
       )
       .bind(shareToken)
@@ -2833,9 +2851,13 @@ export class PipelineApi {
     }
     const share = await this.database
       .prepare(
-        `SELECT book_id
-         FROM book_shares
-         WHERE share_token = ? AND revoked_at IS NULL
+        `SELECT s.book_id
+         FROM book_shares s
+         WHERE s.share_token = ? AND s.revoked_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM orders o
+             WHERE o.book_id = s.book_id AND o.status = 'paid'
+           )
          LIMIT 1`
       )
       .bind(shareToken)
@@ -3222,7 +3244,11 @@ export class PipelineApi {
              total_cents = ?,
              payer_name = ?,
              gift_message = ?
-         WHERE order_id = ? AND status = 'pending'`
+         WHERE order_id = ?
+           AND status = 'pending'
+           AND NOT EXISTS (
+             SELECT 1 FROM orders WHERE book_id = ? AND status = 'paid'
+           )`
       )
       .bind(
         currentVersionHash,
@@ -3230,7 +3256,8 @@ export class PipelineApi {
         totalCents,
         payerName ?? null,
         giftMessage ?? null,
-        order.order_id
+        order.order_id,
+        order.book_id
       )
       .run();
     if ((updateResult.meta?.changes ?? 0) === 0) {
@@ -3456,26 +3483,34 @@ export class PipelineApi {
       session.customer_details.name.trim().length > 0
         ? session.customer_details.name.trim().slice(0, 80)
         : null;
-    await this.database
-      .prepare(
-        `UPDATE orders
-         SET status = 'paid',
-             paid_at = coalesce(paid_at, ?),
-             stripe_payment_intent_id = coalesce(stripe_payment_intent_id, ?),
-             stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?),
-             payer_email = coalesce(payer_email, ?),
-             payer_name = coalesce(payer_name, ?)
-         WHERE order_id = ? AND status IN ('pending', 'paid')`
-      )
-      .bind(
-        now,
-        paymentIntentId,
-        sessionId,
-        payerEmail,
-        payerName,
-        order.order_id
-      )
-      .run();
+    await this.database.batch([
+      this.database
+        .prepare(
+          `UPDATE orders
+           SET status = 'paid',
+               paid_at = coalesce(paid_at, ?),
+               stripe_payment_intent_id = coalesce(stripe_payment_intent_id, ?),
+               stripe_checkout_session_id = coalesce(stripe_checkout_session_id, ?),
+               payer_email = coalesce(payer_email, ?),
+               payer_name = coalesce(payer_name, ?)
+           WHERE order_id = ? AND status IN ('pending', 'paid')`
+        )
+        .bind(
+          now,
+          paymentIntentId,
+          sessionId,
+          payerEmail,
+          payerName,
+          order.order_id
+        ),
+      this.database
+        .prepare(
+          `UPDATE book_shares
+           SET revoked_at = coalesce(revoked_at, ?)
+           WHERE book_id = ? AND revoked_at IS NULL`
+        )
+        .bind(now, order.book_id),
+    ]);
 
     if (order.mode === "full_book" && !order.remainder_run_id) {
       await this.launchRemainderRunForOrder(
@@ -3644,123 +3679,22 @@ export class PipelineApi {
   }
 
   private async countQueuedPhotos(primaryRunId: string): Promise<number> {
-    const row = await this.database
-      .prepare(
-        `SELECT count(*) AS count
-         FROM photos ph
-         WHERE ph.run_id = ?1
-           AND ph.source_artifact_id IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM pages p
-             WHERE p.run_id = ph.run_id AND p.photo_id = ph.photo_id
-           )
-           AND NOT EXISTS (
-             SELECT 1
-             FROM book_runs cr
-             JOIN photos cph ON cph.run_id = cr.run_id
-             WHERE cr.parent_run_id = ph.run_id
-               AND cr.run_kind = 'page_addition'
-               AND cph.source_artifact_id = ph.source_artifact_id
-           )`
-      )
-      .bind(primaryRunId)
-      .first<{ count: number }>();
-    return Number(row?.count ?? 0);
+    return countQueuedPhotosForPrimaryRun(this.database, primaryRunId);
   }
 
   private async inspectPrimaryRunReviewState(
     bookId: string,
     primaryRunId: string
   ): Promise<{ includedPageCount: number; humanApprovedPageCount: number }> {
-    const nowIso = this.isoNow();
-    const lineageResult = await this.database
-      .prepare(
-        `WITH eligible_runs AS (
-           SELECT r.run_id,
-                  r.book_id,
-                  r.status,
-                  r.created_at,
-                  r.completed_at,
-                  r.rowid AS run_order,
-                  NULL AS source_page_id,
-                  NULL AS source_run_id,
-                  1 AS is_primary,
-                  1 AS is_slot_root,
-                  0 AS upload_expired
-           FROM book_runs r
-           WHERE r.run_id = ?1 AND r.book_id = ?2
-           UNION ALL
-           SELECT r.run_id,
-                  r.book_id,
-                  r.status,
-                  r.created_at,
-                  r.completed_at,
-                  r.rowid AS run_order,
-                  NULL AS source_page_id,
-                  NULL AS source_run_id,
-                  0 AS is_primary,
-                  1 AS is_slot_root,
-                  0 AS upload_expired
-           FROM book_runs r
-           WHERE r.parent_run_id = ?1
-             AND r.book_id = ?2
-             AND r.run_kind = 'page_addition'
-             AND NOT EXISTS (
-               SELECT 1
-               FROM upload_intents ui
-               JOIN photos up ON up.photo_id = ui.photo_id
-               WHERE ui.run_id = r.run_id
-                 AND up.source_artifact_id IS NULL
-                 AND ui.expires_at <= ?3
-             )
-           UNION ALL
-           SELECT r.run_id,
-                  r.book_id,
-                  r.status,
-                  r.created_at,
-                  r.completed_at,
-                  r.rowid AS run_order,
-                  l.source_page_id,
-                  l.source_run_id,
-                  0 AS is_primary,
-                  0 AS is_slot_root,
-                  0 AS upload_expired
-           FROM book_runs r
-           JOIN book_run_regenerations l ON l.new_run_id = r.run_id
-           WHERE r.book_id = ?2
-             AND NOT EXISTS (
-               SELECT 1
-               FROM upload_intents ui
-               JOIN photos up ON up.photo_id = ui.photo_id
-               WHERE ui.run_id = r.run_id
-                 AND up.source_artifact_id IS NULL
-                 AND ui.expires_at <= ?3
-             )
-         )
-         SELECT r.book_id,
-                r.run_id,
-                r.status,
-                r.created_at,
-                r.completed_at,
-                r.is_primary,
-                r.is_slot_root,
-                r.upload_expired,
-                r.source_page_id,
-                r.source_run_id,
-                p.page_id,
-                p.included,
-                p.state,
-                p.approval_source
-         FROM eligible_runs r
-         LEFT JOIN pages p ON p.run_id = r.run_id
-         ORDER BY r.created_at DESC, r.run_order ASC`
-      )
-      .bind(primaryRunId, bookId, nowIso)
-      .all<BookLatestRunLineageRow>();
-    const summary = buildLatestRunSummaries(lineageResult.results).get(bookId);
+    const preview = await resolveLiveBookPreview(
+      this.database,
+      bookId,
+      this.isoNow(),
+      primaryRunId
+    );
     return {
-      includedPageCount: summary?.includedPageCount ?? 0,
-      humanApprovedPageCount: summary?.humanApprovedPageCount ?? 0,
+      includedPageCount: preview?.includedPageCount ?? 0,
+      humanApprovedPageCount: preview?.humanApprovedPageCount ?? 0,
     };
   }
 
@@ -5403,6 +5337,8 @@ const normalizeGiftCheckoutRedirectUrl = (
     (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
   const expectedPath = `/g/${encodeURIComponent(checkoutToken)}`;
   if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
     (!isSameOrigin && !isAllowedLoopback) ||
     parsed.pathname !== expectedPath
   ) {

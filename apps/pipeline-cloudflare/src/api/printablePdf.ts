@@ -26,6 +26,7 @@ import {
   type CoverTemplateId,
 } from "@pictobook/shared/covers";
 import { sha256Hex } from "./auth.js";
+import { resolveLiveBookPreview } from "./bookVersion.js";
 import { getCoverArtworkBytes } from "./coverAssets.generated.js";
 import {
   getCoverFontBytes,
@@ -179,34 +180,6 @@ function sanitizeForFont(
   return out.replace(/[ ]{2,}/g, " ").trim();
 }
 
-type PageRow = {
-  run_id: string;
-  run_kind: string;
-  parent_run_id: string | null;
-  run_created_at: string;
-  run_order: number;
-  photo_ordinal: number | null;
-  book_title: string | null;
-  book_child_name: string | null;
-  book_cover_page_id: string | null;
-  book_cover_template: string | null;
-  book_cover_color_mode: string | null;
-  book_dedication_note: string | null;
-  book_dedication_from: string | null;
-  page_id: string | null;
-  included: number | null;
-  source_page_id: string | null;
-  source_run_id: string | null;
-  upload_expired: number;
-  state: string | null;
-  approval_source: string | null;
-  candidate_id: string | null;
-  object_key: string | null;
-  byte_size: number | null;
-  mime_type: string | null;
-  sha256: string | null;
-};
-
 type BookCoverMetadata = {
   title: string | null;
   childName: string | null;
@@ -346,156 +319,51 @@ export async function createPrintablePdf(
   allowMockSvg: boolean,
   paperSize: PaperSize = DEFAULT_PAPER_SIZE
 ): Promise<Uint8Array> {
-  // Resolve membership, ordering, current slot lineage, book cover/note
-  // metadata, and candidate artifacts from one read snapshot.
-  const { results } = await database
-    .prepare(
-      `WITH owned_primary AS (
-         SELECT r.run_id, r.book_id,
-                b.title AS book_title,
-                b.child_name AS book_child_name,
-                b.cover_page_id AS book_cover_page_id,
-                b.cover_template AS book_cover_template,
-                b.cover_color_mode AS book_cover_color_mode,
-                b.dedication_note AS book_dedication_note,
-                b.dedication_from AS book_dedication_from
-         FROM book_runs r
-         JOIN books b ON b.book_id = r.book_id
-         WHERE b.owner_id = ?1 AND r.book_id = ?2 AND r.run_id = ?3
-         AND r.run_kind = 'primary'
-         AND NOT EXISTS (
-           SELECT 1 FROM book_run_regenerations l WHERE l.new_run_id = r.run_id
-         )
-       ), eligible_runs AS (
-         SELECT r.run_id, r.run_kind, r.parent_run_id, r.created_at, r.rowid AS run_order,
-                l.source_page_id, l.source_run_id,
-                EXISTS (
-                  SELECT 1 FROM upload_intents ui JOIN photos up ON up.photo_id = ui.photo_id
-                  WHERE ui.run_id = r.run_id AND up.source_artifact_id IS NULL AND ui.expires_at <= ?4
-                ) AS upload_expired
-         FROM book_runs r
-         LEFT JOIN book_run_regenerations l ON l.new_run_id = r.run_id
-         WHERE r.book_id = (SELECT book_id FROM owned_primary)
-         AND (
-           r.run_id = ?3
-           OR (r.run_kind = 'page_addition' AND r.parent_run_id = ?3)
-           OR l.new_run_id IS NOT NULL
-         )
-       )
-       SELECT r.run_id, r.run_kind, r.parent_run_id,
-         r.created_at AS run_created_at, r.run_order, ph.ordinal AS photo_ordinal,
-         op.book_title, op.book_child_name, op.book_cover_page_id,
-         op.book_cover_template, op.book_cover_color_mode,
-         op.book_dedication_note, op.book_dedication_from,
-         p.page_id, p.included, r.source_page_id, r.source_run_id, r.upload_expired,
-         p.state, p.approval_source, c.candidate_id,
-         a.object_key, a.byte_size, a.mime_type, a.sha256
-       FROM eligible_runs r
-       CROSS JOIN owned_primary op
-       LEFT JOIN pages p ON p.run_id = r.run_id
-       LEFT JOIN photos ph ON ph.photo_id = p.photo_id AND ph.run_id = r.run_id
-       LEFT JOIN candidates c ON c.candidate_id = p.approved_candidate_id AND c.page_id = p.page_id
-       LEFT JOIN artifacts a ON a.artifact_id = c.clean_artifact_id
-         AND a.run_id = r.run_id AND a.page_id = p.page_id
-         AND a.artifact_kind = 'candidate_clean' AND a.deleted_at IS NULL
-       WHERE r.run_id = ?3 OR NOT r.upload_expired
-       ORDER BY r.created_at DESC, r.run_order ASC, ph.ordinal ASC`
-    )
-    .bind(userId, bookId, runId, now)
-    .all<PageRow>();
-
-  const rootRows = results.filter(row => row.run_id === runId);
-  if (!rootRows.length) throw new PrintablePdfError(404, "run_not_found");
-  const additionRows = results
-    .filter(
-      row =>
-        row.run_kind === "page_addition" &&
-        row.parent_run_id === runId &&
-        !row.upload_expired &&
-        row.page_id !== null
-    )
-    .sort(
-      (left, right) =>
-        left.run_created_at.localeCompare(right.run_created_at) ||
-        left.run_order - right.run_order ||
-        (left.photo_ordinal ?? 0) - (right.photo_ordinal ?? 0)
-    );
-  const primary = [...rootRows, ...additionRows].filter(
-    row => row.included === 1
-  );
+  const preview = await resolveLiveBookPreview(database, bookId, now, runId, {
+    ownerId: userId,
+  });
+  if (!preview || preview.primaryRunId !== runId) {
+    throw new PrintablePdfError(404, "run_not_found");
+  }
   if (
-    !primary.length ||
-    primary.length > MAX_PAGES ||
-    primary.some(row => !row.page_id || row.upload_expired)
+    preview.includedPageCount < 1 ||
+    preview.includedPageCount > MAX_PAGES ||
+    preview.hasExpiredRootUpload ||
+    preview.hasLineageConflict ||
+    preview.humanApprovedPageCount !== preview.includedPageCount ||
+    preview.pages.length !== preview.includedPageCount
   ) {
     throw new PrintablePdfError(409, "printable_pdf_not_ready");
   }
 
   const bookMeta: BookCoverMetadata = {
-    title: rootRows[0]!.book_title,
-    childName: rootRows[0]!.book_child_name,
-    coverPageId: rootRows[0]!.book_cover_page_id,
-    coverTemplate: rootRows[0]!.book_cover_template,
-    coverColorMode: rootRows[0]!.book_cover_color_mode,
-    dedicationNote: rootRows[0]!.book_dedication_note,
-    dedicationFrom: rootRows[0]!.book_dedication_from,
+    title: preview.title,
+    childName: preview.childName,
+    coverPageId: preview.coverPageId,
+    coverTemplate: preview.coverTemplate,
+    coverColorMode: preview.coverColorMode,
+    dedicationNote: preview.dedicationNote,
+    dedicationFrom: preview.dedicationFrom,
   };
 
-  const latestByTarget = new Map<string, PageRow>();
-  for (const row of results) {
-    if (
-      row.page_id &&
-      row.source_page_id &&
-      !latestByTarget.has(row.source_page_id)
-    ) {
-      latestByTarget.set(row.source_page_id, row);
-    }
-  }
-  const resolvedSlots = primary.map(original => {
-    const visited = new Set<string>();
-    let current = original;
-    while (current.page_id) {
-      const next = latestByTarget.get(current.page_id);
-      if (!next) break;
-      if (
-        next.source_run_id !== current.run_id ||
-        visited.has(current.page_id)
-      ) {
-        throw new PrintablePdfError(409, "printable_pdf_not_ready");
-      }
-      visited.add(current.page_id);
-      current = next;
-    }
-    return {
-      originalPageId: original.page_id!,
-      current,
-    };
-  });
-
   let totalBytes = 0;
-  const artifacts = resolvedSlots.map(({ originalPageId, current: page }) => {
+  const artifacts = preview.pages.map(page => {
     if (
-      page.state !== "approved" ||
-      page.approval_source !== "human" ||
-      !page.page_id ||
-      !page.object_key ||
-      !page.sha256 ||
-      !page.candidate_id ||
-      !page.byte_size ||
-      (page.mime_type !== "image/png" &&
-        !(allowMockSvg && page.mime_type === "image/svg+xml"))
+      !page.cleanByteSize ||
+      (page.cleanMimeType !== "image/png" &&
+        !(allowMockSvg && page.cleanMimeType === "image/svg+xml"))
     ) {
       throw new PrintablePdfError(409, "printable_pdf_not_ready");
     }
-    totalBytes += page.byte_size;
+    totalBytes += page.cleanByteSize;
     return {
-      originalPageId,
-      pageId: page.page_id,
-      key: page.object_key,
-      size: page.byte_size,
-      checksum: page.sha256,
-      mimeType: page.mime_type,
-      candidateId: page.candidate_id,
+      originalPageId: page.originalPageId,
+      pageId: page.pageId,
+      key: page.cleanObjectKey,
+      size: page.cleanByteSize,
+      checksum: page.cleanSha256,
+      mimeType: page.cleanMimeType,
+      candidateId: page.candidateId,
     };
   });
   if (totalBytes > MAX_BYTES) {
