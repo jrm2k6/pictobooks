@@ -5,6 +5,7 @@ import styles from "./admin-nav.module.css";
 const ADMIN_TABS = [
   { to: "/admin", label: "Costs & invites" },
   { to: "/admin/book-limits", label: "Book limits" },
+  { to: "/admin/gift-vouchers", label: "Gift vouchers" },
 ];
 
 export function AdminNav() {

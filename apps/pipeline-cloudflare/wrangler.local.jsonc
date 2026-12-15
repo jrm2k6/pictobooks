@@ -12,6 +12,7 @@
     "MIN_PHOTOS_PER_RUN": "1",
     "MAX_PHOTOS_PER_RUN": "30",
     "IMAGE_PROVIDER": "mock",
+    "EMAIL_FROM": "gifts@pictobook.app",
   },
   "d1_databases": [
     {
@@ -25,6 +26,11 @@
     {
       "binding": "PIPELINE_ARTIFACTS",
       "bucket_name": "pictobook-pipeline-spike-dev",
+    },
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL",
     },
   ],
   "workflows": [

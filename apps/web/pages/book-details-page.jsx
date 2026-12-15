@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useCreateBook } from "../hooks/use-create-book.js";
@@ -24,6 +24,7 @@ export function BookDetailsPage() {
   const locale = getActiveLocale();
   const stylePackOptions = getStylePackOptions(t);
   const navigate = useNavigate();
+  const { voucherId } = useSearch({ strict: false });
   const { mutateAsync: createBook, isPending, error } = useCreateBook();
   const {
     minPhotosPerRun: minPhotos,
@@ -58,7 +59,11 @@ export function BookDetailsPage() {
       });
       navigate({
         to: "/books/new/photos",
-        search: { bookId, stylePackVersion: form.stylePackVersion },
+        search: {
+          bookId,
+          stylePackVersion: form.stylePackVersion,
+          ...(voucherId ? { voucherId } : {}),
+        },
       });
     } catch {
       // Surfaced via mutation error state

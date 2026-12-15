@@ -10,6 +10,7 @@
     "LOCAL_CUSTOMER_API": "true",
     "IMAGE_PROVIDER": "mock",
     "CLERK_JWKS_URL": "https://clerk.pictobook.app/.well-known/jwks.json",
+    "EMAIL_FROM": "gifts@pictobook.app",
   },
   "upload_source_maps": true,
   "observability": {
@@ -35,6 +36,11 @@
     {
       "binding": "PIPELINE_ARTIFACTS",
       "bucket_name": "pictobook-pipeline-spike-dev",
+    },
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL",
     },
   ],
   "workflows": [
@@ -97,6 +103,7 @@
         "PIPELINE_PAGE_CONCURRENCY": "3",
         "SMOKE_TESTS_ENABLED": "true",
         "CLERK_JWKS_URL": "https://clerk.pictobook.app/.well-known/jwks.json",
+        "EMAIL_FROM": "gifts@pictobook.app",
       },
       "d1_databases": [
         {
@@ -110,6 +117,11 @@
         {
           "binding": "PIPELINE_ARTIFACTS",
           "bucket_name": "pictobook-pipeline-preview",
+        },
+      ],
+      "send_email": [
+        {
+          "name": "EMAIL",
         },
       ],
       "workflows": [

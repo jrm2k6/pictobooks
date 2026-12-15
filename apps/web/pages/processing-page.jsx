@@ -24,7 +24,7 @@ const TONE_CLASS = {
  */
 export function ProcessingPage() {
   const { t } = useTranslation();
-  const { bookId, runId } = useSearch({ strict: false });
+  const { bookId, runId, voucherId } = useSearch({ strict: false });
   const navigate = useNavigate();
 
   const { data: run, isError, error } = useBookRun(bookId, runId);
@@ -39,10 +39,14 @@ export function ProcessingPage() {
       const reviewRunId = run.parentRunId ?? runId;
       navigate({
         to: "/books/new/pages",
-        search: { bookId, runId: reviewRunId },
+        search: {
+          bookId,
+          runId: reviewRunId,
+          ...(voucherId ? { voucherId } : {}),
+        },
       });
     }
-  }, [run?.status, run?.parentRunId, bookId, runId, navigate]);
+  }, [run?.status, run?.parentRunId, bookId, runId, voucherId, navigate]);
 
   const {
     totalPages,

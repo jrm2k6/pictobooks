@@ -126,6 +126,7 @@ const home = {
       "Paiement unique, jamais d'abonnement",
     ],
     cta: "Créer votre livre de coloriage",
+    giftCta: "Ou offrir Pictobook en cadeau →",
     noCardNote:
       "Aucune carte bancaire requise pour essayer vos 5 premières pages.",
     lengthHeading: "Choisissez le nombre de pages",

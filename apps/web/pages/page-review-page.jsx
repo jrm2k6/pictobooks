@@ -39,7 +39,7 @@ const PILL_TONE_CLASS = {
  */
 export function PageReviewPage() {
   const { t } = useTranslation();
-  const { bookId, runId } = useSearch({ strict: false });
+  const { bookId, runId, voucherId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const review = usePageReview(bookId, runId);
   const { maxPhotosPerRun } = usePipelineConfig();
@@ -133,7 +133,10 @@ export function PageReviewPage() {
   }
 
   function handleContinue() {
-    navigate({ to: "/books/new/preview", search: { bookId, runId } });
+    navigate({
+      to: "/books/new/preview",
+      search: { bookId, runId, ...(voucherId ? { voucherId } : {}) },
+    });
   }
 
   return (

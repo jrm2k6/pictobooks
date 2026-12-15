@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { AppShell } from "./app-shell.jsx";
 import { useApiClient, UnauthorizedError } from "./api-client.js";
 import { useBooks } from "./hooks/use-books.js";
+import { useMyGiftVouchers } from "./hooks/use-gift-vouchers.js";
 import { usePipelineConfig } from "./hooks/use-pipeline-config.js";
 import { hasSavedOrderPhotos, resolveBookDestination } from "./book-resume.js";
 import {
@@ -333,16 +334,69 @@ function BookList({ books, bookLimitReached, maxBooksPerUser }) {
   );
 }
 
+/* ── Claimed gift voucher banner ──────────────────────────────────────── */
+function ClaimedGiftBanners({ vouchers }) {
+  const { t } = useTranslation();
+  if (!vouchers?.length) return null;
+
+  return (
+    <section
+      className={styles.giftBanners}
+      aria-label={t("books.giftBanner.sectionAria")}
+    >
+      {vouchers.map(voucher => (
+        <div
+          key={voucher.voucherId}
+          className={styles.giftBanner}
+          role="status"
+        >
+          <div className={styles.giftBannerCopy}>
+            <span className={styles.giftBannerEyebrow}>
+              {t("books.giftBanner.eyebrow")}
+            </span>
+            <p className={styles.giftBannerTitle}>
+              {voucher.buyerName
+                ? t("books.giftBanner.readyWithBuyer", {
+                    count: voucher.pageCount,
+                    buyer: voucher.buyerName,
+                  })
+                : t("books.giftBanner.ready", { count: voucher.pageCount })}
+            </p>
+            {voucher.giftMessage && (
+              <p className={styles.giftBannerNote}>“{voucher.giftMessage}”</p>
+            )}
+          </div>
+          <Link
+            to="/books/new/details"
+            search={{ voucherId: voucher.voucherId }}
+            className={styles.ctaBtn}
+          >
+            {t("books.giftBanner.startCta")}
+          </Link>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /* ── BooksPage ────────────────────────────────────────────────────────── */
 export function BooksPage() {
   const { t } = useTranslation();
   const { data: books, isLoading, isError, error } = useBooks();
+  const { data: myVouchers } = useMyGiftVouchers();
   const { maxBooksPerUser, basePriceCents } = usePipelineConfig();
+  const claimedVouchers = (myVouchers ?? []).filter(
+    v => v.status === "claimed"
+  );
   const bookLimitReached = hasReachedBookLimit(books, maxBooksPerUser);
   const isAlphaGated = error?.code === "alpha_access_required";
 
   return (
     <AppShell>
+      {!isLoading && !isError && (
+        <ClaimedGiftBanners vouchers={claimedVouchers} />
+      )}
+
       {isLoading && <BooksSkeleton />}
 
       {isError && isAlphaGated && (
@@ -350,6 +404,12 @@ export function BooksPage() {
           <span className={styles.emptyEyebrow}>{t("books.alphaEyebrow")}</span>
           <h1 className={styles.alphaHeading}>{t("books.alphaHeading")}</h1>
           <p className={styles.alphaBody}>{formatApiError(error, { t })}</p>
+          <p className={styles.giftCodePrompt}>
+            {t("books.haveGiftCode")}{" "}
+            <Link to="/redeem" className={styles.giftCodeLink}>
+              {t("books.redeemGiftLink")}
+            </Link>
+          </p>
         </div>
       )}
 
@@ -374,6 +434,15 @@ export function BooksPage() {
           bookLimitReached={bookLimitReached}
           maxBooksPerUser={maxBooksPerUser}
         />
+      )}
+
+      {!isLoading && !isError && (
+        <p className={styles.giftCodePrompt}>
+          {t("books.haveGiftCode")}{" "}
+          <Link to="/redeem" className={styles.giftCodeLink}>
+            {t("books.redeemGiftLink")}
+          </Link>
+        </p>
       )}
     </AppShell>
   );

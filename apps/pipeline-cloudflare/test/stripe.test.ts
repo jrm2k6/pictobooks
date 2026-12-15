@@ -222,4 +222,69 @@ describe("HttpStripeClient", () => {
       "Pages de coloriage supplémentaires"
     );
   });
+
+  it("creates a Gift Voucher Checkout Session with gift metadata and 3DS", async () => {
+    let capturedUrl = "";
+    let capturedInit: RequestInit | undefined;
+    const mockFetch: typeof fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedInit = init;
+      return Response.json({
+        id: "cs_gift_voucher_001",
+        url: "https://checkout.stripe.com/c/pay/cs_gift_voucher_001",
+      });
+    };
+
+    const client = new HttpStripeClient("sk_test_123", mockFetch);
+    const result = await client.createGiftVoucherCheckoutSession({
+      voucherId: "voucher-abc",
+      buyerUserId: "user-buyer-1",
+      pageCount: 15,
+      customerEmail: "grandma@example.com",
+      locale: "en",
+      lineItems: [
+        {
+          name: "Pictobook Coloring Book Gift Voucher (5 pages)",
+          unitAmountCents: 499,
+          quantity: 1,
+          currency: "usd",
+        },
+        {
+          name: "Additional Coloring Pages",
+          unitAmountCents: 75,
+          quantity: 10,
+          currency: "usd",
+        },
+      ],
+      successUrl:
+        "https://studio.pictobook.app/gifts/voucher-abc?checkout=success",
+      cancelUrl: "https://studio.pictobook.app/gift?checkout=cancelled",
+      idempotencyKey: "voucher-abc",
+    });
+
+    expect(result).toEqual({
+      sessionId: "cs_gift_voucher_001",
+      url: "https://checkout.stripe.com/c/pay/cs_gift_voucher_001",
+    });
+    expect(capturedUrl).toBe("https://api.stripe.com/v1/checkout/sessions");
+    expect(capturedInit?.method).toBe("POST");
+    const headers = capturedInit?.headers as Record<string, string>;
+    expect(headers["Idempotency-Key"]).toBe("voucher-abc");
+
+    const params = new URLSearchParams(String(capturedInit?.body ?? ""));
+    expect(params.get("mode")).toBe("payment");
+    expect(params.get("managed_payments[enabled]")).toBe("true");
+    expect(params.get("client_reference_id")).toBe("voucher-abc");
+    expect(params.get("customer_email")).toBe("grandma@example.com");
+    expect(params.get("metadata[checkoutKind]")).toBe("gift_voucher");
+    expect(params.get("metadata[voucherId]")).toBe("voucher-abc");
+    expect(params.get("metadata[buyerUserId]")).toBe("user-buyer-1");
+    expect(params.get("metadata[pageCount]")).toBe("15");
+    expect(
+      params.get("payment_method_options[card][request_three_d_secure]")
+    ).toBe("any");
+    expect(params.get("line_items[0][price_data][unit_amount]")).toBe("499");
+    expect(params.get("line_items[1][price_data][unit_amount]")).toBe("75");
+    expect(params.get("line_items[1][quantity]")).toBe("10");
+  });
 });

@@ -4,6 +4,7 @@ const common = {
   nav: {
     howItWorks: "How It Works",
     pricing: "Pricing",
+    giveAsGift: "Give as a Gift",
     createBook: "Create Your Book",
     languageSelector: "Language selector",
   },

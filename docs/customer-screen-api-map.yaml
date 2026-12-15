@@ -181,6 +181,56 @@ operationStatus:
     reactClient: connected
     hook: useRemoveAdminBookLimit (apps/web/hooks/use-admin-book-limits.js)
     details: Admin-gated deletion of a per-user book limit override from D1 `user_book_limits`.
+  createGiftVoucherCheckout:
+    worker: implemented
+    reactClient: connected
+    hook: useCreateGiftVoucherCheckout (apps/web/hooks/use-gift-vouchers.js)
+    details: Creates a Stripe Checkout session for a prepaid gift voucher (5..30 pages, USD/EUR, optional recipient email); requires Clerk auth and Idempotency-Key.
+  listSentGiftVouchers:
+    worker: implemented
+    reactClient: connected
+    hook: useSentGiftVouchers (apps/web/hooks/use-gift-vouchers.js)
+    details: Lists all prepaid gift vouchers purchased by the signed-in buyer.
+  getSentGiftVoucher:
+    worker: implemented
+    reactClient: connected
+    hook: useSentGiftVoucher (apps/web/hooks/use-gift-vouchers.js)
+    details: Fetches one buyer-owned sent gift voucher; polled on GiftConfirmationPage while status is pending_payment.
+  resendSentGiftVoucherEmail:
+    worker: implemented
+    reactClient: connected
+    hook: useResendGiftVoucherEmail (apps/web/hooks/use-gift-vouchers.js)
+    details: Resends the recipient gift email for an active voucher via Cloudflare Email Service (max 3 resends).
+  getPublicGiftVoucher:
+    worker: implemented
+    reactClient: connected
+    hook: usePublicGiftVoucher (apps/web/hooks/use-gift-vouchers.js)
+    details: Unauthenticated public preview of a gift voucher by token or PICTO-XXXX-XXXX code; redacts names/messages once no longer active or claimed.
+  claimGiftVoucher:
+    worker: implemented
+    reactClient: connected
+    hook: useClaimGiftVoucher (apps/web/hooks/use-gift-vouchers.js)
+    details: Claims an active gift voucher into the signed-in account, bypassing alpha gating and inserting an alpha_invites row.
+  listMyGiftVouchers:
+    worker: implemented
+    reactClient: connected
+    hook: useMyGiftVouchers (apps/web/hooks/use-gift-vouchers.js)
+    details: Lists gift vouchers claimed or redeemed by the signed-in recipient.
+  redeemGiftVoucherOnBook:
+    worker: implemented
+    reactClient: connected
+    hook: useRedeemGiftVoucherOnBook (apps/web/hooks/use-gift-vouchers.js)
+    details: Redeems a claimed gift voucher on an owned approved book for $0; hard-capped at voucher.pageCount (409 gift_page_limit_exceeded if exceeded).
+  listAdminGiftVouchers:
+    worker: implemented
+    reactClient: connected
+    hook: useAdminGiftVouchers (apps/web/hooks/use-gift-vouchers.js)
+    details: Admin-gated list of all prepaid gift vouchers across all buyers, including email delivery status and errors.
+  revokeAdminGiftVoucher:
+    worker: implemented
+    reactClient: connected
+    hook: useRevokeAdminGiftVoucher (apps/web/hooks/use-gift-vouchers.js)
+    details: Admin-gated revocation marking an unredeemed voucher as refunded (409 voucher_already_redeemed if already redeemed).
 integrationRules:
   networkOwner: Route-level integration hooks; do not issue fetch calls from presentational screen components.
   screenBoundary: Existing screen components receive data and callbacks as props; keep that contract while connecting API operations.
@@ -201,6 +251,11 @@ integrationRules:
     adminBookCosts: [admin, book-costs]
     adminAlphaInvites: [admin, alpha-invites]
     adminBookLimits: [admin, book-limits]
+    adminGiftVouchers: [admin, gift-vouchers]
+    sentGiftVouchers: [sent-gift-vouchers]
+    sentGiftVoucher: [sent-gift-voucher, voucherId]
+    publicGiftVoucher: [public-gift-voucher, tokenOrCode]
+    myGiftVouchers: [my-gift-vouchers]
   invalidateAfterMutation:
     createBook: [[books]]
     updateBook: [[books], [book, bookId]]
@@ -220,6 +275,25 @@ integrationRules:
     removeAdminAlphaInvite: [[admin, alpha-invites]]
     setAdminBookLimit: [[admin, book-limits], [pipeline-config]]
     removeAdminBookLimit: [[admin, book-limits], [pipeline-config]]
+    resendSentGiftVoucherEmail:
+      [[sent-gift-voucher, voucherId], [sent-gift-vouchers]]
+    claimGiftVoucher:
+      [
+        [my-gift-vouchers],
+        [public-gift-voucher, tokenOrCode],
+        [books],
+        [pipeline-config],
+      ]
+    redeemGiftVoucherOnBook:
+      [
+        [my-gift-vouchers],
+        [books],
+        [pipeline-config],
+        [book-orders, bookId],
+        [book-pages, bookId],
+        [book-share, bookId],
+      ]
+    revokeAdminGiftVoucher: [[admin, gift-vouchers]]
 
 screens:
   - id: library
@@ -234,6 +308,9 @@ screens:
       - operationId: getBookRun
         hook: useBookRunQuery
         when: When opening a book with ready pages or resuming an in-progress book.
+      - operationId: listMyGiftVouchers
+        hook: useMyGiftVouchers
+        when: On route entry, to display a claimed prepaid gift voucher banner with remaining page allowance and a quick CTA to create a book.
     actions:
       - event: Create book
         operationId: createBook
@@ -321,7 +398,10 @@ screens:
     route: /books/new/photos
     component: apps/web/pages/photo-selection-page.jsx
     reactStatus: connected
-    reads: []
+    reads:
+      - operationId: listMyGiftVouchers
+        hook: useMyGiftVouchers
+        when: On route entry, to display a soft prepaid gift page-limit reminder when the user holds a claimed gift voucher.
     actions:
       - event: Continue with selected photos
         operationId: createBookRun
@@ -446,6 +526,9 @@ screens:
       - operationId: getBookShare
         hook: useBookShare
         when: Load the active read-only share link when the owner opens the Share / Gift modal on the preview screen.
+      - operationId: listMyGiftVouchers
+        hook: useMyGiftVouchers
+        when: Load claimed gift vouchers so the unlock CTA can offer $0 voucher redemption when the book's page count fits within the voucher cap.
     actions:
       - event: Save cover & note
         operationId: updateBook
@@ -467,6 +550,10 @@ screens:
         operationId: createCheckoutSession
         mutationHook: useCreateCheckout
         note: Saves dirty cover/dedication first, creates a Stripe Checkout session via POST /v1/books/{bookId}/checkout, and redirects to checkoutUrl.
+      - event: Redeem claimed gift voucher ($0)
+        operationId: redeemGiftVoucherOnBook
+        mutationHook: useRedeemGiftVoucherOnBook
+        note: Saves dirty cover/dedication first, then atomically redeems a claimed gift voucher via POST /v1/books/{bookId}/redeem-gift when bookPageCount <= voucher.pageCount.
       - event: Download printable PDF
         operationId: downloadPrintablePdf
         note: Available when the book has a paid order (or printablePdfEnabled override is active) and every included page is explicitly approved. Supports `paperSize=letter` (default in EN) or `paperSize=a4` (default in FR). Includes composed Front Cover, interior pages, and Back / Dedication Note page.
@@ -643,6 +730,92 @@ screens:
         operationId: removeAdminBookLimit
         mutationHook: useRemoveAdminBookLimit
         nextScreen: admin-book-limits
+      - event: Return to My books
+        operationId: listBooks
+        nextScreen: library
+
+  - id: buy-gift
+    title: Give a Pictobook gift
+    route: /gift
+    component: apps/web/pages/buy-gift-page.jsx
+    reactStatus: connected
+    reads: []
+    actions:
+      - event: Buy prepaid gift voucher
+        operationId: createGiftVoucherCheckout
+        mutationHook: useCreateGiftVoucherCheckout
+        note: Publicly browsable configurator (5–30 pages, USD/EUR, delivery mode). Persists draft to sessionStorage and redirects to /sign-in?redirect_url=/gift?resume=1 if unsigned; creates Stripe Checkout session once signed in.
+        nextScreen: gift-confirmation
+
+  - id: sent-gifts
+    title: Gifts you've sent
+    route: /gifts
+    component: apps/web/pages/sent-gifts-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: listSentGiftVouchers
+        hook: useSentGiftVouchers
+        when: On route entry; lists all prepaid gift vouchers purchased by the signed-in buyer.
+    actions:
+      - event: Open gift voucher confirmation
+        operationId: getSentGiftVoucher
+        nextScreen: gift-confirmation
+      - event: Give another gift
+        operationId: none
+        nextScreen: buy-gift
+
+  - id: gift-confirmation
+    title: Gift voucher confirmation
+    route: /gifts/$voucherId
+    component: apps/web/pages/gift-confirmation-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: getSentGiftVoucher
+        hook: useSentGiftVoucher
+        when: On route entry; polled every 1.5 s while status is pending_payment after returning from Stripe (?checkout=success).
+    actions:
+      - event: Resend recipient email
+        operationId: resendSentGiftVoucherEmail
+        mutationHook: useResendGiftVoucherEmail
+        note: Available when status is active, recipientEmail is set, and recipientEmailResendCount < 3.
+      - event: Copy redeem link / code or print gift card
+        operationId: none
+        note: Local clipboard and print-only gift card actions once voucher is active.
+
+  - id: redeem-gift
+    title: Redeem a gift
+    route: /redeem, /redeem/$token
+    component: apps/web/pages/redeem-gift-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: getPublicGiftVoucher
+        hook: usePublicGiftVoucher
+        when: Publicly fetches voucher preview by URL token or user-entered PICTO-XXXX-XXXX code without requiring sign-in.
+    actions:
+      - event: Claim gift voucher
+        operationId: claimGiftVoucher
+        mutationHook: useClaimGiftVoucher
+        note: Redirects unsigned recipients to /sign-up?redirect_url=/redeem/<token>?autoClaim=1, then claims the voucher into the recipient's account and navigates to /books.
+        nextScreen: library
+
+  - id: admin-gift-vouchers
+    title: Admin prepaid gift vouchers
+    route: /admin/gift-vouchers
+    component: apps/web/pages/admin-gift-vouchers-page.jsx
+    reactStatus: connected
+    reads:
+      - operationId: listAdminGiftVouchers
+        hook: useAdminGiftVouchers
+        when: Load all prepaid gift vouchers across all buyers (fails closed with 403 admin_access_required for non-admin accounts).
+    actions:
+      - event: Refresh gift vouchers
+        operationId: listAdminGiftVouchers
+        nextScreen: admin-gift-vouchers
+      - event: Revoke unredeemed gift voucher
+        operationId: revokeAdminGiftVoucher
+        mutationHook: useRevokeAdminGiftVoucher
+        note: Available for unredeemed, non-refunded vouchers (active, claimed, pending_payment, disputed) with inline confirmation.
+        nextScreen: admin-gift-vouchers
       - event: Return to My books
         operationId: listBooks
         nextScreen: library

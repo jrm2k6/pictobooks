@@ -1,5 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
+import {
+  createEphemeralClerkTestUser,
+  deleteClerkTestUser,
+} from "./helpers/e2e-helpers.js";
 
 // ---------------------------------------------------------------------------
 // Unauthenticated — wizard routes must redirect to sign-in
@@ -33,23 +37,34 @@ test.describe("unauthenticated wizard redirects", () => {
 // creates an authenticated session. Run globalSetup via clerkSetup() first.
 // ---------------------------------------------------------------------------
 
-const hasAuthCreds =
-  !!process.env.CLERK_SECRET_KEY && !!process.env.TEST_USER_EMAIL;
+const canCreateEphemeralClerkUsers = (
+  process.env.CLERK_SECRET_KEY ?? ""
+).startsWith("sk_test_");
 
 test.describe("book creation wizard", () => {
   test.skip(
-    !hasAuthCreds,
-    "Set CLERK_SECRET_KEY and TEST_USER_EMAIL to run authenticated flow tests"
+    !canCreateEphemeralClerkUsers,
+    "Set CLERK_SECRET_KEY (sk_test_*) to run authenticated flow tests"
   );
+
+  let testUser = null;
+
+  test.beforeAll(async () => {
+    testUser = await createEphemeralClerkTestUser();
+  });
+
+  test.afterAll(async () => {
+    if (testUser) {
+      await deleteClerkTestUser(testUser.userId);
+    }
+  });
 
   test.beforeEach(async ({ page }) => {
     await setupClerkTestingToken({ page });
+    await page.goto("/");
     await clerk.signIn({
       page,
-      signInParams: {
-        strategy: "email_code",
-        identifier: process.env.TEST_USER_EMAIL,
-      },
+      emailAddress: testUser.emailAddress,
     });
     await page.goto("/books");
     await expect(page).toHaveURL(/^[^?#]*\/books$/);
@@ -86,9 +101,9 @@ test.describe("book creation wizard", () => {
       await expect(page.locator("select")).not.toBeVisible();
     });
 
-    test("footer note references 5–20 photos", async ({ page }) => {
+    test("footer note references photo limits", async ({ page }) => {
       await page.goto("/books/new/details");
-      await expect(page.getByText(/5.{1,3}20 photos/)).toBeVisible();
+      await expect(page.getByText(/\d+.{1,3}30 photos/)).toBeVisible();
     });
   });
 
@@ -98,13 +113,15 @@ test.describe("book creation wizard", () => {
     test("renders the photo selection page", async ({ page }) => {
       await page.goto("/books/new/photos?bookId=test-book-id");
       await expect(
-        page.getByRole("heading", { name: "Pick 5–20 photos." })
+        page.getByRole("heading", { name: /Pick \d+.{1,3}30 photos\./ })
       ).toBeVisible();
     });
 
     test("count line shows the correct limits", async ({ page }) => {
       await page.goto("/books/new/photos?bookId=test-book-id");
-      await expect(page.getByText(/at least 5, up to 20 photos/)).toBeVisible();
+      await expect(
+        page.getByText(/at least \d+, up to 30 photos/)
+      ).toBeVisible();
     });
 
     test("continue button is disabled with no photos selected", async ({
@@ -115,9 +132,17 @@ test.describe("book creation wizard", () => {
       await expect(cta).toBeDisabled();
     });
 
-    test("continue button is disabled with fewer than 5 photos", async ({
+    test("continue button is disabled with fewer than 5 photos when minPhotos is 5", async ({
       page,
     }) => {
+      await page.route("**/v1/pipeline-config", async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        await route.fulfill({
+          response,
+          json: { ...json, minPhotosPerRun: 5, maxPhotosPerRun: 30 },
+        });
+      });
       await page.goto("/books/new/photos?bookId=test-book-id");
 
       const fileInput = page.locator("#photo-picker");
@@ -151,22 +176,30 @@ test.describe("book creation wizard", () => {
       ).toBeEnabled();
     });
 
-    test("caps selection at 20 photos", async ({ page }) => {
+    test("caps selection at 30 photos", async ({ page }) => {
       await page.goto("/books/new/photos?bookId=test-book-id");
 
       const fileInput = page.locator("#photo-picker");
-      // Try to add 25 — only 20 should be accepted
-      const files = Array.from({ length: 25 }, (_, i) => ({
+      // Try to add 35 — only 30 should be accepted
+      const files = Array.from({ length: 35 }, (_, i) => ({
         name: `photo-${i + 1}.png`,
         mimeType: "image/png",
         buffer: Buffer.from(makePng1x1()),
       }));
       await fileInput.setInputFiles(files);
 
-      await expect(page.getByText(/20 photos selected/)).toBeVisible();
+      await expect(page.getByText(/30 photos selected/)).toBeVisible();
     });
 
     test("removing a photo decrements the count", async ({ page }) => {
+      await page.route("**/v1/pipeline-config", async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        await route.fulfill({
+          response,
+          json: { ...json, minPhotosPerRun: 5, maxPhotosPerRun: 30 },
+        });
+      });
       await page.goto("/books/new/photos?bookId=test-book-id");
 
       const fileInput = page.locator("#photo-picker");
@@ -205,7 +238,7 @@ test.describe("book creation wizard", () => {
         page.getByText(/photo order could not be loaded/i)
       ).toBeVisible();
       await expect(
-        page.getByRole("button", { name: /make the pages/i })
+        page.getByRole("button", { name: /generate/i })
       ).toBeDisabled();
     });
 
@@ -234,7 +267,7 @@ test.describe("book creation wizard", () => {
       ).toBeVisible();
       await expect(page.getByText("beach.png")).toBeVisible();
       await expect(
-        page.getByRole("button", { name: /make the pages/i })
+        page.getByRole("button", { name: /generate/i })
       ).toBeEnabled();
     });
 

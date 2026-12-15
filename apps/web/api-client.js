@@ -141,6 +141,13 @@ export const publicApi = {
       `/v1/gift-orders/${encodeURIComponent(checkoutToken)}/checkout`,
       { body: data }
     ),
+
+  /** GET /v1/gift-vouchers/:tokenOrCode → public gift voucher preview */
+  getPublicGiftVoucher: tokenOrCode =>
+    publicRequest(
+      "GET",
+      `/v1/gift-vouchers/${encodeURIComponent(tokenOrCode)}`
+    ),
 };
 
 export function useApiClient() {
@@ -159,7 +166,13 @@ export function useApiClient() {
   async function request(
     method,
     path,
-    { body, withIdempotency = false, extraHeaders = {}, pdf = false } = {}
+    {
+      body,
+      withIdempotency = false,
+      idempotencyKey,
+      extraHeaders = {},
+      pdf = false,
+    } = {}
   ) {
     const token = await getToken();
     const headers = {
@@ -171,9 +184,9 @@ export function useApiClient() {
       headers["Content-Type"] = "application/json";
     }
 
-    // TODO: For retries of the same user intent, generate the key once and
-    // thread it through rather than generating a fresh key per call.
-    if (withIdempotency) {
+    if (idempotencyKey) {
+      headers["Idempotency-Key"] = idempotencyKey;
+    } else if (withIdempotency) {
       headers["Idempotency-Key"] = crypto.randomUUID();
     }
 
@@ -258,6 +271,16 @@ export function useApiClient() {
       request("DELETE", `/v1/admin/book-limits/${encodeURIComponent(email)}`, {
         withIdempotency: true,
       }),
+
+    /** GET /v1/admin/gift-vouchers → { vouchers: AdminGiftVoucher[] } (admin-gated) */
+    listAdminGiftVouchers: () => request("GET", "/v1/admin/gift-vouchers"),
+
+    /** POST /v1/admin/gift-vouchers/:voucherId/revoke → AdminGiftVoucher (admin-gated) */
+    revokeAdminGiftVoucher: voucherId =>
+      request(
+        "POST",
+        `/v1/admin/gift-vouchers/${encodeURIComponent(voucherId)}/revoke`
+      ),
 
     /** GET /v1/books → { books: BookSummary[] } */
     listBooks: () => request("GET", "/v1/books"),
@@ -391,6 +414,57 @@ export function useApiClient() {
       request("POST", `/v1/books/${encodeURIComponent(bookId)}/draft-orders`, {
         body: data,
         withIdempotency: true,
+      }),
+
+    /**
+     * POST /v1/gift-vouchers/checkout → { voucherId, checkoutUrl, pageCount, totalCents, currency, locale }
+     *
+     * @param {object} payload
+     * @param {{ idempotencyKey?: string }} [options]
+     */
+    createGiftVoucherCheckout: (payload, { idempotencyKey } = {}) =>
+      request("POST", "/v1/gift-vouchers/checkout", {
+        body: payload,
+        withIdempotency: true,
+        idempotencyKey,
+      }),
+
+    /** GET /v1/gift-vouchers/sent → { vouchers: BuyerGiftVoucher[] } */
+    listSentGiftVouchers: () => request("GET", "/v1/gift-vouchers/sent"),
+
+    /** GET /v1/gift-vouchers/sent/:voucherId → BuyerGiftVoucher */
+    getSentGiftVoucher: voucherId =>
+      request("GET", `/v1/gift-vouchers/sent/${encodeURIComponent(voucherId)}`),
+
+    /** POST /v1/gift-vouchers/sent/:voucherId/resend → BuyerGiftVoucher */
+    resendSentGiftVoucherEmail: voucherId =>
+      request(
+        "POST",
+        `/v1/gift-vouchers/sent/${encodeURIComponent(voucherId)}/resend`
+      ),
+
+    /** POST /v1/gift-vouchers/:tokenOrCode/claim → RecipientGiftVoucher */
+    claimGiftVoucher: tokenOrCode =>
+      request(
+        "POST",
+        `/v1/gift-vouchers/${encodeURIComponent(tokenOrCode)}/claim`
+      ),
+
+    /** GET /v1/gift-vouchers/mine → { vouchers: RecipientGiftVoucher[] } */
+    listMyGiftVouchers: () => request("GET", "/v1/gift-vouchers/mine"),
+
+    /**
+     * POST /v1/books/:bookId/redeem-gift → $0 paid order & optional remainderRunId
+     *
+     * @param {string} bookId
+     * @param {{ voucherId: string, mode: "preview_only" | "full_book", runId?: string }} payload
+     * @param {{ idempotencyKey?: string }} [options]
+     */
+    redeemGiftVoucherOnBook: (bookId, payload, { idempotencyKey } = {}) =>
+      request("POST", `/v1/books/${encodeURIComponent(bookId)}/redeem-gift`, {
+        body: payload,
+        withIdempotency: true,
+        idempotencyKey,
       }),
 
     /**

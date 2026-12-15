@@ -230,3 +230,17 @@
     cursor: not-allowed;
   }
 }
+
+.giftBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: oklch(from var(--color-gold) l c h / 0.24);
+  border: 1px solid oklch(from var(--color-gold) l c h / 0.6);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-navy);
+}

@@ -3,6 +3,7 @@ export const fr = {
     brandName: "Pictobook",
     needHelp: "Besoin d’aide ?",
     myBooks: "Mes livres",
+    myGifts: "Cadeaux",
     userBooks: "Livres de {{name}}",
     signOut: "Se déconnecter",
     pageNumber: "Page {{number}}",
@@ -33,6 +34,10 @@ export const fr = {
     bookResume: "Ouverture du livre",
     sharedBookPreview: "Aperçu partagé du livre",
     giftCheckout: "Paiement cadeau",
+    buyGift: "Offrir un Pictobook",
+    sentGifts: "Cadeaux envoyés",
+    giftConfirmation: "Bon cadeau",
+    redeemGift: "Utiliser un bon cadeau",
   },
 
   auth: {
@@ -166,6 +171,16 @@ export const fr = {
     alphaEyebrow: "Accès anticipé sur invitation",
     alphaHeading: "Pictobook est actuellement sur invitation.",
     loadError: "Impossible de charger vos livres. Veuillez actualiser la page.",
+    haveGiftCode: "Vous avez un code cadeau ?",
+    redeemGiftLink: "L’activer ici →",
+    giftBanner: {
+      sectionAria: "Bons cadeaux disponibles",
+      eyebrow: "Cadeau prêt à utiliser",
+      readyWithBuyer:
+        "Vous avez un cadeau de {{count}} pages de {{buyer}} prêt à utiliser",
+      ready: "Vous avez un cadeau de {{count}} pages prêt à utiliser",
+      startCta: "Commencer votre livre offert →",
+    },
     empty: {
       eyebrow: "Un livre créé à partir de vos souvenirs",
       heading: "Les histoires de votre famille méritent leur propre livre.",
@@ -235,6 +250,13 @@ export const fr = {
       "{{preview}} premières pages gratuites · Livre complet ",
     fullBookSummaryEnd: " (ou {{basePrice}} pour {{preview}} pages)",
     privacyNote: "Toutes vos photos restent privées",
+    giftIncluded: "Inclus dans votre cadeau : jusqu’à {{count}} pages",
+    giftIncludedWithBuyer:
+      "Inclus dans le cadeau de {{buyer}} : jusqu’à {{count}} pages",
+    giftIncludedSummary:
+      "Inclus dans votre cadeau (jusqu’à {{count}} pages · 0,00 €)",
+    overLimitError:
+      "Vous avez sélectionné {{count}} photos, soit {{excess}} de trop par rapport à la limite de {{max}} photos. Retirez {{excess}} photo(s) pour continuer.",
     uploadFailed: "L’envoi a échoué. Veuillez réessayer.",
     uploading: "Envoi en cours…",
     continueCta: "Organiser les pages →",
@@ -591,6 +613,34 @@ export const fr = {
       paidByName: "Offert par {{name}}",
       paidAsGift: "Payé en cadeau",
     },
+    voucher: {
+      eyebrow: "Bon cadeau prêt",
+      readyTitleWithBuyer:
+        "Débloquer avec le cadeau de {{buyer}} (jusqu’à {{count}} pages)",
+      readyTitle: "Débloquer avec votre cadeau (jusqu’à {{count}} pages)",
+      readyCopy:
+        "Votre cadeau couvre les {{total}} pages de ce livre de coloriage — aucun paiement requis.",
+      readyCopyWithQueued:
+        "Votre cadeau couvre les {{total}} pages et lancera immédiatement la création des {{queued}} pages restantes.",
+      unlockWithBuyerCta:
+        "Débloquer avec le cadeau de {{buyer}} — Gratuit ({{zeroPrice}})",
+      unlockCta: "Débloquer avec votre cadeau — Gratuit ({{zeroPrice}})",
+      redeeming: "Activation de votre cadeau…",
+      overLimitTitle: "Votre cadeau couvre jusqu’à {{giftPages}} pages",
+      overLimitBody:
+        "Votre cadeau couvre jusqu’à {{giftPages}} pages ; ce livre en contient {{bookPages}}. Retirez {{excess}} page(s) dans la vérification pour le débloquer gratuitement, ou payez normalement ci-dessous.",
+      overLimitPreviewFallbackBody:
+        "Votre cadeau couvre jusqu’à {{giftPages}} pages, alors que ce livre complet en contient {{bookPages}}. Vous pouvez débloquer gratuitement les {{previewPages}} pages d’aperçu avec votre cadeau, ou payer normalement ci-dessous pour le livre complet.",
+      unlockPreviewOnlyCta:
+        "Débloquer {{count}} pages d’aperçu avec le cadeau — Gratuit ({{zeroPrice}})",
+      trimInReviewCta: "Retirer des pages dans la vérification",
+      overLimitError:
+        "Ce livre compte {{bookPages}} pages, ce qui dépasse la limite de {{giftPages}} pages de votre cadeau.",
+      alreadyRedeemedError:
+        "Ce bon cadeau a déjà été utilisé pour un autre livre.",
+      redeemError:
+        "Impossible d’appliquer votre bon cadeau pour le moment. Veuillez réessayer.",
+    },
   },
 
   sharedPreview: {
@@ -673,5 +723,287 @@ export const fr = {
       "Paiement invité via Stripe — aucun compte Pictobook requis. Stripe enverra votre reçu directement à votre adresse e-mail.",
     checkoutStartError:
       "Impossible de lancer le paiement Stripe. Veuillez réessayer.",
+  },
+
+  giftVoucherStatus: {
+    pending_payment: "Paiement en attente",
+    active: "Prêt à activer",
+    claimed: "Activé",
+    redeemed: "Utilisé",
+    expired: "Expiré",
+    refunded: "Remboursé",
+    disputed: "Contesté",
+  },
+
+  buyGift: {
+    eyebrow: "Bon cadeau prépayé",
+    heading: "Offrez un livre de coloriage personnalisé",
+    lead: "Choisissez le nombre de pages, ajoutez un petit mot et recevez immédiatement un lien à partager ainsi qu’une carte cadeau imprimable — ils pourront transformer leurs propres photos de famille en coloriages.",
+    cancelBanner:
+      "Le paiement a été annulé — aucun montant n’a été débité. Vous pouvez ajuster votre cadeau ci-dessous dès que vous êtes prêt.",
+    resumeBanner:
+      "Bon retour ! Vos choix ont été conservés — vérifiez ci-dessous puis cliquez sur Continuer vers le paiement.",
+    sizeHeading: "Choisissez la taille du livre",
+    currencyLabel: "Devise",
+    customPagesLabel: "Ou ajustez précisément ({{min}}–{{max}} pages)",
+    decreasePages: "Diminuer le nombre de pages",
+    increasePages: "Augmenter le nombre de pages",
+    personalizeHeading: "Personnalisez votre cadeau",
+    buyerNameLabel: "Votre nom",
+    buyerNamePlaceholder: "ex. Mamie & Papi",
+    recipientNameLabel: "Nom du destinataire (facultatif)",
+    recipientNamePlaceholder: "ex. Léo & Maya",
+    giftMessageLabel: "Message personnel (facultatif)",
+    giftMessagePlaceholder:
+      "ex. Joyeux anniversaire ! Transformez vos plus belles aventures en livre de coloriage.",
+    deliveryHeading: "Comment souhaitez-vous l’offrir ?",
+    deliverySelfTitle: "Partager le lien ou imprimer la carte moi-même",
+    deliverySelfDesc:
+      "Obtenez un lien de partage, un code et une carte imprimable immédiatement.",
+    deliveryEmailTitle: "Envoyer aussi par e-mail au destinataire",
+    deliveryEmailDesc:
+      "Nous envoyons un joli e-mail cadeau tout de suite, et vous gardez aussi la carte imprimable.",
+    recipientEmailLabel: "E-mail du destinataire",
+    recipientEmailPlaceholder: "parent@exemple.fr",
+    baseLineItem: "Cadeau livre de coloriage ({{count}} premières pages)",
+    extraPagesLineItem_one:
+      "{{count}} page supplémentaire ({{unitPrice}}/page)",
+    extraPagesLineItem_other:
+      "{{count}} pages supplémentaires ({{unitPrice}}/page)",
+    totalLabel: "Total",
+    continueToPayment: "Continuer vers le paiement · {{price}}",
+    redirectingCheckout: "Redirection vers Stripe…",
+    signInNote:
+      "Vous vous connecterez ou créerez un compte rapide avant de payer afin de retrouver et réimprimer votre cadeau à tout moment.",
+    refundNote:
+      "Remboursable uniquement tant qu’il n’est pas utilisé ; aucune valeur en espèces.",
+    preview: {
+      ariaLabel: "Aperçu en direct de la carte cadeau",
+      caption: "Aperçu en direct de la carte cadeau",
+      kicker: "Un cadeau rien que pour vous",
+      title: "Livre de coloriage sur mesure",
+      upToPages: "Jusqu’à {{count}} pages à colorier",
+      toLabel: "Pour :",
+      fromLabel: "De la part de :",
+      defaultRecipient: "Une personne chère",
+      defaultBuyer: "Votre nom",
+      defaultMessage:
+        "Transformez vos photos de famille préférées en un livre de coloriage unique !",
+      codeLabel: "Code cadeau",
+    },
+    perks: {
+      instant: "Lien à partager et carte cadeau imprimable prêts immédiatement",
+      printable:
+        "Le destinataire choisit ses propres photos et imprime chez lui",
+      noExpiry:
+        "Débloque son livre de coloriage à 0,00 € au moment du paiement",
+    },
+    validation: {
+      invalidPageCount: "Veuillez choisir entre 5 et 30 pages.",
+      invalidCurrency: "Veuillez sélectionner USD ou EUR.",
+      buyerNameRequired:
+        "Veuillez indiquer votre nom pour que le destinataire sache qui offre ce cadeau.",
+      nameTooLong: "Veuillez limiter les noms à 80 caractères.",
+      messageTooLong: "Veuillez limiter votre message à 500 caractères.",
+      recipientEmailRequired:
+        "Veuillez saisir l’adresse e-mail du destinataire.",
+      recipientEmailInvalid: "Veuillez saisir une adresse e-mail valide.",
+    },
+    errors: {
+      rateLimited:
+        "Vous avez lancé plusieurs paiements cadeau récemment. Patientez quelques minutes avant de réessayer.",
+      checkoutStartFailed:
+        "Impossible de lancer le paiement Stripe. Veuillez réessayer.",
+    },
+  },
+
+  sentGifts: {
+    heading: "Cadeaux envoyés",
+    subtitle:
+      "Copiez les liens d’activation, réimprimez vos cartes cadeaux ou suivez leur statut.",
+    buyGiftCta: "Offrir un cadeau",
+    buyFirstGiftCta: "Envoyer votre premier cadeau",
+    loading: "Chargement de vos cadeaux envoyés…",
+    errorTitle: "Impossible de charger vos cadeaux",
+    errorBody: "Veuillez réessayer dans un instant.",
+    retry: "Réessayer",
+    emptyTitle: "Aucun cadeau envoyé pour le moment",
+    emptyBody:
+      "Offrez un livre de coloriage personnalisé Pictobook pour un anniversaire, une fête ou juste pour faire plaisir.",
+    noRecipientName: "un destinataire",
+    giftFor: "Cadeau pour {{recipient}}",
+    upToPages: "Jusqu’à {{count}} pages",
+    copyLink: "Copier le lien",
+    linkCopied: "Copié !",
+    viewCard: "Voir et imprimer la carte",
+    viewDetails: "Voir les détails",
+  },
+
+  giftConfirmation: {
+    loading: "Chargement de votre bon cadeau…",
+    notFoundTitle: "Bon cadeau introuvable",
+    notFoundBody:
+      "Nous n’avons pas trouvé ce bon cadeau dans votre compte. Consultez la liste de vos cadeaux envoyés.",
+    backToGifts: "Retour aux cadeaux envoyés",
+    pendingTitle: "Confirmation de votre paiement…",
+    pendingBody:
+      "Stripe finalise votre paiement. Votre lien à partager, votre code et votre carte imprimable apparaîtront automatiquement dans quelques secondes.",
+    pendingTimeoutTitle: "Toujours en attente de confirmation",
+    pendingTimeoutBody:
+      "Votre paiement est peut-être encore en cours de traitement. Actualisez ci-dessous dans un instant ou revenez depuis vos cadeaux envoyés.",
+    refreshStatus: "Actualiser le statut",
+    successBannerTitle: "Votre cadeau est prêt !",
+    successBannerBody:
+      "Partagez le lien ci-dessous, remettez la carte imprimée ou laissez le destinataire ouvrir son e-mail cadeau.",
+    heading: "Votre bon cadeau Pictobook",
+    headingForRecipient: "Bon cadeau pour {{name}}",
+    lead: "Le destinataire peut activer ce bon une fois et créer un livre de coloriage personnalisé gratuitement.",
+    printCard: "Imprimer la carte cadeau",
+    shareLinkHeading: "Lien d’activation à partager",
+    shareLinkDesc:
+      "Envoyez ce lien par SMS, WhatsApp ou e-mail pour qu’il active son cadeau en un clic.",
+    copyLink: "Copier le lien",
+    copied: "Copié !",
+    codeHeading: "Code cadeau",
+    codeDesc:
+      "Il peut aussi saisir ce code sur Pictobook pour activer son livre de coloriage.",
+    copyCode: "Copier le code",
+    emailHeading: "Envoi par e-mail au destinataire",
+    emailRecipient: "Destinataire : {{email}}",
+    emailSentAt: "Envoyé le {{date}}",
+    emailPending: "Envoi imminent",
+    resendCount: "renvoyé {{count}} sur {{max}}",
+    resendEmail: "Renvoyer l’e-mail",
+    resending: "Envoi…",
+    resendSuccess: "E-mail cadeau renvoyé !",
+    resendCooldown: "Veuillez patienter une minute avant de renvoyer l’e-mail.",
+    resendLimitReached:
+      "Vous avez atteint la limite de {{max}} renvois d’e-mail.",
+    resendNotAvailable:
+      "Ce cadeau ne peut plus être renvoyé car il a déjà été activé ou mis à jour.",
+    resendFailed:
+      "Impossible de renvoyer l’e-mail pour le moment. Veuillez réessayer.",
+    printableHeading: "Carte cadeau imprimable",
+    printableDesc:
+      "Imprimez cette carte souvenir pour la glisser dans une enveloppe ou la remettre en main propre.",
+    cardTagline:
+      "Transformez vos photos de famille préférées en livre de coloriage imprimable",
+    howToRedeem: "Comment l’utiliser",
+    visitToRedeem: "Rendez-vous sur {{url}} et saisissez votre code",
+    statusNotice: {
+      claimed: {
+        title: "Ce cadeau a été activé",
+        body: "Le destinataire a activé ce bon sur son compte Pictobook et pourra créer son livre de coloriage quand il le souhaite. Le partage et l’impression sont désactivés une fois le cadeau activé.",
+      },
+      redeemed: {
+        title: "Ce cadeau a été utilisé",
+        body: "Le destinataire a utilisé ce bon cadeau pour débloquer son livre de coloriage personnalisé.",
+      },
+      refunded: {
+        title: "Ce cadeau a été remboursé",
+        body: "Ce bon cadeau a été remboursé et ne peut plus être activé ni utilisé.",
+      },
+      disputed: {
+        title: "Paiement contesté",
+        body: "Ce bon cadeau est suspendu suite à une contestation de paiement et ne peut plus être utilisé.",
+      },
+      expired: {
+        title: "Paiement expiré",
+        body: "Le paiement n’a pas été finalisé avant l’expiration de la session, ce bon n’a donc jamais été activé.",
+      },
+      default: {
+        title: "Bon cadeau inactif",
+        body: "Ce bon cadeau ne peut plus être partagé ni imprimé.",
+      },
+    },
+  },
+
+  redeemGift: {
+    loading: "Ouverture de votre cadeau…",
+    claimCta: "Activer le cadeau et créer mon livre",
+    claiming: "Activation de votre cadeau…",
+    signInToClaim: "Se connecter pour activer votre cadeau",
+    signUpToClaim: "Créer un compte gratuit",
+    startGiftedBook: "Commencer votre livre offert →",
+    goToBookshelf: "Aller à ma bibliothèque",
+    buyAGift: "Offrir un Pictobook",
+    entry: {
+      eyebrow: "Utiliser un bon cadeau",
+      heading: "Vous avez un code cadeau Pictobook ?",
+      lead: "Saisissez le code figurant dans votre e-mail ou sur votre carte imprimée pour ouvrir votre livre de coloriage personnalisé.",
+      codeLabel: "Code cadeau",
+      codePlaceholder: "PICTO-XXXX-XXXX",
+      submitCta: "Ouvrir le cadeau",
+      codeHint:
+        "Les codes ressemblent à PICTO-7K9M-4X2P (majuscules ou minuscules).",
+      codeRequired: "Veuillez saisir votre code cadeau.",
+    },
+    card: {
+      kicker: "Un cadeau rien que pour vous",
+      upToPages: "Jusqu’à {{count}} pages à colorier",
+      heading: "Vous avez reçu un livre de coloriage sur mesure !",
+      headingForRecipient: "Un livre de coloriage sur mesure pour {{name}} !",
+      subtitleFromBuyer:
+        "{{buyer}} vous offre un livre de coloriage personnalisé pouvant contenir jusqu’à {{count}} pages.",
+      subtitle:
+        "Quelqu’un de spécial vous offre un livre de coloriage personnalisé pouvant contenir jusqu’à {{count}} pages.",
+      perkPages:
+        "Choisissez jusqu’à {{count}} de vos photos de famille préférées",
+      perkFree: "Débloquez votre livre de coloriage gratuitement (0,00 €)",
+      perkPrint: "Imprimez chez vous au format A4 ou US Letter",
+    },
+    claimedSuccess: {
+      badge: "Cadeau activé !",
+      heading: "Votre cadeau est dans votre compte",
+      bodyWithBuyer:
+        "Votre cadeau de {{count}} pages de {{buyer}} est prêt quand vous voulez.",
+      body: "Votre cadeau de {{count}} pages est prêt quand vous voulez.",
+    },
+    alreadyOwned: {
+      badge: "Déjà dans votre compte",
+      heading: "Ce cadeau vous attend dans votre compte",
+      bodyWithBuyer:
+        "Vous avez déjà activé le cadeau de {{count}} pages de {{buyer}} — commencez votre livre quand vous êtes prêt.",
+      body: "Vous avez déjà activé ce cadeau de {{count}} pages — commencez votre livre quand vous êtes prêt.",
+    },
+    notFound: {
+      title: "Nous n’avons pas trouvé ce cadeau",
+      body: "Vérifiez le lien ou le code cadeau et réessayez. Si vous avez reçu une carte imprimée, assurez-vous que chaque caractère correspond.",
+      tryAnotherCode: "Saisir un code cadeau",
+    },
+    status: {
+      claimed: {
+        title: "Ce cadeau a déjà été activé",
+        body: "Quelqu’un a déjà ajouté ce bon cadeau à son compte Pictobook.",
+        signInIfYours: "Se connecter si c’est le vôtre",
+      },
+      redeemed: {
+        title: "Ce cadeau a déjà été utilisé",
+        body: "Ce bon cadeau a déjà servi à débloquer un livre de coloriage.",
+      },
+      refunded: {
+        title: "Ce cadeau n’est plus disponible",
+        body: "Ce bon cadeau a été remboursé et ne peut plus être activé ni utilisé.",
+      },
+      disputed: {
+        title: "Ce cadeau est actuellement indisponible",
+        body: "Ce bon cadeau est suspendu et ne peut plus être activé ni utilisé.",
+      },
+      expired: {
+        title: "Ce lien cadeau a expiré",
+        body: "Ce bon cadeau n’a pas été activé et ne peut plus être réclamé.",
+      },
+      default: {
+        title: "Ce cadeau n’est plus disponible",
+        body: "Ce bon cadeau ne peut pas être activé pour le moment.",
+      },
+    },
+    errors: {
+      alreadyClaimed: "Ce cadeau a déjà été activé par un autre compte.",
+      alreadyRedeemed: "Ce cadeau a déjà été utilisé.",
+      notClaimable: "Ce cadeau n’est plus disponible.",
+      claimFailed:
+        "Impossible d’activer votre cadeau pour le moment. Veuillez réessayer.",
+    },
   },
 };
