@@ -53,19 +53,75 @@ if (typeof document !== "undefined") {
 
 const DEFAULT_STUDIO_URL = "https://studio.pictobook.app";
 
-export function getStudioUrl(locale: Locale): string {
+export const UTM_PARAM_KEYS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+] as const;
+
+const MAX_UTM_VALUE_LENGTH = 128;
+
+export function appendUtmParams(url: string, search?: string): string {
+  const rawSearch =
+    search !== undefined
+      ? search
+      : typeof window !== "undefined"
+        ? window.location.search
+        : "";
+  if (!rawSearch) return url;
+
+  const incoming = new URLSearchParams(rawSearch);
+  const utmEntries: Array<[string, string]> = [];
+  for (const key of UTM_PARAM_KEYS) {
+    const value = incoming.get(key)?.trim();
+    if (value) {
+      utmEntries.push([key, value.slice(0, MAX_UTM_VALUE_LENGTH)]);
+    }
+  }
+  if (utmEntries.length === 0) return url;
+
+  try {
+    const parsed = new URL(url);
+    for (const [key, value] of utmEntries) {
+      if (!parsed.searchParams.has(key)) {
+        parsed.searchParams.set(key, value);
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+export function getStudioUrl(
+  locale: Locale,
+  options: { includeUtms?: boolean; search?: string } = {}
+): string {
   const baseUrl =
     import.meta.env.VITE_APP_URL?.trim().replace(/\/$/, "") ||
     DEFAULT_STUDIO_URL;
-  return locale === "fr" ? appendLocaleParam(baseUrl, "fr") : baseUrl;
+  const localized =
+    locale === "fr" ? appendLocaleParam(baseUrl, "fr") : baseUrl;
+  return options.includeUtms === false
+    ? localized
+    : appendUtmParams(localized, options.search);
 }
 
-export function getGiftUrl(locale: Locale): string {
+export function getGiftUrl(
+  locale: Locale,
+  options: { includeUtms?: boolean; search?: string } = {}
+): string {
   const baseUrl =
     import.meta.env.VITE_APP_URL?.trim().replace(/\/$/, "") ||
     DEFAULT_STUDIO_URL;
   const giftUrl = `${baseUrl}/gift`;
-  return locale === "fr" ? appendLocaleParam(giftUrl, "fr") : giftUrl;
+  const localized =
+    locale === "fr" ? appendLocaleParam(giftUrl, "fr") : giftUrl;
+  return options.includeUtms === false
+    ? localized
+    : appendUtmParams(localized, options.search);
 }
 
 export default i18n;

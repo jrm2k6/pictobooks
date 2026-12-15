@@ -127,6 +127,7 @@ export default function Home() {
   const extraPrice = formatPrice(75, currency, locale);
   const maxPrice = formatPrice(2374, currency, locale);
   const studioUrl = getStudioUrl(locale);
+  const canonicalStudioUrl = getStudioUrl(locale, { includeUtms: false });
   const giftUrl = getGiftUrl(locale);
   const homePath = localizePath("/", locale);
   const canonicalHomeUrl =
@@ -164,7 +165,7 @@ export default function Home() {
         lowPrice: "4.99",
         highPrice: "23.74",
         availability: "https://schema.org/InStock",
-        url: studioUrl,
+        url: canonicalStudioUrl,
       },
     },
   ];
