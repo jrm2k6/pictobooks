@@ -23,14 +23,17 @@ export default function CookieConsentBanner() {
   const locale = getLocaleFromPath(location);
   const { t } = useTranslation("common");
 
-  const [status, setStatus] = useState<ConsentStatus>(() => getConsentStatus());
-  const [visible, setVisible] = useState<boolean>(() =>
-    shouldShowConsentBanner()
-  );
+  const [status, setStatus] = useState<ConsentStatus>("unset");
+  const [visible, setVisible] = useState<boolean>(false);
   const [reopened, setReopened] = useState<boolean>(false);
 
   const dialogRef = useRef<HTMLElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setStatus(getConsentStatus());
+    setVisible(shouldShowConsentBanner());
+  }, []);
 
   const closeBanner = useCallback(() => {
     setVisible(false);

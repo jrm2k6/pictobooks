@@ -3,7 +3,7 @@ import { getLocaleFromPath } from "@pictobook/shared/i18n";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch, useLocation } from "wouter";
+import { Route, Router as WouterRouter, Switch, useLocation } from "wouter";
 import CookieConsentBanner from "./components/CookieConsentBanner";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -74,8 +74,12 @@ function Router() {
 //   to keep consistent foreground/background color across components
 // - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
 
-function App() {
-  return (
+type AppProps = {
+  ssrPath?: string;
+};
+
+function App({ ssrPath }: AppProps) {
+  const content = (
     <ErrorBoundary>
       <ThemeProvider
         defaultTheme="light"
@@ -89,6 +93,12 @@ function App() {
       </ThemeProvider>
     </ErrorBoundary>
   );
+
+  if (ssrPath !== undefined) {
+    return <WouterRouter ssrPath={ssrPath}>{content}</WouterRouter>;
+  }
+
+  return content;
 }
 
 export default App;
