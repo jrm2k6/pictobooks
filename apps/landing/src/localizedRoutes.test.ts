@@ -103,5 +103,25 @@ describe("localizedRoutes", () => {
     expect(updated).toContain(
       'export const LOCALIZED_EN_TO_FR_SLUGS = {"/photo-to-coloring-page":"/fr/transformer-photo-en-coloriage"};'
     );
+
+    const liveSlugMap = getCustomEnToFrSlugMap(LOCALIZED_ROUTE_PAIRS);
+    expect(liveSlugMap).toEqual({
+      "/photo-to-coloring-page": "/fr/transformer-photo-en-coloriage",
+      "/personalized-coloring-book": "/fr/livre-de-coloriage-personnalise",
+      "/coloring-book-for-toddlers": "/fr/coloriage-personnalise-maternelle",
+      "/coloring-book-for-kids": "/fr/coloriage-personnalise-enfant",
+      "/personalized-gift-for-grandparents":
+        "/fr/cadeau-personnalise-grands-parents",
+      "/screen-free-travel-activity-kids":
+        "/fr/activite-sans-ecran-voyage-enfant",
+    });
+
+    const liveUpdated = injectLocalizedSlugsIntoWorker(
+      workerSource,
+      LOCALIZED_ROUTE_PAIRS
+    );
+    expect(liveUpdated).toContain(
+      `export const LOCALIZED_EN_TO_FR_SLUGS = ${JSON.stringify(liveSlugMap)};`
+    );
   });
 });

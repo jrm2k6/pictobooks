@@ -11,6 +11,7 @@ import i18n from "./i18n";
 import { capturePageview } from "./lib/analytics";
 import { trackMetaPageView } from "./lib/metaPixel";
 import Home from "./pages/Home";
+import SeoLandingPage from "./pages/SeoLandingPage";
 import AcceptableUse from "./pages/legal/AcceptableUse";
 import Cookies from "./pages/legal/Cookies";
 import Dmca from "./pages/legal/Dmca";
@@ -38,6 +39,24 @@ function Router() {
     <Switch>
       {/* English routes */}
       <Route path={"/"} component={Home} />
+      <Route path={"/photo-to-coloring-page"}>
+        {() => <SeoLandingPage slug="photo-to-coloring-page" />}
+      </Route>
+      <Route path={"/personalized-coloring-book"}>
+        {() => <SeoLandingPage slug="personalized-coloring-book" />}
+      </Route>
+      <Route path={"/coloring-book-for-toddlers"}>
+        {() => <SeoLandingPage slug="coloring-book-for-toddlers" />}
+      </Route>
+      <Route path={"/coloring-book-for-kids"}>
+        {() => <SeoLandingPage slug="coloring-book-for-kids" />}
+      </Route>
+      <Route path={"/personalized-gift-for-grandparents"}>
+        {() => <SeoLandingPage slug="personalized-gift-for-grandparents" />}
+      </Route>
+      <Route path={"/screen-free-travel-activity-kids"}>
+        {() => <SeoLandingPage slug="screen-free-travel-activity-kids" />}
+      </Route>
       <Route path={"/legal/privacy-policy"} component={PrivacyPolicy} />
       <Route path={"/privacy"} component={PrivacyPolicy} />
       <Route path={"/legal/terms-of-service"} component={TermsOfService} />
@@ -52,6 +71,24 @@ function Router() {
       {/* French routes */}
       <Route path={"/fr"} component={Home} />
       <Route path={"/fr/"} component={Home} />
+      <Route path={"/fr/transformer-photo-en-coloriage"}>
+        {() => <SeoLandingPage slug="photo-to-coloring-page" />}
+      </Route>
+      <Route path={"/fr/livre-de-coloriage-personnalise"}>
+        {() => <SeoLandingPage slug="personalized-coloring-book" />}
+      </Route>
+      <Route path={"/fr/coloriage-personnalise-maternelle"}>
+        {() => <SeoLandingPage slug="coloring-book-for-toddlers" />}
+      </Route>
+      <Route path={"/fr/coloriage-personnalise-enfant"}>
+        {() => <SeoLandingPage slug="coloring-book-for-kids" />}
+      </Route>
+      <Route path={"/fr/cadeau-personnalise-grands-parents"}>
+        {() => <SeoLandingPage slug="personalized-gift-for-grandparents" />}
+      </Route>
+      <Route path={"/fr/activite-sans-ecran-voyage-enfant"}>
+        {() => <SeoLandingPage slug="screen-free-travel-activity-kids" />}
+      </Route>
       <Route path={"/fr/legal/privacy-policy"} component={PrivacyPolicy} />
       <Route path={"/fr/privacy"} component={PrivacyPolicy} />
       <Route path={"/fr/legal/terms-of-service"} component={TermsOfService} />

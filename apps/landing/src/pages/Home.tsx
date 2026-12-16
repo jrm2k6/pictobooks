@@ -18,6 +18,7 @@ import { Link, useLocation } from "wouter";
 import { openCookieSettings } from "@/components/CookieConsentBanner";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Seo from "@/components/Seo";
+import { getAllSeoPageLinks, getSeoPageUiLabels } from "@/content/seoPages";
 import { getGiftUrl, getStudioUrl } from "@/i18n";
 import { captureEvent } from "@/lib/analytics";
 
@@ -200,6 +201,9 @@ export default function Home() {
     note: tier.note,
     price: formatPrice(TIER_CENTS[index] ?? 499, currency, locale),
   }));
+
+  const seoGuideLinks = getAllSeoPageLinks(locale);
+  const seoUi = getSeoPageUiLabels(locale);
 
   return (
     <div
@@ -1052,89 +1056,114 @@ export default function Home() {
         className="py-10 border-t border-[oklch(0.9_0.01_80)]"
         style={{ background: "oklch(0.99 0.005 80)" }}
       >
-        <div className="container flex flex-col md:flex-row items-center justify-between gap-4">
-          <Link href={homePath} className="flex items-center gap-2 shrink-0">
-            <img
-              src={LOGO_IMAGE}
-              alt={tCommon("logoAlt")}
-              className="w-7 h-7"
-              width={128}
-              height={128}
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              className="font-bold text-base"
-              style={{
-                fontFamily: "Fraunces, serif",
-                color: "oklch(0.22 0.04 255)",
-              }}
-            >
-              {tCommon("brand")}
-            </span>
-          </Link>
-
+        <div className="container space-y-6">
           <div
-            className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-[oklch(0.45_0.02_255)]"
+            className="flex flex-wrap items-center justify-center md:justify-between gap-x-5 gap-y-2 pb-6 border-b border-[oklch(0.9_0.01_80)] text-xs text-[oklch(0.45_0.02_255)]"
             style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
           >
-            <span>{tCommon("footer.copyright")}</span>
-            <span aria-hidden="true">·</span>
-            <a
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="font-medium hover:text-[oklch(0.65_0.18_30)] transition-colors"
+            <span
+              className="font-bold uppercase tracking-wider text-[oklch(0.22_0.04_255)]"
+              style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
             >
-              {SUPPORT_EMAIL}
-            </a>
+              {seoUi.footerGuidesHeading}
+            </span>
+            <div className="flex flex-wrap items-center justify-center md:justify-end gap-x-5 gap-y-1.5">
+              {seoGuideLinks.map(guide => (
+                <Link
+                  key={guide.slug}
+                  href={guide.path}
+                  className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+                >
+                  {guide.label}
+                </Link>
+              ))}
+            </div>
           </div>
 
-          <div
-            className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[oklch(0.45_0.02_255)]"
-            style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
-          >
-            <Link
-              href={localizePath("/legal/privacy-policy", locale)}
-              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
-            >
-              {tCommon("footer.privacy")}
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+            <Link href={homePath} className="flex items-center gap-2 shrink-0">
+              <img
+                src={LOGO_IMAGE}
+                alt={tCommon("logoAlt")}
+                className="w-7 h-7"
+                width={128}
+                height={128}
+                loading="lazy"
+                decoding="async"
+              />
+              <span
+                className="font-bold text-base"
+                style={{
+                  fontFamily: "Fraunces, serif",
+                  color: "oklch(0.22 0.04 255)",
+                }}
+              >
+                {tCommon("brand")}
+              </span>
             </Link>
-            <Link
-              href={localizePath("/legal/terms-of-service", locale)}
-              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+
+            <div
+              className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-[oklch(0.45_0.02_255)]"
+              style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
             >
-              {tCommon("footer.terms")}
-            </Link>
-            <Link
-              href={localizePath("/legal/refunds", locale)}
-              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              <span>{tCommon("footer.copyright")}</span>
+              <span aria-hidden="true">·</span>
+              <a
+                href={`mailto:${SUPPORT_EMAIL}`}
+                className="font-medium hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {SUPPORT_EMAIL}
+              </a>
+            </div>
+
+            <div
+              className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[oklch(0.45_0.02_255)]"
+              style={{ fontFamily: "Plus Jakarta Sans, sans-serif" }}
             >
-              {tCommon("footer.refunds")}
-            </Link>
-            <Link
-              href={localizePath("/legal/cookies", locale)}
-              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
-            >
-              {tCommon("footer.cookies")}
-            </Link>
-            <button
-              type="button"
-              onClick={openCookieSettings}
-              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
-            >
-              {tCommon("footer.cookieSettings")}
-            </button>
-            <Link
-              href={localizePath("/legal/dmca", locale)}
-              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
-            >
-              {tCommon("footer.dmca")}
-            </Link>
-            <Link
-              href={localizePath("/legal/acceptable-use", locale)}
-              className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
-            >
-              {tCommon("footer.acceptableUse")}
-            </Link>
+              <Link
+                href={localizePath("/legal/privacy-policy", locale)}
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("footer.privacy")}
+              </Link>
+              <Link
+                href={localizePath("/legal/terms-of-service", locale)}
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("footer.terms")}
+              </Link>
+              <Link
+                href={localizePath("/legal/refunds", locale)}
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("footer.refunds")}
+              </Link>
+              <Link
+                href={localizePath("/legal/cookies", locale)}
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("footer.cookies")}
+              </Link>
+              <button
+                type="button"
+                onClick={openCookieSettings}
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("footer.cookieSettings")}
+              </button>
+              <Link
+                href={localizePath("/legal/dmca", locale)}
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("footer.dmca")}
+              </Link>
+              <Link
+                href={localizePath("/legal/acceptable-use", locale)}
+                className="hover:text-[oklch(0.65_0.18_30)] transition-colors"
+              >
+                {tCommon("footer.acceptableUse")}
+              </Link>
+            </div>
           </div>
         </div>
       </footer>
