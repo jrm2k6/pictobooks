@@ -1,18 +1,23 @@
 import { env } from "cloudflare:workers";
 import { applyD1Migrations, reset, type D1Migration } from "cloudflare:test";
 import {
+  PDFArray,
   PDFDict,
   PDFDocument,
   PDFName,
   PDFNumber,
   PDFRawStream,
   StandardFonts,
+  decodePDFRawStream,
 } from "pdf-lib";
 import { beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/api/auth.js";
 import {
+  BACK_COVER_QR_URL,
+  computeBackCoverQrLayout,
   createPrintablePdf,
   fitInBox,
+  generateBackCoverQrMatrix,
   normalizePaperSize,
   PAPER_SIZE_DIMENSIONS,
   PrintablePdfError,
@@ -866,5 +871,160 @@ describe("paper size support (US Letter & A4)", () => {
       1650
     );
     expect(coverFit.y + 20).toBeGreaterThan(50);
+  });
+});
+
+function readPageContentStream(pdf: PDFDocument, pageIndex: number): string {
+  const page = pdf.getPage(pageIndex);
+  const contents = page.node.get(PDFName.of("Contents"));
+  const streams: PDFRawStream[] = [];
+  if (contents instanceof PDFRawStream) {
+    streams.push(contents);
+  } else if (contents) {
+    const lookedUp = pdf.context.lookup(contents);
+    if (lookedUp instanceof PDFRawStream) {
+      streams.push(lookedUp);
+    } else if (lookedUp instanceof PDFArray) {
+      for (let i = 0; i < lookedUp.size(); i += 1) {
+        const entry = lookedUp.lookup(i);
+        if (entry instanceof PDFRawStream) {
+          streams.push(entry);
+        }
+      }
+    }
+  }
+  const decoder = new TextDecoder("latin1");
+  return streams
+    .map(stream => decoder.decode(decodePDFRawStream(stream).decode()))
+    .join("\n");
+}
+
+function assertFinderPattern(
+  data: boolean[][],
+  topRow: number,
+  leftCol: number
+) {
+  for (let r = 0; r < 7; r += 1) {
+    for (let c = 0; c < 7; c += 1) {
+      const onOuterRing = r === 0 || r === 6 || c === 0 || c === 6;
+      const inCenter3x3 = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+      const expected = onOuterRing || inCenter3x3;
+      expect(data[topRow + r]![leftCol + c]).toBe(expected);
+    }
+  }
+}
+
+describe("back cover vector QR code", () => {
+  beforeEach(async () => {
+    await reset();
+    await applyD1Migrations(
+      env.PIPELINE_DB,
+      Reflect.get(env, "TEST_MIGRATIONS") as D1Migration[]
+    );
+  });
+
+  it("generates a deterministic square QR matrix with valid finder patterns for the UTM URL", () => {
+    expect(BACK_COVER_QR_URL).toBe(
+      "https://pictobook.app/?utm_source=printed_book&utm_medium=qr"
+    );
+
+    const first = generateBackCoverQrMatrix(BACK_COVER_QR_URL);
+    const second = generateBackCoverQrMatrix(BACK_COVER_QR_URL);
+
+    expect(first).toEqual(second);
+    expect(first.size).toBeGreaterThanOrEqual(21);
+    expect(first.data).toHaveLength(first.size);
+    for (const row of first.data) {
+      expect(row).toHaveLength(first.size);
+    }
+
+    // Standard QR 7x7 finder patterns in top-left, top-right, and bottom-left corners
+    assertFinderPattern(first.data, 0, 0);
+    assertFinderPattern(first.data, 0, first.size - 7);
+    assertFinderPattern(first.data, first.size - 7, 0);
+  });
+
+  it("positions the QR code within safe margins without colliding with the colophon or checklist on Letter and A4", () => {
+    const matrix = generateBackCoverQrMatrix(BACK_COVER_QR_URL);
+    const innerBorderInset = 36 + 8;
+
+    for (const paperSize of ["letter", "a4"] as const) {
+      const [pageWidth] = PAPER_SIZE_DIMENSIONS[paperSize];
+      const layout = computeBackCoverQrLayout(pageWidth, matrix.size);
+
+      expect(layout.size).toBeGreaterThanOrEqual(48);
+      expect(layout.size).toBeLessThanOrEqual(56);
+      expect(layout.quietZoneModules).toBeGreaterThanOrEqual(2);
+      expect(layout.moduleSize).toBeGreaterThan(1);
+
+      // Centered horizontally and safely inside the decorative inner border
+      expect(layout.x + layout.size / 2).toBeCloseTo(pageWidth / 2, 4);
+      expect(layout.x).toBeGreaterThan(innerBorderInset);
+      expect(layout.x + layout.size).toBeLessThan(pageWidth - innerBorderInset);
+
+      // Cleanly above the colophon text and cleanly below the Row 3 checkboxes
+      expect(layout.y).toBeGreaterThan(layout.colophonBaselineY + 10);
+      expect(layout.y + layout.size).toBeLessThan(layout.row3Y - 10);
+    }
+  });
+
+  it("draws the vector QR code on the back page (and not on interior pages) for both US Letter and A4", async () => {
+    const png = await make1BitGrayPng(64, 96, 5);
+    await seedPrintableBook({
+      bookId: "book-qr",
+      runId: "run-qr",
+      userId: "user-1",
+      pages: [png],
+      title: "QR Keepsake Book",
+      childName: "Noah",
+      dedicationNote: Array.from(
+        { length: 8 },
+        (_, i) => `Line ${i + 1}: A wonderful memory to color together.`
+      ).join("\n"),
+      dedicationFrom: "Aunt Claire",
+    });
+
+    const matrix = generateBackCoverQrMatrix(BACK_COVER_QR_URL);
+    let expectedDarkRuns = 0;
+    for (const row of matrix.data) {
+      let inRun = false;
+      for (const cell of row) {
+        if (cell && !inRun) {
+          expectedDarkRuns += 1;
+          inRun = true;
+        } else if (!cell) {
+          inRun = false;
+        }
+      }
+    }
+
+    for (const paperSize of ["letter", "a4"] as const) {
+      const pdfBytes = await createPrintablePdf(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        "user-1",
+        "book-qr",
+        "run-qr",
+        "2026-12-16T12:00:00.000Z",
+        false,
+        paperSize
+      );
+
+      const pdf = await PDFDocument.load(pdfBytes);
+      expect(pdf.getPageCount()).toBe(3);
+
+      // Vector QR adds zero raster Image XObjects (still cover + 1 interior page)
+      expect(collectImageXObjects(pdf)).toHaveLength(2);
+
+      // Interior page (index 1) stays completely clean (no QR dark-ink fills)
+      const interiorStream = readPageContentStream(pdf, 1);
+      expect(interiorStream).not.toContain("0.16 0.16 0.16 rg");
+
+      // Back page (index 2) contains the white quiet-zone box and every merged dark run
+      const backStream = readPageContentStream(pdf, 2);
+      expect(backStream).toContain("1 1 1 rg");
+      const darkRunMatches = backStream.match(/0\.16 0\.16 0\.16 rg/g) ?? [];
+      expect(darkRunMatches).toHaveLength(expectedDarkRuns);
+    }
   });
 });
