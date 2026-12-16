@@ -1,8 +1,5 @@
-import {
-  getLocaleFromPath,
-  localizePath,
-  type Locale,
-} from "@pictobook/shared/i18n";
+import { getLocaleFromPath, type Locale } from "@pictobook/shared/i18n";
+import { resolveLocalizedRoute } from "@/localizedRoutes";
 
 export const DEFAULT_SITE_NAME = "Pictobook";
 export const DEFAULT_SITE_URL = "https://pictobook.app";
@@ -80,10 +77,10 @@ export function buildSeoHeadData(
 ): SeoHeadData {
   const activeLocale: Locale = locale ?? getLocaleFromPath(path);
   const siteUrl = resolveSiteUrl(siteUrlOverride);
-  const localizedPath = localizePath(path, activeLocale);
+  const localizedPath = resolveLocalizedRoute(path, activeLocale);
   const canonicalUrl = toAbsoluteUrl(siteUrl, localizedPath);
-  const enUrl = toAbsoluteUrl(siteUrl, localizePath(path, "en"));
-  const frUrl = toAbsoluteUrl(siteUrl, localizePath(path, "fr"));
+  const enUrl = toAbsoluteUrl(siteUrl, resolveLocalizedRoute(path, "en"));
+  const frUrl = toAbsoluteUrl(siteUrl, resolveLocalizedRoute(path, "fr"));
   const imageUrl = toAbsoluteUrl(siteUrl, image);
   const fullTitle = title.includes(DEFAULT_SITE_NAME)
     ? title

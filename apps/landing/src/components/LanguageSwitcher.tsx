@@ -1,12 +1,12 @@
 import {
   SUPPORTED_LOCALES,
   getLocaleFromPath,
-  localizePath,
   persistLocale,
   type Locale,
 } from "@pictobook/shared/i18n";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "wouter";
+import { resolveLocalizedRoute } from "@/localizedRoutes";
 
 interface LanguageSwitcherProps {
   className?: string;
@@ -22,7 +22,7 @@ export default function LanguageSwitcher({
   const handleSelect = (nextLocale: Locale) => {
     persistLocale(nextLocale);
     if (nextLocale !== currentLocale) {
-      setLocation(localizePath(location, nextLocale));
+      setLocation(resolveLocalizedRoute(location, nextLocale));
     }
   };
 

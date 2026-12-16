@@ -11,12 +11,15 @@ declare module "*_worker.js" {
     };
   }
 
+  export const LOCALIZED_EN_TO_FR_SLUGS: Record<string, string>;
+
   export function getCanonicalHostRedirectUrl(
     request: CloudflareRequest
   ): string | null;
 
   export function getFranceRedirectUrl(
-    request: CloudflareRequest
+    request: CloudflareRequest,
+    slugMap?: Record<string, string>
   ): string | null;
 
   const worker: {
