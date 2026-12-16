@@ -4,6 +4,10 @@ const PRODUCTION_ORIGIN = "https://pictobook.app";
 const BOT_USER_AGENT_PATTERN =
   /\b(googlebot|bingbot|slurp|duckduckbot|baiduspider|yandexbot|sogou|exabot|facebot|facebookexternalhit|twitterbot|linkedinbot|whatsapp|slackbot|discordbot|telegrambot|applebot|pinterest|petalbot|semrushbot|ahrefsbot|mj12bot|dotbot|rogerbot|gptbot|claudebot|oai-searchbot|perplexitybot|ccbot|ia_archiver)\b/i;
 
+/* localized-slugs:start */
+export const LOCALIZED_EN_TO_FR_SLUGS = {};
+/* localized-slugs:end */
+
 function normalizeLocale(input) {
   if (!input || typeof input !== "string") {
     return null;
@@ -59,12 +63,22 @@ function isCrawler(userAgent) {
   return BOT_USER_AGENT_PATTERN.test(userAgent);
 }
 
+function normalizePathnameForSlugLookup(pathname) {
+  if (pathname === "/") {
+    return "/";
+  }
+  return pathname.replace(/\/+$/, "") || "/";
+}
+
 /**
  * Returns the target French URL to redirect to when a visitor from France
  * requests an English HTML route without an explicit English preference.
  * Returns `null` when the request should pass through untouched.
  */
-export function getFranceRedirectUrl(request) {
+export function getFranceRedirectUrl(
+  request,
+  slugMap = LOCALIZED_EN_TO_FR_SLUGS
+) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return null;
   }
@@ -94,7 +108,10 @@ export function getFranceRedirectUrl(request) {
   }
 
   const targetUrl = new URL(url.toString());
-  targetUrl.pathname = url.pathname === "/" ? "/fr" : `/fr${url.pathname}`;
+  const lookupPath = normalizePathnameForSlugLookup(url.pathname);
+  const mappedFrPath = slugMap?.[lookupPath];
+  targetUrl.pathname =
+    mappedFrPath || (url.pathname === "/" ? "/fr" : `/fr${url.pathname}`);
   return targetUrl.toString();
 }
 

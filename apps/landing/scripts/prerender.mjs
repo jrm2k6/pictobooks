@@ -7,6 +7,8 @@ const appRoot = path.resolve(scriptDir, "..");
 const distDir = path.join(appRoot, "dist");
 const ssrDir = path.join(appRoot, "dist-ssr");
 const templatePath = path.join(distDir, "index.html");
+const sitemapPath = path.join(distDir, "sitemap.xml");
+const workerPath = path.join(distDir, "_worker.js");
 const ssrEntryPath = path.join(ssrDir, "entry-server.js");
 
 function routeToOutputFile(route) {
@@ -21,8 +23,14 @@ async function main() {
   try {
     const templateHtml = await fs.readFile(templatePath, "utf8");
     const serverModule = await import(pathToFileURL(ssrEntryPath).href);
-    const { PRERENDER_ROUTES, applySeoToHtmlTemplate, renderRoute } =
-      serverModule;
+    const {
+      LOCALIZED_ROUTE_PAIRS,
+      PRERENDER_ROUTES,
+      applySeoToHtmlTemplate,
+      buildSitemapXml,
+      injectLocalizedSlugsIntoWorker,
+      renderRoute,
+    } = serverModule;
 
     const siteUrl =
       process.env.VITE_SITE_URL?.trim().replace(/\/$/, "") ||
@@ -36,8 +44,18 @@ async function main() {
       await fs.writeFile(outputFile, html, "utf8");
     }
 
+    const sitemapXml = buildSitemapXml(LOCALIZED_ROUTE_PAIRS, siteUrl);
+    await fs.writeFile(sitemapPath, sitemapXml, "utf8");
+
+    const workerSource = await fs.readFile(workerPath, "utf8");
+    const updatedWorkerSource = injectLocalizedSlugsIntoWorker(
+      workerSource,
+      LOCALIZED_ROUTE_PAIRS
+    );
+    await fs.writeFile(workerPath, updatedWorkerSource, "utf8");
+
     console.log(
-      `Prerendered ${PRERENDER_ROUTES.length} routes into ${path.relative(appRoot, distDir)}/`
+      `Prerendered ${PRERENDER_ROUTES.length} routes, generated sitemap.xml, and synced _worker.js into ${path.relative(appRoot, distDir)}/`
     );
   } finally {
     await fs.rm(ssrDir, { recursive: true, force: true });

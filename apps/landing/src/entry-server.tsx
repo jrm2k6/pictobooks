@@ -8,9 +8,20 @@ import {
   DEFAULT_SITE_URL,
   type SeoHeadData,
 } from "./lib/seoHead";
+import {
+  buildSitemapXml,
+  injectLocalizedSlugsIntoWorker,
+  LOCALIZED_ROUTE_PAIRS,
+} from "./localizedRoutes";
 import { PRERENDER_ROUTES } from "./prerenderRoutes";
 
-export { applySeoToHtmlTemplate, PRERENDER_ROUTES };
+export {
+  applySeoToHtmlTemplate,
+  buildSitemapXml,
+  injectLocalizedSlugsIntoWorker,
+  LOCALIZED_ROUTE_PAIRS,
+  PRERENDER_ROUTES,
+};
 
 export type RenderedRoute = {
   appHtml: string;

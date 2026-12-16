@@ -51,6 +51,20 @@ describe("landing Cloudflare Pages France geo-redirect worker", () => {
     );
   });
 
+  it("redirects mapped English slugs to their localized French slug while preserving query params", () => {
+    const req = makeRequest(
+      "https://pictobook.app/photo-to-coloring-page/?utm_source=pinterest",
+      { country: "FR" }
+    );
+    expect(
+      getFranceRedirectUrl(req, {
+        "/photo-to-coloring-page": "/fr/transformer-photo-en-coloriage",
+      })
+    ).toBe(
+      "https://pictobook.app/fr/transformer-photo-en-coloriage?utm_source=pinterest"
+    );
+  });
+
   it("handles lowercase country code and HEAD requests", () => {
     const req = makeRequest("https://pictobook.app/", {
       method: "HEAD",
