@@ -18,6 +18,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
+import { encode as encodeQr } from "uqr";
 import {
   getCoverTemplate,
   resolveCoverColorMode,
@@ -44,6 +45,104 @@ const PRINT_MARGIN_PT = 36;
 const DEFAULT_BOOK_TITLE = "My Coloring Book";
 const COVER_COLOPHON_TEXT = "PICTOBOOK.APP";
 const NOTES_COLOPHON_PREFIX = "MADE WITH PICTOBOOK.APP";
+export const BACK_COVER_QR_URL =
+  "https://pictobook.app/?utm_source=printed_book&utm_medium=qr";
+const BACK_COVER_QR_SIZE_PT = 56;
+const BACK_COVER_QR_QUIET_ZONE_MODULES = 3;
+const BACK_COVER_COLOPHON_BASELINE_Y = PRINT_MARGIN_PT + 18;
+const BACK_COVER_QR_BOTTOM_Y = 72;
+const BACK_COVER_CAPSULE_ROW3_Y = 162;
+const BACK_COVER_CAPSULE_ROW2_Y = 196;
+const BACK_COVER_CAPSULE_ROW1_Y = 228;
+const BACK_COVER_CAPSULE_SEPARATOR_Y = 260;
+
+export type QrMatrix = {
+  version: number;
+  size: number;
+  data: boolean[][];
+};
+
+export type BackCoverQrLayout = {
+  x: number;
+  y: number;
+  size: number;
+  quietZoneModules: number;
+  moduleSize: number;
+  colophonBaselineY: number;
+  row3Y: number;
+};
+
+export function generateBackCoverQrMatrix(
+  url: string = BACK_COVER_QR_URL
+): QrMatrix {
+  const encoded = encodeQr(url, { ecc: "M", border: 0 });
+  return {
+    version: encoded.version,
+    size: encoded.size,
+    data: encoded.data,
+  };
+}
+
+export function computeBackCoverQrLayout(
+  pageWidth: number,
+  matrixSize: number
+): BackCoverQrLayout {
+  const totalModules = matrixSize + BACK_COVER_QR_QUIET_ZONE_MODULES * 2;
+  const moduleSize = BACK_COVER_QR_SIZE_PT / totalModules;
+  return {
+    x: (pageWidth - BACK_COVER_QR_SIZE_PT) / 2,
+    y: BACK_COVER_QR_BOTTOM_Y,
+    size: BACK_COVER_QR_SIZE_PT,
+    quietZoneModules: BACK_COVER_QR_QUIET_ZONE_MODULES,
+    moduleSize,
+    colophonBaselineY: BACK_COVER_COLOPHON_BASELINE_Y,
+    row3Y: BACK_COVER_CAPSULE_ROW3_Y,
+  };
+}
+
+function drawVectorQrCode(
+  page: PDFPage,
+  matrix: QrMatrix,
+  layout: BackCoverQrLayout
+) {
+  // Clean white quiet zone behind the QR matrix
+  page.drawRectangle({
+    x: layout.x,
+    y: layout.y,
+    width: layout.size,
+    height: layout.size,
+    color: rgb(1, 1, 1),
+  });
+
+  const darkInk = rgb(0.16, 0.16, 0.16);
+  const { data, size } = matrix;
+  const { moduleSize, quietZoneModules } = layout;
+
+  // Merge contiguous dark modules per row into horizontal runs for crisp
+  // vector rendering without anti-aliasing hairline seams.
+  for (let row = 0; row < size; row += 1) {
+    const rowData = data[row]!;
+    const y = layout.y + (quietZoneModules + (size - 1 - row)) * moduleSize;
+    let col = 0;
+    while (col < size) {
+      if (!rowData[col]) {
+        col += 1;
+        continue;
+      }
+      const runStart = col;
+      while (col < size && rowData[col]) {
+        col += 1;
+      }
+      page.drawRectangle({
+        x: layout.x + (quietZoneModules + runStart) * moduleSize,
+        y,
+        width: (col - runStart) * moduleSize,
+        height: moduleSize,
+        color: darkInk,
+      });
+    }
+  }
+}
 
 export type PaperSize = "letter" | "a4";
 
@@ -977,7 +1076,7 @@ function drawBackPage(
       10
     );
     const blockHeight = noteLines.length * lineHeight + (fromText ? 34 : 0);
-    const centerBandY = 435 + middleOffset;
+    const centerBandY = 446 + middleOffset;
     let cursorY = centerBandY + blockHeight / 2 - noteSize;
 
     // Top rule
@@ -1064,14 +1163,14 @@ function drawBackPage(
 
   // Subtle separator above time capsule
   page.drawLine({
-    start: { x: capsuleLeft, y: 248 },
-    end: { x: capsuleRight, y: 248 },
+    start: { x: capsuleLeft, y: BACK_COVER_CAPSULE_SEPARATOR_Y },
+    end: { x: capsuleRight, y: BACK_COVER_CAPSULE_SEPARATOR_Y },
     thickness: 0.6,
     color: rgb(0.75, 0.75, 0.75),
   });
 
   // Row 1: Colored by ____________________________
-  const row1Y = 214;
+  const row1Y = BACK_COVER_CAPSULE_ROW1_Y;
   const labelSize = 11.5;
   const coloredLabel = "Colored by ";
   const coloredWidth = fonts.uiRegular.widthOfTextAtSize(
@@ -1093,7 +1192,7 @@ function drawBackPage(
   });
 
   // Row 2: Age _________    Date _______________________
-  const row2Y = 180;
+  const row2Y = BACK_COVER_CAPSULE_ROW2_Y;
   const ageLabel = "Age ";
   const ageLabelW = fonts.uiRegular.widthOfTextAtSize(ageLabel, labelSize);
   const ageEndX = capsuleLeft + capsuleWidth * 0.32;
@@ -1129,7 +1228,7 @@ function drawBackPage(
   });
 
   // Row 3: [ ] Crayons   [ ] Markers   [ ] Colored pencils
-  const row3Y = 142;
+  const row3Y = BACK_COVER_CAPSULE_ROW3_Y;
   const checkSize = 10.5;
   const boxSize = 9.5;
   const items = ["Crayons", "Markers", "Colored pencils"];
@@ -1160,11 +1259,15 @@ function drawBackPage(
     checkX += itemWidths[i]! + gapBetweenItems;
   }
 
-  // 4. Refined Colophon
+  // 4. Scannable Vector QR Code + Refined Colophon
+  const qrMatrix = generateBackCoverQrMatrix(BACK_COVER_QR_URL);
+  const qrLayout = computeBackCoverQrLayout(pageWidth, qrMatrix.size);
+  drawVectorQrCode(page, qrMatrix, qrLayout);
+
   drawTrackedCenteredText(
     page,
     `${NOTES_COLOPHON_PREFIX} \u00B7 ${colophonYear}`,
-    PRINT_MARGIN_PT + 22,
+    qrLayout.colophonBaselineY,
     fonts.uiSemiBold,
     8.5,
     1.5,
