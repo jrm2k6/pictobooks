@@ -13,6 +13,30 @@ export type LocalizedRoutePair = {
  */
 export const LOCALIZED_ROUTE_PAIRS: readonly LocalizedRoutePair[] = [
   { en: "/", fr: "/fr" },
+  {
+    en: "/photo-to-coloring-page",
+    fr: "/fr/transformer-photo-en-coloriage",
+  },
+  {
+    en: "/personalized-coloring-book",
+    fr: "/fr/livre-de-coloriage-personnalise",
+  },
+  {
+    en: "/coloring-book-for-toddlers",
+    fr: "/fr/coloriage-personnalise-maternelle",
+  },
+  {
+    en: "/coloring-book-for-kids",
+    fr: "/fr/coloriage-personnalise-enfant",
+  },
+  {
+    en: "/personalized-gift-for-grandparents",
+    fr: "/fr/cadeau-personnalise-grands-parents",
+  },
+  {
+    en: "/screen-free-travel-activity-kids",
+    fr: "/fr/activite-sans-ecran-voyage-enfant",
+  },
   { en: "/legal/privacy-policy", fr: "/fr/legal/privacy-policy" },
   { en: "/legal/terms-of-service", fr: "/fr/legal/terms-of-service" },
   { en: "/legal/cookies", fr: "/fr/legal/cookies" },

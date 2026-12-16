@@ -16,6 +16,78 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/" />
   </url>
   <url>
+    <loc>https://pictobook.app/photo-to-coloring-page</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/photo-to-coloring-page" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/transformer-photo-en-coloriage" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/photo-to-coloring-page" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/transformer-photo-en-coloriage</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/photo-to-coloring-page" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/transformer-photo-en-coloriage" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/photo-to-coloring-page" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/personalized-coloring-book</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/personalized-coloring-book" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/livre-de-coloriage-personnalise" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/personalized-coloring-book" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/livre-de-coloriage-personnalise</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/personalized-coloring-book" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/livre-de-coloriage-personnalise" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/personalized-coloring-book" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/coloring-book-for-toddlers</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/coloring-book-for-toddlers" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/coloriage-personnalise-maternelle" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/coloring-book-for-toddlers" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/coloriage-personnalise-maternelle</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/coloring-book-for-toddlers" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/coloriage-personnalise-maternelle" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/coloring-book-for-toddlers" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/coloring-book-for-kids</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/coloring-book-for-kids" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/coloriage-personnalise-enfant" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/coloring-book-for-kids" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/coloriage-personnalise-enfant</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/coloring-book-for-kids" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/coloriage-personnalise-enfant" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/coloring-book-for-kids" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/personalized-gift-for-grandparents</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/personalized-gift-for-grandparents" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/cadeau-personnalise-grands-parents" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/personalized-gift-for-grandparents" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/cadeau-personnalise-grands-parents</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/personalized-gift-for-grandparents" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/cadeau-personnalise-grands-parents" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/personalized-gift-for-grandparents" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/screen-free-travel-activity-kids</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/screen-free-travel-activity-kids" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/activite-sans-ecran-voyage-enfant" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/screen-free-travel-activity-kids" />
+  </url>
+  <url>
+    <loc>https://pictobook.app/fr/activite-sans-ecran-voyage-enfant</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/screen-free-travel-activity-kids" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/activite-sans-ecran-voyage-enfant" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://pictobook.app/screen-free-travel-activity-kids" />
+  </url>
+  <url>
     <loc>https://pictobook.app/legal/privacy-policy</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://pictobook.app/legal/privacy-policy" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://pictobook.app/fr/legal/privacy-policy" />
