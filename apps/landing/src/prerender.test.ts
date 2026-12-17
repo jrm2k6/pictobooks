@@ -44,6 +44,7 @@ describe("landing static HTML prerendering", () => {
     expect(html).toContain('<meta property="og:locale" content="fr_FR" />');
     expect(html).toContain('"inLanguage":"fr"');
     expect(html).toContain('"priceCurrency":"EUR"');
+    expect(html).toContain('"offerCount":26');
     expect(html).toContain("coloriage");
   });
 
