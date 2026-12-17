@@ -44,6 +44,7 @@ export type GeminiStyleEvaluation = {
     proportions: number;
     backgroundRestraint: number;
     coloringAreaSize: number;
+    sourceFidelity: number;
   };
   findings: string[];
   correctionPrompt: string;
@@ -290,6 +291,7 @@ export const judgeGeminiStyle = async (input: {
     "proportions",
     "backgroundRestraint",
     "coloringAreaSize",
+    "sourceFidelity",
   ] as const;
   if (
     !dimensions ||

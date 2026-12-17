@@ -61,6 +61,8 @@ describe("stylePacks", () => {
     expect(prompt).toContain("elementary-school");
     expect(prompt).toContain("NEVER fill dark hair");
     expect(prompt).toContain("never invent new people, pets, or characters");
+    expect(prompt).toContain("never zoom out from a close-up or rear view");
+    expect(prompt).not.toContain("vary the composition slightly");
 
     const preschoolPrompt = buildGenerationPromptForStylePack(
       PRESCHOOL_STYLE_PACK_VERSION,
@@ -70,9 +72,14 @@ describe("stylePacks", () => {
     expect(preschoolPrompt).toContain(
       "never invent new people, pets, or characters"
     );
+    expect(preschoolPrompt).toContain(
+      "never zoom out from a close-up or rear view"
+    );
+    expect(preschoolPrompt).not.toContain("vary the composition slightly");
 
     const guidance = buildGeminiImageGuidance(ELEMENTARY_STYLE_PACK_VERSION);
     expect(guidance).toContain("elementary storybook");
+    expect(guidance).toContain("never zoom out");
     expect(guidance).not.toContain("preschool");
   });
 
@@ -89,6 +96,8 @@ describe("stylePacks", () => {
     expect(elementaryJudge).toContain("elementary-school coloring-book page");
     expect(elementaryJudge).toContain("ZERO solid-black fills");
     expect(elementaryJudge).toContain("score facialVocabulary as 1.0");
+    expect(elementaryJudge).toContain("sourceFidelity");
+    expect(elementaryJudge).toContain("all seven numeric scores");
     expect(elementaryJudge).not.toContain("preschool");
 
     const preschoolJudge = buildStyleJudgePrompt(
@@ -99,6 +108,7 @@ describe("stylePacks", () => {
     expect(preschoolJudge).toContain("preschool coloring-book page");
     expect(preschoolJudge).toContain("Image 1 as the original source photo");
     expect(preschoolJudge).toContain("score facialVocabulary as 1.0");
+    expect(preschoolJudge).toContain("sourceFidelity");
   });
 
   it("applies relaxed dining/travel intake rules only to elementary", () => {

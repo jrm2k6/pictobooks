@@ -532,6 +532,7 @@ describe("Durable Book Run workflow", () => {
                               proportions: 0.9,
                               backgroundRestraint: 0.9,
                               coloringAreaSize: 0.9,
+                              sourceFidelity: 0.9,
                             },
                             findings: [],
                             correctionPrompt: "",
@@ -658,6 +659,318 @@ describe("Durable Book Run workflow", () => {
         usage_cost_micros: 2900,
       });
       expect(attempts.results[2]?.latency_ms).toBeGreaterThanOrEqual(0);
+    });
+
+    it("rejects high-style candidates that fail sourceFidelity and approves the faithful candidate instead", async () => {
+      const { runId, pageId } = await createGeminiBookRun("source-fidelity");
+      await env.PIPELINE_DB.prepare(
+        `UPDATE book_run_execution_configs
+         SET initial_candidate_count = 2
+         WHERE run_id = ?`
+      )
+        .bind(runId)
+        .run();
+      await env.PIPELINE_DB.prepare(
+        `UPDATE book_runs SET cost_ceiling_micros = 20000 WHERE run_id = ?`
+      )
+        .bind(runId)
+        .run();
+
+      const tinyPngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+      let flashCalls = 0;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL): Promise<Response> => {
+          const url = String(input);
+          if (url.includes("/models/gemini-3.8-flash:generateContent")) {
+            flashCalls += 1;
+            if (flashCalls === 1) {
+              return new Response(
+                JSON.stringify({
+                  candidates: [
+                    {
+                      content: {
+                        parts: [
+                          {
+                            text: JSON.stringify({
+                              status: "accepted",
+                              reasons: [],
+                              message: "Clear photo.",
+                            }),
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                }),
+                { headers: { "content-type": "application/json" } }
+              );
+            }
+            // Candidate 1: high pure-style scores (mean 0.786 >= 0.68) but low sourceFidelity (zoomed out / invented room)
+            // Candidate 2: slightly lower style scores but high sourceFidelity (0.88)
+            const dimensions =
+              flashCalls === 2
+                ? {
+                    lineWeight: 0.86,
+                    facialVocabulary: 0.86,
+                    detailDensity: 0.86,
+                    proportions: 0.86,
+                    backgroundRestraint: 0.86,
+                    coloringAreaSize: 0.86,
+                    sourceFidelity: 0.34,
+                  }
+                : {
+                    lineWeight: 0.72,
+                    facialVocabulary: 0.72,
+                    detailDensity: 0.72,
+                    proportions: 0.72,
+                    backgroundRestraint: 0.72,
+                    coloringAreaSize: 0.72,
+                    sourceFidelity: 0.88,
+                  };
+            return new Response(
+              JSON.stringify({
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          text: JSON.stringify({
+                            dimensions,
+                            findings:
+                              flashCalls === 2
+                                ? [
+                                    "Zoomed out and invented an off-frame living room and hidden face.",
+                                  ]
+                                : [],
+                            correctionPrompt:
+                              flashCalls === 2
+                                ? "Preserve the close-up framing of the source photo."
+                                : "",
+                          }),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              { headers: { "content-type": "application/json" } }
+            );
+          }
+          if (url.includes("/models/gemini-nano-banana-2.1:generateContent")) {
+            return new Response(
+              JSON.stringify({
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          inlineData: {
+                            mimeType: "image/png",
+                            data: tinyPngBase64,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              { headers: { "content-type": "application/json" } }
+            );
+          }
+          return new Response("unexpected url", { status: 500 });
+        }
+      );
+
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        new NormalizingFakeImageProcessor(),
+        () => "2026-12-17T12:00:00.000Z",
+        { apiKey: "test-gemini-key" }
+      );
+      const result = await pipeline.run(runId, new ImmediateSteps());
+      expect(result.status).toBe("completed");
+
+      const page = await env.PIPELINE_DB.prepare(
+        "SELECT state, approved_candidate_id FROM pages WHERE page_id = ?"
+      )
+        .bind(pageId)
+        .first<{ state: string; approved_candidate_id: string | null }>();
+      expect(page).toEqual({
+        state: "approved",
+        approved_candidate_id: `candidate-${pageId}-0-2`,
+      });
+
+      const qaRows = await env.PIPELINE_DB.prepare(
+        `SELECT candidate_id, status, overall_score
+         FROM qa_results
+         WHERE qa_kind = 'style' AND candidate_id LIKE ?
+         ORDER BY candidate_id ASC`
+      )
+        .bind(`candidate-${pageId}-%`)
+        .all<{ candidate_id: string; status: string; overall_score: number }>();
+      expect(qaRows.results).toHaveLength(2);
+      expect(qaRows.results[0]?.status).toBe("needs_review");
+      expect(qaRows.results[0]?.overall_score).toBeGreaterThan(0.68);
+      expect(qaRows.results[1]?.status).toBe("passed");
+    });
+
+    it("rejects overly dense candidates that fail the colorability dimension floor despite a passing mean", async () => {
+      const { runId, pageId } = await createGeminiBookRun("colorability-floor");
+      await env.PIPELINE_DB.prepare(
+        `UPDATE book_run_execution_configs
+         SET initial_candidate_count = 2
+         WHERE run_id = ?`
+      )
+        .bind(runId)
+        .run();
+      await env.PIPELINE_DB.prepare(
+        `UPDATE book_runs SET cost_ceiling_micros = 20000 WHERE run_id = ?`
+      )
+        .bind(runId)
+        .run();
+
+      const tinyPngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+      let flashCalls = 0;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL): Promise<Response> => {
+          const url = String(input);
+          if (url.includes("/models/gemini-3.8-flash:generateContent")) {
+            flashCalls += 1;
+            if (flashCalls === 1) {
+              return new Response(
+                JSON.stringify({
+                  candidates: [
+                    {
+                      content: {
+                        parts: [
+                          {
+                            text: JSON.stringify({
+                              status: "accepted",
+                              reasons: [],
+                              message: "Clear photo.",
+                            }),
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                }),
+                { headers: { "content-type": "application/json" } }
+              );
+            }
+            // Candidate 1: mean 0.696 >= 0.68 and sourceFidelity 0.75 >= 0.60,
+            // but detailDensity 0.58 < 0.62 and coloringAreaSize 0.60 < 0.62
+            const dimensions =
+              flashCalls === 2
+                ? {
+                    lineWeight: 0.72,
+                    facialVocabulary: 0.8,
+                    detailDensity: 0.58,
+                    proportions: 0.74,
+                    backgroundRestraint: 0.68,
+                    coloringAreaSize: 0.6,
+                    sourceFidelity: 0.75,
+                  }
+                : {
+                    lineWeight: 0.72,
+                    facialVocabulary: 0.78,
+                    detailDensity: 0.7,
+                    proportions: 0.74,
+                    backgroundRestraint: 0.72,
+                    coloringAreaSize: 0.72,
+                    sourceFidelity: 0.74,
+                  };
+            return new Response(
+              JSON.stringify({
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          text: JSON.stringify({
+                            dimensions,
+                            findings:
+                              flashCalls === 2
+                                ? [
+                                    "Blossom clusters and roof rafters are overly dense for pencil coloring.",
+                                  ]
+                                : [],
+                            correctionPrompt:
+                              flashCalls === 2
+                                ? "Simplify the cherry blossoms into larger, cohesive petal clusters."
+                                : "",
+                          }),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              { headers: { "content-type": "application/json" } }
+            );
+          }
+          if (url.includes("/models/gemini-nano-banana-2.1:generateContent")) {
+            return new Response(
+              JSON.stringify({
+                candidates: [
+                  {
+                    content: {
+                      parts: [
+                        {
+                          inlineData: {
+                            mimeType: "image/png",
+                            data: tinyPngBase64,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              { headers: { "content-type": "application/json" } }
+            );
+          }
+          return new Response("unexpected url", { status: 500 });
+        }
+      );
+
+      const pipeline = new ProductionBookRun(
+        env.PIPELINE_DB,
+        env.PIPELINE_ARTIFACTS,
+        new NormalizingFakeImageProcessor(),
+        () => "2026-12-17T12:00:00.000Z",
+        { apiKey: "test-gemini-key" }
+      );
+      const result = await pipeline.run(runId, new ImmediateSteps());
+      expect(result.status).toBe("completed");
+
+      const page = await env.PIPELINE_DB.prepare(
+        "SELECT state, approved_candidate_id FROM pages WHERE page_id = ?"
+      )
+        .bind(pageId)
+        .first<{ state: string; approved_candidate_id: string | null }>();
+      expect(page).toEqual({
+        state: "approved",
+        approved_candidate_id: `candidate-${pageId}-0-2`,
+      });
+
+      const qaRows = await env.PIPELINE_DB.prepare(
+        `SELECT candidate_id, status, overall_score
+         FROM qa_results
+         WHERE qa_kind = 'style' AND candidate_id LIKE ?
+         ORDER BY candidate_id ASC`
+      )
+        .bind(`candidate-${pageId}-%`)
+        .all<{ candidate_id: string; status: string; overall_score: number }>();
+      expect(qaRows.results).toHaveLength(2);
+      expect(qaRows.results[0]?.status).toBe("needs_review");
+      expect(qaRows.results[0]?.overall_score).toBeGreaterThan(0.68);
+      expect(qaRows.results[1]?.status).toBe("passed");
     });
   });
 

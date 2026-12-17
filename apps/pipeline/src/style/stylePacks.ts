@@ -23,6 +23,7 @@ export const ELEMENTARY_POSITIVE_STYLE_PROMPT = [
   "Use crisp, smooth, continuous, closed outlines with a subtle line-weight hierarchy: medium outlines for main subjects and slightly thinner clean lines for interior details.",
   "Keep medium-rich detail suitable for colored pencils and fine-tip markers: include recognizable clothing folds, simplified decorative fabric or knit patterns, expressive flowing hair sections, pet fur contours and outlined markings, and a welcoming, recognizable background setting.",
   "Preserve strong, warm, friendly likenesses of the people and pets from the photo.",
+  "Preserve the source photo's camera framing, crop, viewpoint, and subject scale—do NOT zoom out to invent off-frame bodies, rooms, furniture, or faces that are turned away or cropped out.",
   "CRITICAL COLORABILITY RULES: Leave EVERY interior area pure white so kids can color it in. NEVER fill dark hair, black-and-white pet fur, dark clothing, shadows, or sunglasses lenses with solid black ink—always draw dark hair and dark markings as white open shapes bounded by clean black outlines.",
   "Do NOT draw scratchy beard stubble, cross-hatching, stippling, or gray shading. Omit light facial stubble cleanly or draw fuller facial hair as a simple smooth white outlined shape.",
   "Simplify intricate lace, knits, leaves, and ground textures (gravel, mulch, pebbles, speckled pillows) into deliberate, closed, colorable shapes or clean open surfaces with occasional simple tufts rather than tiny scribbles.",

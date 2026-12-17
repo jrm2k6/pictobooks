@@ -30,6 +30,8 @@ const SCHEMA_VERSION = "2026-11-10";
 const IMAGE_OPERATION_SCHEMA_VERSION = "2026-11-08";
 const MIN_IMPROVEMENT = 0.04;
 const STYLE_PASS_SCORE = 0.68;
+const MIN_SOURCE_FIDELITY_SCORE = 0.6;
+const MIN_COLORABILITY_DIMENSION_SCORE = 0.62;
 
 export type ExecutionProfile =
   BookRunExecutionConfigRecord["execution_profile"];
@@ -1232,6 +1234,9 @@ export class ProductionBookRun {
     }
     let judge: Record<string, unknown>;
     let score: number;
+    let sourceFidelityScore: number | null = null;
+    let detailDensityScore: number | null = null;
+    let coloringAreaSizeScore: number | null = null;
     let recordedStatus: "passed" | "needs_review" | undefined;
     let styleUsage: GeminiCallUsage | undefined;
     if (run.provider === "gemini") {
@@ -1296,6 +1301,9 @@ export class ProductionBookRun {
         styleUsage = evaluation.usage;
         const values = Object.values(evaluation.dimensions);
         score = values.reduce((sum, value) => sum + value, 0) / values.length;
+        sourceFidelityScore = evaluation.dimensions.sourceFidelity;
+        detailDensityScore = evaluation.dimensions.detailDensity;
+        coloringAreaSizeScore = evaluation.dimensions.coloringAreaSize;
         judge = {
           judge: "gemini-style-qa-v1",
           dimensions: evaluation.dimensions,
@@ -1307,8 +1315,19 @@ export class ProductionBookRun {
       score = mockStyleScore(run.execution_profile, semanticAttempt, slot);
       judge = { judge: "mock-style-v1" };
     }
+    const sourceFidelityPassed =
+      sourceFidelityScore === null ||
+      sourceFidelityScore >= MIN_SOURCE_FIDELITY_SCORE;
+    const colorabilityPassed =
+      (detailDensityScore === null ||
+        detailDensityScore >= MIN_COLORABILITY_DIMENSION_SCORE) &&
+      (coloringAreaSizeScore === null ||
+        coloringAreaSizeScore >= MIN_COLORABILITY_DIMENSION_SCORE);
     const status =
-      recordedStatus ?? (score >= STYLE_PASS_SCORE ? "passed" : "needs_review");
+      recordedStatus ??
+      (score >= STYLE_PASS_SCORE && sourceFidelityPassed && colorabilityPassed
+        ? "passed"
+        : "needs_review");
     const artifactId = `style-qa:${candidateId}`;
     await this.artifacts.putImmutable({
       artifactId,

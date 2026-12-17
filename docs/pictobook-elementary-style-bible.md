@@ -122,8 +122,10 @@ Remove or simplify:
 
 ## Source Photo Reinterpretation
 
-The source photo is the authoritative reference for identity, pose, and setting, translated into crisp ink illustration.
+The source photo is the authoritative reference for identity, pose, and visible setting, translated into crisp storybook ink illustration (not photographic tracing).
 
+- Do **not** zoom out from a close-up or rear view to invent off-frame bodies, rooms, furniture, or faces that are turned away or cropped out.
+- Freely simplify dense overlapping foliage, flower/blossom clusters, and repetitive architectural lines (like roof rafters or bricks) into bold, open, easy-to-color storybook shapes so the main subject reads clearly.
 - Keep poses, groupings, landmarks, and props faithful when they compose well.
 - Clean up awkward background clutter, replace text/logos with clean shapes, and simplify high-frequency textures into deliberate closed shapes.
 - Do **not** pass preschool canonical style references (`catalog/pictobook-preschool-v0.1`) into elementary generation; build a dedicated elementary canonical reference set once initial pages are approved.
@@ -189,6 +191,7 @@ Reject and regenerate if any of these are true:
 - page contains text, letters, clothing text/logos, watermark, caption, border, or page number
 - dense uncolorable micro-noise appears (gravel/mulch pebbles, tiny knit/lace scribbles, prickly beard stubble)
 - subject has scary or uncanny face, or obviously malformed hands/limbs/pet anatomy
+- illustration zooms out or reframes the source photo to invent off-frame rooms, bodies, props, or hidden faces, or invents people/pets not in the source photo
 - image is not A4 portrait or has unsafe margins
 
 ## Decisions Still Needed
