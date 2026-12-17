@@ -112,6 +112,7 @@ export default function SeoLandingPage({ slug }: SeoLandingPageProps) {
         priceCurrency: currency,
         lowPrice: "4.99",
         highPrice: "23.74",
+        offerCount: 26,
         availability: "https://schema.org/InStock",
         url: canonicalStudioUrl,
       },
