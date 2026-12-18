@@ -98,6 +98,12 @@ test.describe("authenticated owner full journey", () => {
         .getByRole("link", { name: /Create a book|Start a book/i })
         .first();
       await expect(newBookCta).toBeVisible({ timeout: 20_000 });
+      const declineCookies = page
+        .getByRole("dialog", { name: /Cookie preferences/i })
+        .getByRole("button", { name: /Decline/i });
+      if (await declineCookies.isVisible()) {
+        await declineCookies.click();
+      }
       await newBookCta.click();
 
       // 2. Step 1 — Book details (/books/new/details)
