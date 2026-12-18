@@ -16,7 +16,7 @@ import {
   getSeoPageUiLabels,
   type SeoPageSlug,
 } from "@/content/seoPages";
-import { getGiftUrl, getStudioUrl } from "@/i18n";
+import { getStudioUrl, useStudioUrls } from "@/i18n";
 import { captureEvent } from "@/lib/analytics";
 import { DEFAULT_SITE_URL, toAbsoluteUrl } from "@/lib/seoHead";
 
@@ -67,9 +67,8 @@ export default function SeoLandingPage({ slug }: SeoLandingPageProps) {
   const pagePath = meta.paths[locale];
   const homePath = localizePath("/", locale);
   const currency = currencyForLocale(locale);
-  const studioUrl = getStudioUrl(locale);
+  const { studioUrl, giftUrl } = useStudioUrls(locale);
   const canonicalStudioUrl = getStudioUrl(locale, { includeUtms: false });
-  const giftUrl = getGiftUrl(locale);
 
   const canonicalHomeUrl = toAbsoluteUrl(DEFAULT_SITE_URL, homePath);
   const canonicalPageUrl = toAbsoluteUrl(DEFAULT_SITE_URL, pagePath);

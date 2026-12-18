@@ -11,9 +11,72 @@ export const UTM_PARAM_KEYS = [
 ];
 
 const UTM_SESSION_STORAGE_KEY = "pictobook:utm_params";
+const HANDOFF_SESSION_STORAGE_KEY = "pictobook:ph_handoff";
 const CHECKOUT_COMPLETED_STORAGE_KEY = "pictobook:checkout_completed_orders";
 const MAX_UTM_VALUE_LENGTH = 128;
+const MAX_HANDOFF_ID_LENGTH = 128;
 const MAX_TRACKED_ORDER_IDS = 25;
+const SAFE_HANDOFF_ID_RE = /^[A-Za-z0-9._-]+$/;
+
+export const HANDOFF_DISTINCT_ID_PARAM = "ph_distinct_id";
+export const HANDOFF_SESSION_ID_PARAM = "ph_session_id";
+
+function sanitizeHandoffId(value) {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (
+    !trimmed ||
+    trimmed.length > MAX_HANDOFF_ID_LENGTH ||
+    !SAFE_HANDOFF_ID_RE.test(trimmed)
+  ) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+export function extractAnalyticsHandoff(hashOrUrl) {
+  if (typeof hashOrUrl !== "string" || !hashOrUrl.trim()) return {};
+  let rawHash = hashOrUrl.trim();
+  if (/^https?:\/\//i.test(rawHash)) {
+    try {
+      rawHash = new URL(rawHash).hash;
+    } catch {
+      return {};
+    }
+  }
+  rawHash = rawHash.replace(/^#/, "");
+  if (!rawHash || !rawHash.includes("=")) return {};
+
+  const params = new URLSearchParams(rawHash);
+  const distinctId = sanitizeHandoffId(params.get(HANDOFF_DISTINCT_ID_PARAM));
+  const sessionId = sanitizeHandoffId(params.get(HANDOFF_SESSION_ID_PARAM));
+  const result = {};
+  if (distinctId) result.distinctId = distinctId;
+  if (sessionId) result.sessionId = sessionId;
+  return result;
+}
+
+export function stripAnalyticsHandoffFromUrl(url) {
+  if (typeof url !== "string" || !url.trim()) return url;
+  try {
+    const parsed = new URL(url);
+    const rawHash = parsed.hash.replace(/^#/, "");
+    if (!rawHash || !rawHash.includes("=")) return url;
+    const params = new URLSearchParams(rawHash);
+    if (
+      !params.has(HANDOFF_DISTINCT_ID_PARAM) &&
+      !params.has(HANDOFF_SESSION_ID_PARAM)
+    ) {
+      return url;
+    }
+    params.delete(HANDOFF_DISTINCT_ID_PARAM);
+    params.delete(HANDOFF_SESSION_ID_PARAM);
+    parsed.hash = params.toString();
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
 
 export function extractUtmParams(searchOrUrl) {
   if (typeof searchOrUrl !== "string" || !searchOrUrl.trim()) return {};
@@ -52,6 +115,15 @@ function writeSessionJson(storage, key, value) {
     storage.setItem(key, JSON.stringify(value));
   } catch {
     // Ignore storage quota or private-mode restrictions.
+  }
+}
+
+function removeSessionKey(storage, key) {
+  if (!storage) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Ignore storage restrictions.
   }
 }
 
@@ -107,7 +179,9 @@ export function createAnalytics({
   env = import.meta.env ?? {},
   hostname,
   search,
+  hash,
   storage,
+  replaceUrl,
 } = {}) {
   let initialized = false;
   let identifiedSignature = null;
@@ -149,6 +223,43 @@ export function createAnalytics({
     }
   }
 
+  function resolveBootstrapHandoff() {
+    const session = getSessionStorage();
+    const rawHash =
+      hash ??
+      (typeof window !== "undefined" ? window.location?.hash : undefined);
+    const incoming = extractAnalyticsHandoff(rawHash);
+    if (incoming.distinctId || incoming.sessionId) {
+      writeSessionJson(session, HANDOFF_SESSION_STORAGE_KEY, incoming);
+      if (typeof window !== "undefined" && window.location?.href) {
+        const cleaned = stripAnalyticsHandoffFromUrl(window.location.href);
+        if (cleaned !== window.location.href) {
+          try {
+            if (typeof replaceUrl === "function") {
+              replaceUrl(cleaned);
+            } else {
+              window.history?.replaceState?.(null, "", cleaned);
+            }
+          } catch {
+            // Ignore history restrictions.
+          }
+        }
+      }
+      return incoming;
+    }
+
+    const stored = readSessionJson(session, HANDOFF_SESSION_STORAGE_KEY);
+    if (stored && typeof stored === "object") {
+      const distinctId = sanitizeHandoffId(stored.distinctId);
+      const sessionId = sanitizeHandoffId(stored.sessionId);
+      const result = {};
+      if (distinctId) result.distinctId = distinctId;
+      if (sessionId) result.sessionId = sessionId;
+      return result;
+    }
+    return {};
+  }
+
   function initAnalytics() {
     if (initialized) return true;
 
@@ -169,7 +280,17 @@ export function createAnalytics({
         : "";
     const host = rawHost || DEFAULT_POSTHOG_HOST;
 
-    client.init(apiKey, {
+    const handoff = resolveBootstrapHandoff();
+    const bootstrap = {};
+    if (handoff.distinctId) {
+      bootstrap.distinctID = handoff.distinctId;
+      bootstrap.isIdentifiedID = false;
+    }
+    if (handoff.sessionId) {
+      bootstrap.sessionID = handoff.sessionId;
+    }
+
+    const initOptions = {
       api_host: host,
       persistence: "memory",
       capture_pageview: false,
@@ -179,7 +300,27 @@ export function createAnalytics({
       mask_all_text: true,
       mask_all_element_attributes: true,
       person_profiles: "identified_only",
-    });
+    };
+    if (Object.keys(bootstrap).length > 0) {
+      initOptions.bootstrap = bootstrap;
+    }
+
+    client.init(apiKey, initOptions);
+
+    const persistedDistinctId =
+      handoff.distinctId ?? sanitizeHandoffId(client.get_distinct_id?.());
+    const persistedSessionId =
+      handoff.sessionId ?? sanitizeHandoffId(client.get_session_id?.());
+    if (persistedDistinctId || persistedSessionId) {
+      const nextHandoff = {};
+      if (persistedDistinctId) nextHandoff.distinctId = persistedDistinctId;
+      if (persistedSessionId) nextHandoff.sessionId = persistedSessionId;
+      writeSessionJson(
+        getSessionStorage(),
+        HANDOFF_SESSION_STORAGE_KEY,
+        nextHandoff
+      );
+    }
 
     hydrateUtms();
     initialized = true;
@@ -266,6 +407,7 @@ export function createAnalytics({
     if (!initialized) return;
     client.reset();
     identifiedSignature = null;
+    removeSessionKey(getSessionStorage(), HANDOFF_SESSION_STORAGE_KEY);
   }
 
   return {

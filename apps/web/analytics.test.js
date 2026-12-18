@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createAnalytics,
   DEFAULT_POSTHOG_HOST,
+  extractAnalyticsHandoff,
   extractClerkPersonProperties,
   extractUtmParams,
   isPagesDevHostname,
+  stripAnalyticsHandoffFromUrl,
 } from "./analytics.js";
 
 function createMockClient() {
@@ -309,5 +311,120 @@ describe("UTM persistence and checkout_completed deduplication", () => {
       })
     ).toBe(false);
     expect(returnClient.capture).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("landing-to-studio identity handoff", () => {
+  it("extracts and strips ph_distinct_id and ph_session_id from URL hash fragments", () => {
+    const url =
+      "https://studio.pictobook.app/?lang=fr&utm_source=meta#ph_distinct_id=anon_123&ph_session_id=sess_456&keep=1";
+    expect(extractAnalyticsHandoff(url)).toEqual({
+      distinctId: "anon_123",
+      sessionId: "sess_456",
+    });
+    expect(stripAnalyticsHandoffFromUrl(url)).toBe(
+      "https://studio.pictobook.app/?lang=fr&utm_source=meta#keep=1"
+    );
+    expect(
+      stripAnalyticsHandoffFromUrl(
+        "https://studio.pictobook.app/?lang=fr#ph_distinct_id=anon_123&ph_session_id=sess_456"
+      )
+    ).toBe("https://studio.pictobook.app/?lang=fr");
+    expect(extractAnalyticsHandoff("#ph_distinct_id=bad value!")).toEqual({});
+  });
+
+  it("bootstraps PostHog from landing hash, preserves across OAuth reload, and clears on reset", () => {
+    const storage = createMemoryStorage();
+
+    // 1. User arrives from landing with hash handoff
+    const firstClient = createMockClient();
+    const fromLanding = createAnalytics({
+      client: firstClient,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+      hash: "#ph_distinct_id=anon_landing_123&ph_session_id=sess_landing_456",
+      storage,
+    });
+    fromLanding.initAnalytics();
+    expect(firstClient.init).toHaveBeenCalledWith(
+      "phc_test_key",
+      expect.objectContaining({
+        persistence: "memory",
+        bootstrap: {
+          distinctID: "anon_landing_123",
+          isIdentifiedID: false,
+          sessionID: "sess_landing_456",
+        },
+      })
+    );
+
+    // 2. Full-page OAuth redirect returns without hash — still bootstraps the same landing ID
+    const oauthClient = createMockClient();
+    const afterOAuth = createAnalytics({
+      client: oauthClient,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+      hash: "",
+      storage,
+    });
+    afterOAuth.initAnalytics();
+    expect(oauthClient.init).toHaveBeenCalledWith(
+      "phc_test_key",
+      expect.objectContaining({
+        bootstrap: {
+          distinctID: "anon_landing_123",
+          isIdentifiedID: false,
+          sessionID: "sess_landing_456",
+        },
+      })
+    );
+
+    // 3. Sign out clears stored handoff so the next user starts fresh
+    afterOAuth.resetAnalytics();
+    const nextUserClient = createMockClient();
+    const nextUser = createAnalytics({
+      client: nextUserClient,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+      hash: "",
+      storage,
+    });
+    nextUser.initAnalytics();
+    expect(nextUserClient.init).toHaveBeenCalledWith(
+      "phc_test_key",
+      expect.not.objectContaining({ bootstrap: expect.anything() })
+    );
+  });
+
+  it("persists studio-generated anonymous ID across OAuth redirects for direct visitors", () => {
+    const storage = createMemoryStorage();
+    const directClient = {
+      ...createMockClient(),
+      get_distinct_id: vi.fn(() => "anon_direct_789"),
+      get_session_id: vi.fn(() => "sess_direct_012"),
+    };
+    const directVisit = createAnalytics({
+      client: directClient,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+      hash: "",
+      storage,
+    });
+    directVisit.initAnalytics();
+
+    const afterOAuthClient = createMockClient();
+    const afterOAuth = createAnalytics({
+      client: afterOAuthClient,
+      env: { VITE_POSTHOG_KEY: "phc_test_key" },
+      hash: "",
+      storage,
+    });
+    afterOAuth.initAnalytics();
+    expect(afterOAuthClient.init).toHaveBeenCalledWith(
+      "phc_test_key",
+      expect.objectContaining({
+        bootstrap: {
+          distinctID: "anon_direct_789",
+          isIdentifiedID: false,
+          sessionID: "sess_direct_012",
+        },
+      })
+    );
   });
 });
