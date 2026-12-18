@@ -1028,3 +1028,134 @@ describe("back cover vector QR code", () => {
     }
   });
 });
+
+function parseCidFontWidths(wArray: PDFArray): Map<number, number> {
+  const widths = new Map<number, number>();
+  let idx = 0;
+  while (idx < wArray.size()) {
+    const startObj = wArray.lookup(idx);
+    const nextObj = wArray.lookup(idx + 1);
+    if (startObj instanceof PDFNumber && nextObj instanceof PDFArray) {
+      const startCid = startObj.asNumber();
+      for (let i = 0; i < nextObj.size(); i += 1) {
+        const val = nextObj.lookup(i);
+        if (val instanceof PDFNumber) {
+          widths.set(startCid + i, val.asNumber());
+        }
+      }
+      idx += 2;
+      continue;
+    }
+    if (
+      startObj instanceof PDFNumber &&
+      nextObj instanceof PDFNumber &&
+      idx + 2 < wArray.size()
+    ) {
+      const widthObj = wArray.lookup(idx + 2);
+      if (widthObj instanceof PDFNumber) {
+        for (
+          let cid = startObj.asNumber();
+          cid <= nextObj.asNumber();
+          cid += 1
+        ) {
+          widths.set(cid, widthObj.asNumber());
+        }
+      }
+      idx += 3;
+      continue;
+    }
+    idx += 1;
+  }
+  return widths;
+}
+
+function assertAllDrawnGlyphsHaveExplicitWidths(
+  pdf: PDFDocument,
+  pageIndex: number
+) {
+  const page = pdf.getPage(pageIndex);
+  const resources = page.node.lookup(PDFName.of("Resources"), PDFDict);
+  const fontDict = resources.lookup(PDFName.of("Font"), PDFDict);
+
+  const fontWidthsByResource = new Map<string, Map<number, number>>();
+  for (const [key, value] of fontDict.entries()) {
+    const type0 = pdf.context.lookup(value, PDFDict);
+    const descendants = type0.lookup(PDFName.of("DescendantFonts"), PDFArray);
+    const cidFont = descendants.lookup(0, PDFDict);
+    const wArray = cidFont.lookup(PDFName.of("W"), PDFArray);
+    fontWidthsByResource.set(key.decodeText(), parseCidFontWidths(wArray));
+  }
+
+  const stream = readPageContentStream(pdf, pageIndex);
+  let activeFont: string | null = null;
+  let checkedGlyphCount = 0;
+
+  const tokenRegex = /\/([^\s/]+)\s+[\d.]+\s+Tf|<([0-9A-Fa-f]+)>\s+Tj/g;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(stream)) !== null) {
+    if (match[1]) {
+      activeFont = match[1];
+      continue;
+    }
+    const hex = match[2]!;
+    expect(activeFont).not.toBeNull();
+    const widths = fontWidthsByResource.get(activeFont!);
+    expect(widths).toBeDefined();
+    expect(hex.length % 4).toBe(0);
+    for (let i = 0; i < hex.length; i += 4) {
+      const gid = parseInt(hex.slice(i, i + 4), 16);
+      expect(
+        widths!.has(gid),
+        `Missing /W entry for font ${activeFont} gid ${gid}`
+      ).toBe(true);
+      checkedGlyphCount += 1;
+    }
+  }
+
+  expect(checkedGlyphCount).toBeGreaterThan(0);
+}
+
+describe("embedded cover font glyph widths", () => {
+  beforeEach(async () => {
+    await reset();
+    await applyD1Migrations(
+      env.PIPELINE_DB,
+      Reflect.get(env, "TEST_MIGRATIONS") as D1Migration[]
+    );
+  });
+
+  it("emits explicit CIDFont /W widths for GSUB-substituted glyphs (Fraunces rvrn and ligatures)", async () => {
+    const png = await make1BitGrayPng(64, 96, 5);
+    await seedPrintableBook({
+      bookId: "book-gsub-fraunces",
+      runId: "run-gsub-fraunces",
+      userId: "user-1",
+      pages: [png],
+      title: "Elementary Instagram Post",
+      childName: "Elementary Instagram Post",
+      coverTemplate: "classic-storybook",
+      coverColorMode: "bw",
+      dedicationNote: "A waffle office gift for Élodie, José & Zoë.",
+      dedicationFrom: "Mom & Dad",
+    });
+
+    const pdfBytes = await createPrintablePdf(
+      env.PIPELINE_DB,
+      env.PIPELINE_ARTIFACTS,
+      "user-1",
+      "book-gsub-fraunces",
+      "run-gsub-fraunces",
+      "2026-12-18T12:00:00.000Z",
+      false,
+      "letter"
+    );
+
+    const pdf = await PDFDocument.load(pdfBytes);
+    expect(pdf.getPageCount()).toBe(3);
+
+    // Every glyph drawn on both front cover (page 0) and back cover (page 2)
+    // must have an explicit width in /W so viewers never fall back to 1000-em gaps.
+    assertAllDrawnGlyphsHaveExplicitWidths(pdf, 0);
+    assertAllDrawnGlyphsHaveExplicitWidths(pdf, 2);
+  });
+});

@@ -360,7 +360,11 @@ async function embedTemplateFonts(
     "jakartaSemiBold",
   ]);
   for (const key of Array.from(needed)) {
-    const font = await pdf.embedFont(getCoverFontBytes(key), { subset: false });
+    // Subsetting is required so pdf-lib's CIDFont /W widths and ToUnicode CMap
+    // include GSUB-substituted glyphs (e.g. Fraunces rvrn alternates and liga
+    // ligatures); without subsetting, pdf-lib only emits widths for cmap
+    // codepoints and viewers fall back to 1000-unit em gaps after those glyphs.
+    const font = await pdf.embedFont(getCoverFontBytes(key), { subset: true });
     embedded.set(key, font);
   }
   return {
