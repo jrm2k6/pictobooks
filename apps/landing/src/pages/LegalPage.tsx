@@ -5,7 +5,7 @@ import { Link, useLocation } from "wouter";
 import { openCookieSettings } from "@/components/CookieConsentBanner";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Seo from "@/components/Seo";
-import { getStudioUrl } from "@/i18n";
+import { useStudioUrls } from "@/i18n";
 import { captureEvent } from "@/lib/analytics";
 
 interface LegalPageProps {
@@ -26,7 +26,7 @@ export default function LegalPage({
   const { t: tCommon } = useTranslation("common");
   const logoImage = "/images/pictobook-logo.optimized.webp";
   const homePath = localizePath("/", locale);
-  const studioUrl = getStudioUrl(locale);
+  const { studioUrl } = useStudioUrls(locale);
 
   return (
     <div

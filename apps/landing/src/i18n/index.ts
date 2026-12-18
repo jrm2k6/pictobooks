@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import {
@@ -6,6 +7,7 @@ import {
   appendLocaleParam,
   type Locale,
 } from "@pictobook/shared/i18n";
+import { appendAnalyticsHandoff } from "../lib/analytics";
 import enCommon from "./locales/en/common";
 import enHome from "./locales/en/home";
 import enLegal from "./locales/en/legal";
@@ -122,6 +124,23 @@ export function getGiftUrl(
   return options.includeUtms === false
     ? localized
     : appendUtmParams(localized, options.search);
+}
+
+export function useStudioUrls(locale: Locale): {
+  studioUrl: string;
+  giftUrl: string;
+} {
+  const baseStudioUrl = getStudioUrl(locale);
+  const baseGiftUrl = getGiftUrl(locale);
+  const [studioUrl, setStudioUrl] = useState(baseStudioUrl);
+  const [giftUrl, setGiftUrl] = useState(baseGiftUrl);
+
+  useEffect(() => {
+    setStudioUrl(appendAnalyticsHandoff(baseStudioUrl));
+    setGiftUrl(appendAnalyticsHandoff(baseGiftUrl));
+  }, [baseStudioUrl, baseGiftUrl]);
+
+  return { studioUrl, giftUrl };
 }
 
 export default i18n;

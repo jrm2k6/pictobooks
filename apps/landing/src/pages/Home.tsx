@@ -19,7 +19,7 @@ import { openCookieSettings } from "@/components/CookieConsentBanner";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Seo from "@/components/Seo";
 import { getAllSeoPageLinks, getSeoPageUiLabels } from "@/content/seoPages";
-import { getGiftUrl, getStudioUrl } from "@/i18n";
+import { getStudioUrl, useStudioUrls } from "@/i18n";
 import { captureEvent } from "@/lib/analytics";
 
 const SUPPORT_EMAIL = "support@pictobook.app";
@@ -127,9 +127,8 @@ export default function Home() {
   const basePrice = formatPrice(499, currency, locale);
   const extraPrice = formatPrice(75, currency, locale);
   const maxPrice = formatPrice(2374, currency, locale);
-  const studioUrl = getStudioUrl(locale);
+  const { studioUrl, giftUrl } = useStudioUrls(locale);
   const canonicalStudioUrl = getStudioUrl(locale, { includeUtms: false });
-  const giftUrl = getGiftUrl(locale);
   const homePath = localizePath("/", locale);
   const canonicalHomeUrl =
     locale === "fr" ? "https://pictobook.app/fr" : "https://pictobook.app/";
