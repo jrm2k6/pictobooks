@@ -9,6 +9,7 @@ import {
 } from "../hooks/reconcile-page-slots.js";
 import { AppShell } from "../app-shell.jsx";
 import { useBookPages } from "../hooks/use-book-pages.js";
+import { useBookAccessGuard } from "../hooks/use-book-access-guard.js";
 import { useBookOrders } from "../hooks/use-book-orders.js";
 import {
   useBookShare,
@@ -88,8 +89,15 @@ export function BookPreviewPage() {
     order,
     isLoading,
     isError,
+    error: bookPagesError,
     refetch: refetchBookPages,
   } = useBookPages(bookId, runId);
+  const shouldRedirect = useBookAccessGuard({
+    bookId,
+    runId,
+    requireRunId: true,
+    error: bookPagesError,
+  });
   const {
     previewPageCount,
     basePriceCents,
@@ -561,6 +569,10 @@ export function BookPreviewPage() {
 
   const activeTemplate = getCoverTemplate(form.coverTemplate);
   const activeColorMode = resolveCoverColorMode(form.coverColorMode);
+
+  if (shouldRedirect) {
+    return null;
+  }
 
   return (
     <AppShell>

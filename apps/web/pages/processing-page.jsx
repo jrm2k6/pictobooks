@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useBookRun } from "../hooks/use-book-run.js";
+import { useBookAccessGuard } from "../hooks/use-book-access-guard.js";
 import { computeRunProgress } from "./processing-progress.js";
 import styles from "./processing-page.module.css";
 
@@ -28,6 +29,12 @@ export function ProcessingPage() {
   const navigate = useNavigate();
 
   const { data: run, isError, error } = useBookRun(bookId, runId);
+  const shouldRedirect = useBookAccessGuard({
+    bookId,
+    runId,
+    requireRunId: true,
+    error,
+  });
 
   // Redirect when the run reaches a terminal state.
   // For remainder (page_addition) runs, return to the primary run's review view
@@ -84,6 +91,10 @@ export function ProcessingPage() {
     attentionCount > 0
       ? t("processing.footerAttention")
       : t("processing.footerDefault");
+
+  if (shouldRedirect) {
+    return null;
+  }
 
   return (
     <WizardShell step={4}>

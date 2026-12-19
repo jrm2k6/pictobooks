@@ -399,6 +399,9 @@ screens:
     component: apps/web/pages/photo-selection-page.jsx
     reactStatus: connected
     reads:
+      - operationId: listBookRuns
+        hook: useOwnedBookGuard
+        when: On route entry, to verify the bookId belongs to the signed-in user and redirect to /books otherwise.
       - operationId: listMyGiftVouchers
         hook: useMyGiftVouchers
         when: On route entry, to display a soft prepaid gift page-limit reminder when the user holds a claimed gift voucher.

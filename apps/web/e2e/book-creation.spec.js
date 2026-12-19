@@ -110,6 +110,16 @@ test.describe("book creation wizard", () => {
   // ---- Step 2: Photo selection ---------------------------------------------
 
   test.describe("step 2 — photo selection", () => {
+    test.beforeEach(async ({ page }) => {
+      await page.route("**/v1/books/test-book-id/runs*", async route => {
+        if (route.request().method() !== "GET") {
+          await route.continue();
+          return;
+        }
+        await route.fulfill({ json: { runs: [] } });
+      });
+    });
+
     test("renders the photo selection page", async ({ page }) => {
       await page.goto("/books/new/photos?bookId=test-book-id");
       await expect(
@@ -223,6 +233,23 @@ test.describe("book creation wizard", () => {
   // ---- Step 3: Order pages -------------------------------------------------
 
   test.describe("step 3 — order pages", () => {
+    test.beforeEach(async ({ page }) => {
+      await page.route("**/v1/books/test-book-id/runs/*", async route => {
+        if (route.request().method() !== "GET") {
+          await route.continue();
+          return;
+        }
+        await route.fulfill({
+          json: {
+            bookId: "test-book-id",
+            runId: "test-run-id",
+            status: "created",
+            pages: [],
+          },
+        });
+      });
+    });
+
     test("renders the order pages heading", async ({ page }) => {
       await page.goto("/books/new/order?bookId=test-book-id&runId=test-run-id");
       await expect(
@@ -305,6 +332,23 @@ test.describe("book creation wizard", () => {
   // ---- Step 4: Processing --------------------------------------------------
 
   test.describe("step 4 — processing", () => {
+    test.beforeEach(async ({ page }) => {
+      await page.route("**/v1/books/test-book-id/runs/*", async route => {
+        if (route.request().method() !== "GET") {
+          await route.continue();
+          return;
+        }
+        await route.fulfill({
+          json: {
+            bookId: "test-book-id",
+            runId: "test-run-id",
+            status: "running",
+            pages: [],
+          },
+        });
+      });
+    });
+
     test("renders the processing heading", async ({ page }) => {
       await page.goto(
         "/books/new/creating?bookId=test-book-id&runId=test-run-id"
@@ -313,6 +357,31 @@ test.describe("book creation wizard", () => {
         page.getByRole("heading", { name: "Your pages are taking shape." })
       ).toBeVisible();
     });
+  });
+
+  // ---- Ownership / not-found redirects -------------------------------------
+
+  test.describe("inaccessible book or run redirects to /books", () => {
+    for (const path of [
+      "/books/new/photos?bookId=book-not-owned-by-me&stylePackVersion=pictobook-elementary-v0.1",
+      "/books/new/photos",
+      "/books/new/order?bookId=book-not-owned-by-me&runId=run-not-owned-by-me",
+      "/books/new/creating?bookId=book-not-owned-by-me&runId=run-not-owned-by-me",
+      "/books/new/pages?bookId=book-not-owned-by-me&runId=run-not-owned-by-me",
+      "/books/new/preview?bookId=book-not-owned-by-me&runId=run-not-owned-by-me",
+    ]) {
+      test(`${path} redirects to /books`, async ({ page }) => {
+        await page.route("**/v1/books/book-not-owned-by-me/**", async route => {
+          await route.fulfill({
+            status: 404,
+            json: { title: "book_not_found", code: "book_not_found" },
+          });
+        });
+
+        await page.goto(path);
+        await expect(page).toHaveURL(/^[^?#]*\/books$/);
+      });
+    }
   });
 });
 

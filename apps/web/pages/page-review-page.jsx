@@ -8,6 +8,7 @@ import {
   sameApprovalTarget,
   usePageReview,
 } from "../hooks/use-page-review.js";
+import { useBookAccessGuard } from "../hooks/use-book-access-guard.js";
 import { includedPageSlots } from "../hooks/reconcile-page-slots.js";
 import { useArtifactAccess } from "../hooks/use-artifact-access.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
@@ -42,6 +43,12 @@ export function PageReviewPage() {
   const { bookId, runId, voucherId } = useSearch({ strict: false });
   const navigate = useNavigate();
   const review = usePageReview(bookId, runId);
+  const shouldRedirect = useBookAccessGuard({
+    bookId,
+    runId,
+    requireRunId: true,
+    error: review.error,
+  });
   const { maxPhotosPerRun } = usePipelineConfig();
   const [selectedOriginalPageId, setSelectedOriginalPageId] = useState(null);
   const [selection, setSelection] = useState(null);
@@ -137,6 +144,10 @@ export function PageReviewPage() {
       to: "/books/new/preview",
       search: { bookId, runId, ...(voucherId ? { voucherId } : {}) },
     });
+  }
+
+  if (shouldRedirect) {
+    return null;
   }
 
   return (

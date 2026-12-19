@@ -3,6 +3,10 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
 import { useCreateBookRun } from "../hooks/use-create-book-run.js";
+import {
+  isInaccessibleBookError,
+  useOwnedBookGuard,
+} from "../hooks/use-book-access-guard.js";
 import { useMyGiftVouchers } from "../hooks/use-gift-vouchers.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { useApiClient } from "../api-client.js";
@@ -36,6 +40,8 @@ export function PhotoSelectionPage() {
   const stylePackVersion = normalizeStylePackVersion(rawStylePackVersion);
   const navigate = useNavigate();
   const api = useApiClient();
+  const { isChecking: isCheckingBookAccess, shouldRedirect } =
+    useOwnedBookGuard(bookId);
   const { mutateAsync: createBookRun } = useCreateBookRun();
   const { data: myVouchers, isLoading: isLoadingVouchers } = useMyGiftVouchers({
     enabled: Boolean(voucherId),
@@ -157,6 +163,10 @@ export function PhotoSelectionPage() {
         search: { bookId, runId, ...(voucherId ? { voucherId } : {}) },
       });
     } catch (err) {
+      if (isInaccessibleBookError(err)) {
+        navigate({ to: "/books", replace: true });
+        return;
+      }
       setUploadStatus("error");
       setUploadError(
         formatApiError(err, {
@@ -177,6 +187,10 @@ export function PhotoSelectionPage() {
   });
   const basePriceLabel = formatBookPrice(basePriceCents, locale);
   const fullBookPriceLabel = formatBookPrice(fullBookPriceCents, locale);
+
+  if (shouldRedirect || isCheckingBookAccess) {
+    return null;
+  }
 
   return (
     <WizardShell step={2}>
