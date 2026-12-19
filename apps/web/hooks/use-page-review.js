@@ -95,6 +95,7 @@ export function usePageReview(bookId, primaryRunId) {
     replacementsUsed,
     isLoading,
     isError,
+    error,
   } = useBookPages(bookId, primaryRunId);
 
   const queryKey = ["book-pages", bookId, primaryRunId];
@@ -226,6 +227,7 @@ export function usePageReview(bookId, primaryRunId) {
     order,
     isLoading,
     isError,
+    error,
     regenerationLimit,
     regenerationsUsed,
     regenerationsRemaining: Math.max(0, regenerationLimit - regenerationsUsed),

@@ -44,6 +44,26 @@ test.describe("book preview", () => {
   test("renders the preview heading and a back-to-review link", async ({
     page,
   }) => {
+    await page.route(
+      /\/v1\/books\/test-book-id\/runs(?:\?.*)?$/,
+      async route => {
+        await route.fulfill({ json: { runs: [] } });
+      }
+    );
+    await page.route(
+      "**/v1/books/test-book-id/runs/test-run-id",
+      async route => {
+        await route.fulfill({
+          json: {
+            bookId: "test-book-id",
+            runId: "test-run-id",
+            status: "completed",
+            pages: [],
+          },
+        });
+      }
+    );
+
     await page.goto("/books/new/preview?bookId=test-book-id&runId=test-run-id");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(

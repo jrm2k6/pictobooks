@@ -3,6 +3,7 @@ import { useApiClient, UnauthorizedError } from "../api-client.js";
 import { useNavigate } from "@tanstack/react-router";
 import { reconcilePageSlots } from "./reconcile-page-slots.js";
 import { calculateRegenerationLimit } from "../pricing.js";
+import { shouldRetryBookQuery } from "./use-book-access-guard.js";
 
 /**
  * Resolves the current page per slot for a book, across however many
@@ -49,6 +50,7 @@ export function useBookPages(bookId, primaryRunId) {
       }
     },
     enabled: Boolean(bookId && primaryRunId),
+    retry: shouldRetryBookQuery,
     refetchInterval: query => {
       const data = query.state.data;
       if (!data) return false;
@@ -83,6 +85,7 @@ export function useBookPages(bookId, primaryRunId) {
     replacementsUsed: query.data?.replacementsUsed ?? 0,
     isLoading: query.isLoading,
     isError: query.isError,
+    error: query.error,
     refetch: query.refetch,
   };
 }

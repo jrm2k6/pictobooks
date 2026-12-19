@@ -3,7 +3,11 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { WizardShell } from "./wizard-shell.jsx";
-import { useApiClient } from "../api-client.js";
+import { UnauthorizedError, useApiClient } from "../api-client.js";
+import {
+  isInaccessibleBookError,
+  useBookAccessGuard,
+} from "../hooks/use-book-access-guard.js";
 import { usePipelineConfig } from "../hooks/use-pipeline-config.js";
 import { captureEvent } from "../analytics.js";
 import {
@@ -51,11 +55,28 @@ export function OrderPagesPage() {
   // Check whether this run has already started (e.g. browser Back button or
   // dropped response after startBookRun succeeded on the server) and redirect
   // away instead of letting the user hit photo_order_locked.
-  const { data: existingRun } = useQuery({
+  const { data: existingRun, error: existingRunError } = useQuery({
     queryKey: ["book-run", bookId, runId],
-    queryFn: () => api.getBookRun(bookId, runId),
+    queryFn: async () => {
+      try {
+        return await api.getBookRun(bookId, runId);
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          navigate({ to: "/sign-in" });
+          return null;
+        }
+        throw err;
+      }
+    },
     enabled: Boolean(bookId && runId),
     retry: false,
+  });
+
+  const shouldRedirect = useBookAccessGuard({
+    bookId,
+    runId,
+    requireRunId: true,
+    error: existingRunError,
   });
 
   useEffect(() => {
@@ -110,7 +131,15 @@ export function OrderPagesPage() {
   }
 
   async function handleMakePages() {
-    const result = await startRun();
+    let result;
+    try {
+      result = await startRun();
+    } catch (err) {
+      if (isInaccessibleBookError(err)) {
+        navigate({ to: "/books", replace: true });
+      }
+      return;
+    }
     if (!result?.alreadyStarted) {
       captureEvent("book_run_started", {
         bookId,
@@ -136,6 +165,10 @@ export function OrderPagesPage() {
       : t("orderPages.generateBookCta", {
           count: photos.length || previewPageCount,
         });
+
+  if (shouldRedirect) {
+    return null;
+  }
 
   return (
     <WizardShell step={3}>

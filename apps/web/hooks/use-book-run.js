@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useApiClient, UnauthorizedError } from "../api-client.js";
+import { shouldRetryBookQuery } from "./use-book-access-guard.js";
 
 /** Run statuses that indicate active processing — keep polling. */
 const ACTIVE_STATUSES = new Set(["created", "running", "partially_completed"]);
@@ -31,6 +32,7 @@ export function useBookRun(bookId, runId) {
       }
     },
     enabled: Boolean(bookId && runId),
+    retry: shouldRetryBookQuery,
     refetchInterval: query => {
       const data = query.state.data;
       if (!data) return false;

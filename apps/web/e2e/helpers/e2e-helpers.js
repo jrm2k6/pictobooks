@@ -402,12 +402,21 @@ export async function fillStripeTestCheckout(
   const sessionMatch = stripeUrl.match(/(cs_test_[A-Za-z0-9_]+)/);
   const stripeSessionId = sessionMatch ? sessionMatch[1] : null;
 
-  // Fill email if not already pre-populated (owner checkout may pre-fill it)
-  const emailInput = page.locator("#email, input[name='email']").first();
-  await emailInput
-    .waitFor({ state: "visible", timeout: 20_000 })
-    .catch(() => {});
-  if (await emailInput.isVisible().catch(() => false)) {
+  // Fill email if not already pre-populated (may be on top-level page or inside a Stripe Link iframe)
+  const emailSelector = "#email, input[name='email'], input[type='email']";
+  const emailDeadline = Date.now() + 20_000;
+  let emailInput = null;
+  while (Date.now() < emailDeadline && !emailInput) {
+    for (const scope of [page, ...page.frames()]) {
+      const candidate = scope.locator(emailSelector).first();
+      if (await candidate.isVisible().catch(() => false)) {
+        emailInput = candidate;
+        break;
+      }
+    }
+    if (!emailInput) await page.waitForTimeout(300);
+  }
+  if (emailInput) {
     const isEditable = await emailInput
       .isEditable({ timeout: 5_000 })
       .catch(() => false);
@@ -420,7 +429,7 @@ export async function fillStripeTestCheckout(
   }
 
   // Stripe Checkout may render card fields directly on the page or inside a
-  // Stripe Payment Element iframe (e.g. with Managed Payments).
+  // Stripe Payment Element / Link iframe (e.g. with Managed Payments).
   const cardSelector = [
     "#cardNumber",
     "#Field-numberInput",
@@ -430,28 +439,35 @@ export async function fillStripeTestCheckout(
     "input[autocomplete='cc-number']",
   ].join(", ");
 
-  // Try clicking the "Pay with card" accordion button if card fields aren't already visible
-  const payWithCardBtn = page.getByRole("button", { name: /pay with card/i });
-  if (
-    !(await page
-      .locator(cardSelector)
-      .first()
-      .isVisible()
-      .catch(() => false))
-  ) {
-    if ((await payWithCardBtn.count()) > 0) {
-      await payWithCardBtn
-        .first()
-        .dispatchEvent("click", undefined, { timeout: 5_000 })
-        .catch(() => {});
-    } else {
-      await page
-        .getByText("Card", { exact: true })
-        .first()
-        .click({ force: true, timeout: 5_000 })
-        .catch(() => {});
+  async function tryOpenCardAccordion() {
+    for (const scope of [page, ...page.frames()]) {
+      const payWithCardBtn = scope.getByRole("button", {
+        name: /pay with card/i,
+      });
+      if ((await payWithCardBtn.count().catch(() => 0)) > 0) {
+        await payWithCardBtn
+          .first()
+          .dispatchEvent("click", undefined, { timeout: 2_000 })
+          .catch(() => {});
+        return;
+      }
+      const cardTabBtn = scope.getByRole("button", { name: /^card\b/i });
+      if (
+        await cardTabBtn
+          .first()
+          .isVisible()
+          .catch(() => false)
+      ) {
+        await cardTabBtn
+          .first()
+          .click({ timeout: 2_000 })
+          .catch(() => {});
+        return;
+      }
     }
   }
+
+  await tryOpenCardAccordion();
 
   let cardScope = page;
   const cardDeadline = Date.now() + 20_000;
@@ -473,12 +489,7 @@ export async function fillStripeTestCheckout(
     }
     if (foundCard) break;
 
-    if ((await payWithCardBtn.count()) > 0) {
-      await payWithCardBtn
-        .first()
-        .dispatchEvent("click", undefined, { timeout: 2_000 })
-        .catch(() => {});
-    }
+    await tryOpenCardAccordion();
     await page.waitForTimeout(400);
   }
 
@@ -534,6 +545,7 @@ export async function fillStripeTestCheckout(
       .locator(
         "#billingAddressLine1, #Field-addressLine1Input, input[name='billingAddressLine1'], input[name='line1']"
       )
+      .or(scope.getByLabel(/address line 1/i))
       .first();
     if (await addressLine1.isVisible().catch(() => false)) {
       await addressLine1.fill("123 Maple Street");
@@ -543,6 +555,7 @@ export async function fillStripeTestCheckout(
       .locator(
         "#billingLocality, #Field-localityInput, input[name='billingLocality'], input[name='city']"
       )
+      .or(scope.getByLabel(/^city$/i))
       .first();
     if (await cityInput.isVisible().catch(() => false)) {
       await cityInput.fill("San Francisco");
@@ -552,9 +565,13 @@ export async function fillStripeTestCheckout(
       .locator(
         "#billingAdministrativeArea, #Field-administrativeAreaInput, select[name='billingAdministrativeArea'], select[name='state']"
       )
+      .or(scope.getByLabel(/^state$/i))
       .first();
     if (await stateSelect.isVisible().catch(() => false)) {
-      await stateSelect.selectOption("CA").catch(() => {});
+      await stateSelect
+        .selectOption("CA")
+        .catch(() => stateSelect.selectOption({ label: "California" }))
+        .catch(() => {});
     }
 
     const postalInput = scope
@@ -596,11 +613,25 @@ export async function fillStripeTestCheckout(
     }
   }
 
-  const submitButton = page
+  let submitButton = page
     .locator(
       "button[data-testid='hosted-payment-submit-button'], button[type='submit']"
     )
     .first();
+  if (!(await submitButton.isVisible().catch(() => false))) {
+    for (const scope of [cardScope, ...page.frames()]) {
+      const candidate = scope
+        .locator(
+          "button[data-testid='hosted-payment-submit-button'], button[type='submit']"
+        )
+        .or(scope.getByRole("button", { name: /^pay\b/i }))
+        .first();
+      if (await candidate.isVisible().catch(() => false)) {
+        submitButton = candidate;
+        break;
+      }
+    }
+  }
   await expect(submitButton).toBeEnabled({ timeout: 15_000 });
   await submitButton.click();
 
